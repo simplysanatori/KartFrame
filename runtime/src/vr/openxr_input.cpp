@@ -426,6 +426,7 @@ bool OpenXRInput::SuggestBindings() {
             return false;
         }
         accepted=true;
+        Log(OpenXRLogLevel::Info, std::string("OpenXR controller bindings accepted: ") + profile);
         return true;
     };
 
@@ -813,6 +814,32 @@ void OpenXRInput::Sync(XrTime predicted_display_time, const OpenXRPointerScreen&
         }
         Idle();
         return;
+    }
+
+    // Report transitions only, including a successful sync with no bound
+    // controllers. A loaded session/action set alone does not prove input works.
+    for (uint32_t hand = 0; hand < kHands; ++hand) {
+        XrInteractionProfileState profile{XR_TYPE_INTERACTION_PROFILE_STATE};
+        XrActionStateGetInfo info{XR_TYPE_ACTION_STATE_GET_INFO};
+        info.action = m_grip_pose;
+        info.subactionPath = m_hand_paths[hand];
+        XrActionStatePose pose{XR_TYPE_ACTION_STATE_POSE};
+        const bool active = XR_SUCCEEDED(xrGetActionStatePose(m_runtime->Session(), &info, &pose)) &&
+                            pose.isActive == XR_TRUE;
+        if (XR_SUCCEEDED(xrGetCurrentInteractionProfile(m_runtime->Session(), m_hand_paths[hand], &profile)) &&
+            (!m_input_status_logged[hand] || profile.interactionProfile != m_input_profiles[hand] ||
+             active != m_input_pose_active[hand])) {
+            std::array<char, XR_MAX_PATH_LENGTH> path{};
+            uint32_t length = 0;
+            if (profile.interactionProfile != XR_NULL_PATH)
+                xrPathToString(m_runtime->Instance(), profile.interactionProfile, path.size(), &length, path.data());
+            Log(OpenXRLogLevel::Info, std::string("OpenXR ") + (hand == 0 ? "left" : "right") +
+                " controller: profile=" + (path[0] ? path.data() : "unbound") +
+                ", pose-active=" + (active ? "true" : "false"));
+            m_input_status_logged[hand] = true;
+            m_input_profiles[hand] = profile.interactionProfile;
+            m_input_pose_active[hand] = active;
+        }
     }
 
     const auto boolean = [&](XrAction action, uint32_t hand) {
