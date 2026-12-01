@@ -325,6 +325,13 @@ KARTFRAME_WORKER_LOCK=full|narrow (default full) sets how much of a refresh set 
 mutex; the `cpulog:` line ends with the lock-wait and worker-hold fields. Lock map, audit, fields and mock A/B:
 frame/perf/LANE_AK.md. Headset comparison: frame/perf/session-h25/README.md.
 
+## Settings menu
+One Material 3 menu (`runtime/src/md3`, ported from Azahar VR) on the headset panel (left X + Y, or hold View) and in the
+desktop's F10 window: eight tabs, rows built in `runtime/src/vr/md3_settings_menu.inl` on the same setters and config keys
+as the ImGui menus. It is drawn on the CPU and uploaded as a texture (`aurora_imgui_add_dynamic_texture`) only when
+something on it changed. Advanced mapping (Controls) opens the ImGui controller pages. KARTFRAME_LEGACY_MENU=1 brings back
+the ImGui F10 bar and panel. Test: `mkw_md3_menu_tests [out.ppm]`. Fonts: `frame/tools/make-md3-fonts.py`.
+
 ## Crash reports
 After a crash the wrapper runs `frame/tools/crash-report.py prepare` into `$KARTFRAME_HOME/crash-report/`; the next VR start
 asks (`runtime/src/vr/crash_prompt.inl`) and the wrapper sends on "send". KARTFRAME_SENTRY_TEST_CRASH=1 (session.env) crashes

@@ -1,6 +1,7 @@
 #include "imgui.hpp"
 
 #include <cstddef>
+#include <cstring>
 #include <cmath>
 #include <filesystem>
 #include <mutex>
@@ -51,6 +52,33 @@ static bool g_hostFrameOpen = false;
 
 static std::vector<SDL_Texture*> g_sdlTextures;
 static std::vector<wgpu::Texture> g_wgpuTextures;
+
+// aurora_imgui_add_dynamic_texture: the host writes pixels from its own thread; the render thread
+// uploads the latest ones before an ImGui pass (flush_dynamic_textures), on the thread that submits.
+struct DynamicTexture {
+  wgpu::Texture texture;
+  wgpu::TextureView view;
+  uint32_t width = 0;
+  uint32_t height = 0;
+  std::vector<uint8_t> pending;
+  bool dirty = false;
+};
+static std::mutex g_dynamicTexturesMutex;
+static std::vector<DynamicTexture> g_dynamicTextures;
+
+static void flush_dynamic_textures() noexcept {
+  std::lock_guard lock(g_dynamicTexturesMutex);
+  for (DynamicTexture& t : g_dynamicTextures) {
+    if (!t.dirty) {
+      continue;
+    }
+    const wgpu::Extent3D size{.width = t.width, .height = t.height, .depthOrArrayLayers = 1};
+    const wgpu::TexelCopyTextureInfo dst{.texture = t.texture};
+    const wgpu::TexelCopyBufferLayout layout{.bytesPerRow = 4 * t.width, .rowsPerImage = t.height};
+    webgpu::g_queue.WriteTexture(&dst, t.pending.data(), t.pending.size(), &layout, &size);
+    t.dirty = false;
+  }
+}
 
 // Set by the producer, latched by the seal.
 static std::mutex g_stereoOverlayMutex;
@@ -133,6 +161,10 @@ void shutdown() noexcept {
   }
   g_sdlTextures.clear();
   g_wgpuTextures.clear();
+  {
+    std::lock_guard lock(g_dynamicTexturesMutex);
+    g_dynamicTextures.clear();
+  }
 }
 
 void process_event(const SDL_Event& event) noexcept {
@@ -242,6 +274,9 @@ void render(const wgpu::RenderPassEncoder& pass) noexcept {
   render_frame_data();
 
   auto* data = ImGui::GetDrawData();
+  if (!g_useSdlRenderer) {
+    flush_dynamic_textures();
+  }
   if (g_useSdlRenderer) {
     SDL_Renderer* renderer = window::get_sdl_renderer();
     SDL_RenderClear(renderer);
@@ -318,6 +353,7 @@ void render(const wgpu::RenderPassEncoder& pass, const ImDrawData* data) noexcep
   if (g_useSdlRenderer || data == nullptr || g_rendererContext == nullptr) {
     return;
   }
+  flush_dynamic_textures();
   pass.PushDebugGroup("Aurora: Dear Imgui");
   ImGui_ImplWGPU_RenderDrawData(const_cast<ImDrawData*>(data), pass.Get());
   pass.PopDebugGroup();
@@ -335,6 +371,7 @@ bool render_draw_data(const wgpu::RenderPassEncoder& pass, ImDrawData* data) noe
   if (g_useSdlRenderer || data == nullptr || g_panelRendererContext == nullptr) {
     return false;
   }
+  flush_dynamic_textures();
   ImGui::SetCurrentContext(g_panelRendererContext);
   ImGui_ImplWGPU_NewFrame();
   pass.PushDebugGroup("Aurora: Dear Imgui headset panel");
@@ -387,12 +424,57 @@ ImTextureID add_texture(uint32_t width, uint32_t height, const uint8_t* data) no
   g_wgpuTextures.push_back(texture);
   return reinterpret_cast<ImTextureID>(textureView.MoveToCHandle());
 }
+
+ImTextureID add_dynamic_texture(uint32_t width, uint32_t height) noexcept {
+  if (window::get_sdl_renderer() != nullptr || width == 0 || height == 0) {
+    return 0;
+  }
+  const wgpu::TextureDescriptor textureDescriptor{
+      .label = "imgui dynamic texture",
+      .usage = wgpu::TextureUsage::TextureBinding | wgpu::TextureUsage::CopyDst,
+      .dimension = wgpu::TextureDimension::e2D,
+      .size = {.width = width, .height = height, .depthOrArrayLayers = 1},
+      .format = wgpu::TextureFormat::RGBA8Unorm,
+      .mipLevelCount = 1,
+      .sampleCount = 1,
+  };
+  DynamicTexture t;
+  t.texture = webgpu::g_device.CreateTexture(&textureDescriptor);
+  t.view = t.texture.CreateView();
+  t.width = width;
+  t.height = height;
+  t.pending.assign(static_cast<size_t>(width) * height * 4, 0);
+  t.dirty = true;
+  const auto id = reinterpret_cast<ImTextureID>(t.view.Get());
+  std::lock_guard lock(g_dynamicTexturesMutex);
+  g_dynamicTextures.push_back(std::move(t));
+  return id;
+}
+
+void update_dynamic_texture(ImTextureID texture, const uint8_t* rgba8) noexcept {
+  std::lock_guard lock(g_dynamicTexturesMutex);
+  for (DynamicTexture& t : g_dynamicTextures) {
+    if (reinterpret_cast<ImTextureID>(t.view.Get()) == texture) {
+      std::memcpy(t.pending.data(), rgba8, t.pending.size());
+      t.dirty = true;
+      return;
+    }
+  }
+}
 } // namespace aurora::imgui
 
 // C bindings
 extern "C" {
 ImTextureID aurora_imgui_add_texture(uint32_t width, uint32_t height, const void* rgba8) {
   return aurora::imgui::add_texture(width, height, static_cast<const uint8_t*>(rgba8));
+}
+
+ImTextureID aurora_imgui_add_dynamic_texture(uint32_t width, uint32_t height) {
+  return aurora::imgui::add_dynamic_texture(width, height);
+}
+
+void aurora_imgui_update_dynamic_texture(ImTextureID texture, const void* rgba8) {
+  aurora::imgui::update_dynamic_texture(texture, static_cast<const uint8_t*>(rgba8));
 }
 
 void aurora_set_stereo_panel_layer(bool enabled) { aurora::stereo_overlay::set_layer_mode(enabled); }

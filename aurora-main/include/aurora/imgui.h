@@ -12,6 +12,12 @@ extern "C" {
 #endif
 
 ImTextureID aurora_imgui_add_texture(uint32_t width, uint32_t height, const void* rgba8);
+// A texture the host redraws (a menu drawn on the CPU): created empty, and each update copies
+// width * height RGBA8 pixels (rows top down), which the render thread uploads before the next ImGui
+// pass it encodes. Updates may come from any thread; only the latest one is uploaded. 0 when the
+// SDL renderer fallback is in use.
+ImTextureID aurora_imgui_add_dynamic_texture(uint32_t width, uint32_t height);
+void aurora_imgui_update_dynamic_texture(ImTextureID texture, const void* rgba8);
 
 // A panel shown only in the headset, drawn by the host with a Dear ImGui context of its own (for
 // instance a settings menu reachable without the desktop window). It is laid over whatever the eyes

@@ -127,6 +127,21 @@ fallback - though this project's x86_64-only target only ever compiles amd64.c) 
 Source: <https://github.com/higan-emu/libco>. Full license text:
 `runtime/third_party/libco/LICENSE`.
 
+### Settings menu fonts and font rasteriser (`runtime/src/md3`)
+
+The settings menu's canvas and Material 3 components are ported from my own
+[Azahar VR](https://github.com/simplysanatori/AzaharVR) (GPLv3). Its fonts are embedded, cut down to
+what the menu draws, in `runtime/src/md3/md3_fonts.h` (made by `frame/tools/make-md3-fonts.py`):
+
+- **Google Sans Flex** - SIL Open Font License 1.1, Copyright 2015 The Google Sans Flex Authors.
+  Static instances, Latin subset. Source: <https://github.com/googlefonts/googlesans-flex>.
+  License: <https://openfontlicense.org>.
+- **Material Symbols Rounded** - Apache-2.0, Copyright Google LLC. Static instances, subset to the
+  icons the menu uses. Source: <https://github.com/google/material-design-icons>.
+  License: <https://www.apache.org/licenses/LICENSE-2.0>.
+- **stb_truetype** v1.26 - public domain or MIT (the reader's choice), Sean Barrett.
+  `runtime/src/md3/stb_truetype.h`. Source: <https://github.com/nothings/stb>.
+
 ---
 
 ## Fetched at build time and redistributed in release builds

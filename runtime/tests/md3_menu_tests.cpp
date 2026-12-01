@@ -1,0 +1,232 @@
+// The Material 3 settings menu (runtime/src/md3/settings_menu.h) driven like the controller ray:
+// a click toggles a switch and picks a segment, a press on a slider grabs it and dragging moves
+// the value in steps, a drop-down menu opens and picks, the rail changes tab, a collapsed section
+// hides its rows, a disabled row ignores clicks, and an idle frame draws nothing.
+//   mkw_md3_menu_tests [OUT.ppm]   also writes the canvas (for a look at the layout)
+#include "md3/settings_menu.h"
+#include "md3/md3_fonts.h"
+
+#include <cmath>
+#include <cstdio>
+#include <iostream>
+#include <string>
+
+using kf::md3::Pointer;
+using kf::md3::Row;
+using kf::md3::SettingsMenu;
+using kf::md3::Tab;
+
+namespace {
+int g_failures = 0;
+void Check(bool condition, const char* what) {
+    std::cout << (condition ? "ok   " : "FAIL ") << what << '\n';
+    if (!condition) ++g_failures;
+}
+
+struct State {
+    bool sw = false, disabled_sw = false, developer = false;
+    float slider = 50.0f;
+    int seg = 0, menu = 0;
+    int button = 0;
+};
+
+std::vector<Tab> Build(State& s) {
+    Tab a{"Race", kf::md3::Icon::kSportsMotorsports, "Race", {}};
+    Row r;
+    r.kind = Row::Kind::Segmented;
+    r.label = "Race view";
+    r.options = {"Immersive", "Window", "Flat"};
+    r.get_index = [&] { return s.seg; };
+    r.set_index = [&](int v) { s.seg = v; };
+    a.rows.push_back(r);
+    r = {};
+    r.kind = Row::Kind::Switch;
+    r.label = "Race HUD on left hand";
+    r.support = "The cockpit keeps the HUD in front of the seat.";
+    r.get_bool = [&] { return s.sw; };
+    r.set_bool = [&](bool v) { s.sw = v; };
+    a.rows.push_back(r);
+    r = {};
+    r.kind = Row::Kind::Slider;
+    r.label = "Master";
+    r.min = 0;
+    r.max = 100;
+    r.step = 1;
+    r.get_float = [&] { return s.slider; };
+    r.set_float = [&](float v) { s.slider = v; };
+    r.format = [](float v) { return std::to_string(static_cast<int>(std::lround(v))) + "%"; };
+    a.rows.push_back(r);
+    r = {};
+    r.kind = Row::Kind::Menu;
+    r.label = "Default camera";
+    r.options = {"Original", "First person", "Diorama"};
+    r.get_index = [&] { return s.menu; };
+    r.set_index = [&](int v) { s.menu = v; };
+    a.rows.push_back(r);
+    r = {};
+    r.kind = Row::Kind::Switch;
+    r.label = "Disabled switch";
+    r.enabled = false;
+    r.get_bool = [&] { return s.disabled_sw; };
+    r.set_bool = [&](bool v) { s.disabled_sw = v; };
+    a.rows.push_back(r);
+    r = {};
+    r.kind = Row::Kind::Button;
+    r.label = "Recenter view";
+    r.icon = kf::md3::Icon::kRecenter;
+    r.action = [&] { ++s.button; };
+    a.rows.push_back(r);
+    r = {};
+    r.kind = Row::Kind::Section;
+    r.label = "Developer";
+    r.expanded = &s.developer;
+    a.rows.push_back(r);
+    r = {};
+    r.kind = Row::Kind::Text;
+    r.label = "Hidden while the section is closed.";
+    a.rows.push_back(r);
+    Tab b{"Audio", kf::md3::Icon::kVolumeUp, "Audio", {}};
+    return {a, b};
+}
+
+const SettingsMenu::Item* Find(const std::vector<SettingsMenu::Item>& items, SettingsMenu::Item::Part part,
+                               int index, int segment = -1) {
+    for (const auto& it : items) {
+        if (it.part == part && it.index == index && it.segment == segment) return &it;
+    }
+    return nullptr;
+}
+
+// A click at the centre of `r` (dp), as two frames: press, release.
+void Click(SettingsMenu& m, State& s, const kf::md3::Rect& r) {
+    const float px = m.Px();
+    Pointer p{true, r.Cx() * px, r.Cy() * px, true, 0.0f};
+    m.Update(Build(s), {}, p);
+    p.down = false;
+    m.Update(Build(s), {}, p);
+}
+} // namespace
+
+int main(int argc, char** argv) {
+    SettingsMenu menu(1440, 1080, 1.8f);
+    State s;
+    Pointer none;
+    Check(menu.Update(Build(s), {}, none), "the first frame draws");
+    Check(!menu.Update(Build(s), {}, none), "an idle frame draws nothing");
+
+    auto items = menu.Layout(Build(s), {});
+    const auto* sw = Find(items, SettingsMenu::Item::Part::Row, 1);
+    Check(sw != nullptr, "the switch row is a target");
+    if (sw) Click(menu, s, sw->rect);
+    Check(s.sw, "a click turns the switch on");
+
+    items = menu.Layout(Build(s), {});
+    const auto* seg = Find(items, SettingsMenu::Item::Part::Row, 0, 2);
+    if (seg) Click(menu, s, seg->rect);
+    Check(s.seg == 2, "a click picks the third segment");
+
+    items = menu.Layout(Build(s), {});
+    const auto* slider = Find(items, SettingsMenu::Item::Part::Row, 2);
+    Check(slider != nullptr, "the slider is a target");
+    if (slider) {
+        const float px = menu.Px();
+        Pointer p{true, (slider->rect.x0 + 4.0f) * px, slider->rect.Cy() * px, true, 0.0f};
+        menu.Update(Build(s), {}, p);
+        Check(s.slider < 2.0f, "a press at the slider's left end grabs it near 0");
+        p.x = (slider->rect.x0 + (slider->rect.W() - 92.0f) * 0.75f) * px;
+        p.y += 60.0f; // dragging keeps hold even off the track
+        menu.Update(Build(s), {}, p);
+        Check(std::fabs(s.slider - 75.0f) <= 1.0f && s.slider == std::round(s.slider),
+              "dragging moves it to 75 in whole steps");
+        Check(menu.Dragging(), "the slider is held while the trigger is down");
+        p.down = false;
+        menu.Update(Build(s), {}, p);
+        Check(!menu.Dragging(), "release lets go");
+    }
+
+    items = menu.Layout(Build(s), {});
+    const auto* mb = Find(items, SettingsMenu::Item::Part::Row, 3);
+    if (mb) Click(menu, s, mb->rect);
+    // The open menu's options sit under its button, 48 dp each after 8 dp.
+    if (mb) {
+        kf::md3::Rect option{mb->rect.x0, mb->rect.y1 + 4.0f + 8.0f + 48.0f * 2.0f, mb->rect.x1,
+                             mb->rect.y1 + 4.0f + 8.0f + 48.0f * 3.0f};
+        Click(menu, s, option);
+    }
+    Check(s.menu == 2, "the drop-down menu opens and picks Diorama");
+
+    items = menu.Layout(Build(s), {});
+    const auto* dis = Find(items, SettingsMenu::Item::Part::Row, 4);
+    if (dis) Click(menu, s, dis->rect);
+    Check(!s.disabled_sw, "a disabled switch ignores a click");
+
+    items = menu.Layout(Build(s), {});
+    const auto* btn = Find(items, SettingsMenu::Item::Part::Row, 5);
+    if (btn) Click(menu, s, btn->rect);
+    Check(s.button == 1, "a button runs its action once");
+
+    items = menu.Layout(Build(s), {});
+    Check(Find(items, SettingsMenu::Item::Part::Row, 6) != nullptr, "the collapsed section header is a target");
+    if (const auto* sec = Find(items, SettingsMenu::Item::Part::Row, 6)) Click(menu, s, sec->rect);
+    Check(s.developer, "a click opens the section");
+
+    items = menu.Layout(Build(s), {});
+    if (const auto* rail = Find(items, SettingsMenu::Item::Part::Rail, 1)) Click(menu, s, rail->rect);
+    Check(menu.ActiveTab() == 1, "the rail changes tab");
+    if (const auto* rail = Find(menu.Layout(Build(s), {}), SettingsMenu::Item::Part::Rail, 0)) Click(menu, s, rail->rect);
+
+    {
+        // A single page (the crash question): no rail, the rows start at the left margin.
+        SettingsMenu page(1440, 1080, 1.8f);
+        int answered = 0;
+        const auto build = [&] {
+            Tab t{"Crash", 0, "KartFrame closed unexpectedly", {}};
+            Row text;
+            text.kind = Row::Kind::Text;
+            text.label = "A long line of text that wraps over more than one line on the page, because it goes on "
+                         "and on, and is measured once and kept.";
+            t.rows.push_back(text);
+            Row send;
+            send.kind = Row::Kind::Button;
+            send.label = "Send Report";
+            send.action = [&] { ++answered; };
+            t.rows.push_back(send);
+            return std::vector<Tab>{t};
+        };
+        page.Update(build(), {}, none);
+        const auto page_items = page.Layout(build(), {});
+        bool rail = false;
+        const SettingsMenu::Item* button = nullptr;
+        for (const auto& it : page_items) {
+            if (it.part == SettingsMenu::Item::Part::Rail) rail = true;
+            if (it.part == SettingsMenu::Item::Part::Row && it.index == 1) button = &it;
+        }
+        Check(!rail && button != nullptr && button->rect.x0 < 30.0f, "a single page has no rail");
+        if (button) {
+            const float px = page.Px();
+            Pointer p{true, button->rect.Cx() * px, button->rect.Cy() * px, true, 0.0f};
+            page.Update(build(), {}, p);
+            p.down = false;
+            page.Update(build(), {}, p);
+        }
+        Check(answered == 1, "a single page's button clicks");
+    }
+
+    if (argc > 1) {
+        menu.Invalidate();
+        menu.Update(Build(s), {}, none);
+        const auto& cv = menu.Canvas();
+        if (FILE* f = std::fopen(argv[1], "wb")) {
+            std::fprintf(f, "P6\n%d %d\n255\n", cv.w, cv.h);
+            for (uint32_t px : cv.px) {
+                const unsigned char rgb[3] = {static_cast<unsigned char>(px & 255),
+                                              static_cast<unsigned char>((px >> 8) & 255),
+                                              static_cast<unsigned char>((px >> 16) & 255)};
+                std::fwrite(rgb, 1, 3, f);
+            }
+            std::fclose(f);
+        }
+    }
+    std::cout << g_failures << " failure(s)\n";
+    return g_failures == 0 ? 0 : 1;
+}

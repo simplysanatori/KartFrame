@@ -31,6 +31,8 @@
 extern "C" void func_80554E14(CpuContext* context);
 #include "vr/openxr_wii_remote.h"
 #include "wii_remote_input.h"
+#include "md3/settings_menu.h"
+#include "md3/md3_fonts.h"
 
 #include <aurora/imgui.h>
 #include <imgui.h>
@@ -60,6 +62,7 @@ extern "C" void func_80554E14(CpuContext* context);
 #include <cstdlib>
 #include <limits>
 #include <iostream>
+#include <memory>
 #include <mutex>
 #include <sstream>
 #include <string>
@@ -2172,8 +2175,13 @@ void DrawResolutionMenu() {
     }
 }
 
+bool DrawMd3DesktopMenu();
+
 void DrawTopBar() {
     if (!g_topBarVisible) {
+        return;
+    }
+    if (DrawMd3DesktopMenu()) {
         return;
     }
 
@@ -2418,6 +2426,8 @@ void DrawVrSettingsPanelWindow() {
     ImGui::End();
 }
 
+#include "vr/md3_settings_menu.inl"
+
 // Called after the desktop menus. Aurora snapshots the panel draw lists;
 // the GPU worker may still be encoding the previous frame concurrently.
 void DrawVrSettingsPanel() {
@@ -2456,7 +2466,12 @@ void DrawVrSettingsPanel() {
         io.AddMouseWheelEvent(0.0f, pointer.wheel);
     }
     ImGui::NewFrame();
-    if(g_introductionKind) DrawIntroductionWindow(); else DrawVrSettingsPanelWindow();
+    if (g_introductionKind == 4 && DrawMd3CrashPrompt(pointer)) {
+    } else if (g_introductionKind) {
+        DrawIntroductionWindow();
+    } else if (!DrawMd3PanelWindow(pointer)) {
+        DrawVrSettingsPanelWindow();
+    }
     ImGui::Render();
     ImDrawData* const drawData = ImGui::GetDrawData();
     ImGui::SetCurrentContext(desktop);

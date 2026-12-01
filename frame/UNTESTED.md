@@ -41,6 +41,11 @@ What is left:
 - setup.sh from the release tarball on a clean Frame, start to finish, by someone other than the owner.
 - uninstall.sh on a real install.
 
+## Settings menu (Material 3)
+
+- In the headset: the whole menu (ray, trigger clicks, slider drags, drop-down menus, scrolling with the stick),
+  Advanced mapping and back, and the desktop F10 window with the mouse.
+
 ## Crash reports
 
 - On the Frame (arm64): the host stack in a real crash file, the build id link flag through a new kit, the crash
