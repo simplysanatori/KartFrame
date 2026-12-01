@@ -111,6 +111,10 @@ public:
     }
     /// The canvas to draw on (dp coordinates from its top left).
     void Begin(Canvas& canvas);
+    /// KartFrame: the canvas Begin gave (the controller drawings paint on it directly).
+    Canvas* Target() const {
+        return cv;
+    }
     /// AzaharFrame menuux: every line of text drawn from now on is added to `out` (none: off).
     void RecordText(std::vector<DrawnText>* out) {
         record = out;
