@@ -329,5 +329,7 @@ frame/perf/LANE_AK.md. Headset comparison: frame/perf/session-h25/README.md.
 After a crash the wrapper runs `frame/tools/crash-report.py prepare` into `$KARTFRAME_HOME/crash-report/`; the next VR start
 asks (`runtime/src/vr/crash_prompt.inl`) and the wrapper sends on "send". KARTFRAME_SENTRY_TEST_CRASH=1 (session.env) crashes
 the game 5 s after start. The DSN: KARTFRAME_SENTRY_DSN or `~/.config/kartframe-dev/sentry-dsn` on this machine (never in the
-repo; `frame/release.sh` puts it in the tarball). Symbols: `frame/upload-symbols.sh <kartframe>`. Test without a network:
-`python3 frame/tools/crash-report-test.py`. Details: docs/TECHNICAL_NOTES.md, Crash reports.
+repo; `frame/release.sh` puts it in the tarball). Symbols: `frame/upload-symbols.sh <kartframe>`. Tests without a network:
+`python3 frame/tools/crash-report-test.py`, `frame/test-wrapper-crash-report.sh [dir] [crash file]` (the wrapper flow, to a
+stand-in on 127.0.0.1), and the runtime tests `mkw_host_stack_tests [dir]` (writes a real `crash_sigsegv.txt` for the
+wrapper test) and `mkw_crash_prompt_tests`. The host stack code is `runtime/include/host_stack_linux.h`. Details: docs/TECHNICAL_NOTES.md, Crash reports.

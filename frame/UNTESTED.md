@@ -43,8 +43,9 @@ What is left:
 
 ## Crash reports
 
-- Not compiled or run on Linux yet: the host stack in the crash files (`backtrace`, build ids, starting at the
-  faulting pc), the build id link flag through a new kit, the crash question panel in VR, and the wrapper's
-  prepare, watch and send steps. Only `frame/tools/crash-report-test.py` has run (classification, scrubbing, the
-  envelope to a local stand-in), and one test envelope was accepted by the real Sentry project.
+- On the Frame (arm64): the host stack in a real crash file, the build id link flag through a new kit, the crash
+  question panel in VR, and Send Report to the real Sentry project from the wrapper. On the desktop (x86-64):
+  `mkw_host_stack_tests` (a real SIGSEGV and SIGABRT, the record's stack and build id), `mkw_crash_prompt_tests`
+  (the question and its answer file) and `frame/test-wrapper-crash-report.sh` (crash, question, Send Report and
+  Don't Send through kartframe.sh, to a Sentry stand-in on 127.0.0.1) pass; the game itself was not built.
 - Sentry naming the functions from `frame/upload-symbols.sh` for a player's build (same build id as the owner's?).
