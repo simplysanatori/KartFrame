@@ -77,7 +77,7 @@ Also:
 
 ## Settings
 
-Hold left View for half a second. The VR settings panel opens. Everything on it is also in `~/.local/share/KartFrame/UserData/Config.toml`, which is seeded from `Config.frame.toml` on the first run. The keys that matter:
+Hold left View for half a second. The VR settings panel opens: tabs on the left, settings on the right. Point and pull the trigger to change a setting, hold the trigger on a slider to drag it, push the stick left or right to move the slider under the ray one step, and up or down to scroll. Point at a setting for a short note on it; a greyed-out setting's note says why. On the desktop, F10 opens the same menu. Everything on it is also in `~/.local/share/KartFrame/UserData/Config.toml`, which is seeded from `Config.frame.toml` on the first run. The keys that matter:
 
 | Key | Default | What it does |
 |---|---|---|
@@ -181,10 +181,10 @@ It gathers the newest session's logs into one archive, `kartframe-logs-<date-tim
 
 If KartFrame crashes, it asks you about it the next time you start it in VR, before anything else:
 
-- **Don't Send** deletes the report. Nothing is sent.
-- **See What's Sent** shows the whole report, exactly as it would be sent.
-- **Send Report** sends it to me through [Sentry](https://sentry.io), a crash reporting service, so I'm notified and can work on it. It only sends when you choose it, and only that one report.
+- **Don't send** deletes the report. Nothing is sent.
+- **See what's sent** shows the whole report, exactly as it would be sent.
+- **Send report** sends it to me through [Sentry](https://sentry.io), a crash reporting service, so I'm notified and can work on it. It only sends when you choose it, and only that one report.
 
 A report holds what happened (the crash, or the fatal error the game reported), KartFrame's version, SteamOS's version, your graphics chip and driver, the refresh rate, eye size and race camera, the stack (memory addresses and the names of the program's files, with their build IDs), the game's crash file, the last 2,000 lines of the game's log and the launch log. Your home folder is shown as `~`, your user name as `<user>` and your computer's name as `<host>`; IP and MAC addresses, email addresses and Steam ids are removed. The report holds no account. Sentry sees the address a report comes from, like any website does; the report asks it not to keep it, and I've set the project not to store IP addresses.
 
-KartFrame sends nothing in the background. If sending fails (no network, for example), the report is kept and you're asked again at the next start. A build without a crash reporting address has no Send Report; the question then points you to `collect-logs.sh` above.
+KartFrame sends nothing in the background. If sending fails (no network, for example), the report is kept and you're asked again at the next start. A build without a crash reporting address has no Send report; the question then points you to `collect-logs.sh` above.

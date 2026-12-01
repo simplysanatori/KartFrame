@@ -330,7 +330,15 @@ One Material 3 menu (`runtime/src/md3`, ported from Azahar VR) on the headset pa
 desktop's F10 window: eight tabs, rows built in `runtime/src/vr/md3_settings_menu.inl` on the same setters and config keys
 as the ImGui menus. It is drawn on the CPU and uploaded as a texture (`aurora_imgui_add_dynamic_texture`) only when
 something on it changed. Advanced mapping (Controls) opens the ImGui controller pages. KARTFRAME_LEGACY_MENU=1 brings back
-the ImGui F10 bar and panel. Test: `mkw_md3_menu_tests [out.ppm]`. Fonts: `frame/tools/make-md3-fonts.py`.
+the ImGui F10 bar and panel (and the ImGui welcome, guide and crash pages). Rows have no supporting lines: a row's
+`tooltip` shows under the mouse or ray (disabled rows too, to say why), `restart` draws a restart icon. Stick left/right
+(`settings_panel::Controls`, 0.6 push, repeat after 0.4 s every 0.12 s) steps the slider, segmented button or menu under
+the ray, else the row last pressed. Tests: `mkw_md3_menu_tests [out.ppm]`; `frame/tools/menu-rows-test.sh` (mock run,
+KARTFRAME_MENU_ROW_TEST: each row against `runtime/tests/md3_menu_rows.txt`, `--update` after adding a row). Full-page
+renders of every tab, the crash, welcome and guide pages: KARTFRAME_MENU_RENDER=<dir> in a mock run (PPM, 1440 wide).
+KARTFRAME_MENU_DESKTOP_DUMP=<dir> writes the F10 window's redraws and logs where it sits (for XTEST input on Xvfb).
+xrmock's MOCK_XR_AIM=<yaw>,<pitch> turns the right hand (14.7,6.4 points at the crash page's Send report).
+Fonts: `frame/tools/make-md3-fonts.py`.
 
 ## Crash reports
 After a crash the wrapper runs `frame/tools/crash-report.py prepare` into `$KARTFRAME_HOME/crash-report/`; the next VR start

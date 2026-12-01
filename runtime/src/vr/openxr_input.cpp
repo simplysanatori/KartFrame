@@ -1173,7 +1173,7 @@ void OpenXRInput::PublishSettingsPanel(XrTime input_time, const OpenXRPointerScr
         ApplyHaptic(frame.pointing_hand, 0.35f, kTickNs);
     }
     m_panel_select_held = frame.select;
-    OpenXRPublishSettingsPanelPointer(valid, point[0], point[1], frame.select, frame.wheel,frame.pointing_hand);
+    OpenXRPublishSettingsPanelPointer(valid, point[0], point[1], frame.select, frame.wheel,frame.pointing_hand, frame.nudge);
 }
 
 void OpenXRInput::PublishWiiRemote(XrTime input_time, const OpenXRPointerScreen& screen,

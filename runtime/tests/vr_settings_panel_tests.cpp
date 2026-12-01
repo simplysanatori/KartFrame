@@ -177,6 +177,26 @@ void ThumbstickScrolls() {
     bool closed = false;
     Controls idle;
     Check(idle.Update(up, closed, kDt, kWiiRemote).wheel == 0.0f, "a closed panel does not scroll");
+
+    // Left/right: a step on the push, a repeat once held past the delay, nothing for a small push.
+    Controls nudger;
+    nudger.Update(Released(), open, .25f, kWiiRemote);
+    auto right = Released();
+    right[1].stick_x = 0.9f;
+    right[1].stick_y = 0.3f;
+    const Frame first = nudger.Update(right, open, kDt, kWiiRemote);
+    Check(first.nudge == 1 && first.wheel == 0.0f, "pushing the stick right steps once and does not scroll");
+    Check(nudger.Update(right, open, kDt, kWiiRemote).nudge == 0, "holding it does not step again at once");
+    int repeats = 0;
+    for (int i = 0; i < 90; ++i) repeats += nudger.Update(right, open, kDt, kWiiRemote).nudge;
+    Check(repeats >= 3, "held past the delay it repeats");
+    auto left = Released();
+    left[0].stick_x = -0.8f;
+    Check(nudger.Update(left, open, kDt, kWiiRemote).nudge == -1, "pushing it left steps back");
+    auto slight = Released();
+    slight[1].stick_x = 0.4f;
+    nudger.Update(Released(), open, kDt, kWiiRemote);
+    Check(nudger.Update(slight, open, kDt, kWiiRemote).nudge == 0, "a small push does not step");
 }
 
 void HitsMapOntoTheCanvas() {
@@ -209,6 +229,10 @@ void BridgeAccumulatesWheelUntilTaken() {
     CheckNear(pointer.wheel, 0.75f, "wheel steps from every XR frame are kept");
     pointer = OpenXRTakeSettingsPanelPointer();
     CheckNear(pointer.wheel, 0.0f, "taking the pointer consumes its wheel steps");
+    OpenXRPublishSettingsPanelPointer(true, 11.0f, 21.0f, false, 0.0f, 1, 1);
+    OpenXRPublishSettingsPanelPointer(true, 11.0f, 21.0f, false, 0.0f, 1, 1);
+    Check(OpenXRTakeSettingsPanelPointer().nudge == 2, "stick steps add up until taken");
+    Check(OpenXRTakeSettingsPanelPointer().nudge == 0, "and taking them consumes them");
     OpenXRSetSettingsPanelOpen(false);
     Check(!OpenXRSettingsPanelOpen(), "and can be cleared again");
 }

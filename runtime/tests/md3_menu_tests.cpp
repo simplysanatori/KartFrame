@@ -66,6 +66,7 @@ std::vector<Tab> Build(State& s) {
     r = {};
     r.kind = Row::Kind::Switch;
     r.label = "Disabled switch";
+    r.tooltip = "Says why it is off.";
     r.enabled = false;
     r.get_bool = [&] { return s.disabled_sw; };
     r.set_bool = [&](bool v) { s.disabled_sw = v; };
@@ -144,6 +145,32 @@ int main(int argc, char** argv) {
         Check(!menu.Dragging(), "release lets go");
     }
 
+    // Thumbstick left/right: a step on the slider under the pointer (on its label too), then on a
+    // segmented button; with the pointer off the rows, on the row last pressed (the slider).
+    items = menu.Layout(Build(s), {});
+    if (const auto* sl = Find(items, SettingsMenu::Item::Part::Row, 2)) {
+        const float px = menu.Px();
+        const float before = s.slider;
+        Pointer p{true, (sl->rect.x0 + 40.0f) * px, (sl->rect.y0 - 30.0f) * px, false, 0.0f, 1};
+        menu.Update(Build(s), {}, p);
+        Check(s.slider == before + 1.0f, "the stick steps the slider under the pointer by one");
+        p.nudge = -2;
+        menu.Update(Build(s), {}, p);
+        Check(s.slider == before - 1.0f, "and back by two");
+        Pointer off{false, 0.0f, 0.0f, false, 0.0f, 1};
+        menu.Update(Build(s), {}, off);
+        Check(s.slider == before, "with the pointer off the panel it steps the row last pressed");
+    }
+    if (const auto* sg = Find(items, SettingsMenu::Item::Part::Row, 0, 1)) {
+        const float px = menu.Px();
+        Pointer p{true, sg->rect.Cx() * px, sg->rect.Cy() * px, false, 0.0f, -1};
+        menu.Update(Build(s), {}, p);
+        Check(s.seg == 1, "the stick steps a segmented button");
+        p.nudge = 5;
+        menu.Update(Build(s), {}, p);
+        Check(s.seg == 2, "and stops at its last segment");
+    }
+
     items = menu.Layout(Build(s), {});
     const auto* mb = Find(items, SettingsMenu::Item::Part::Row, 3);
     if (mb) Click(menu, s, mb->rect);
@@ -159,6 +186,14 @@ int main(int argc, char** argv) {
     const auto* dis = Find(items, SettingsMenu::Item::Part::Row, 4);
     if (dis) Click(menu, s, dis->rect);
     Check(!s.disabled_sw, "a disabled switch ignores a click");
+    if (dis) {
+        const float px = menu.Px();
+        Pointer away{true, 10.0f, 10.0f, false, 0.0f, 0};
+        menu.Update(Build(s), {}, away);
+        Pointer on{true, dis->rect.Cx() * px, dis->rect.Cy() * px, false, 0.0f, 0};
+        Check(menu.Update(Build(s), {}, on), "pointing at a disabled row shows its tooltip");
+        Check(!menu.Update(Build(s), {}, on), "and holding still draws nothing more");
+    }
 
     items = menu.Layout(Build(s), {});
     const auto* btn = Find(items, SettingsMenu::Item::Part::Row, 5);

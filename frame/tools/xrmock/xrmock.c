@@ -85,6 +85,7 @@
 //   MOCK_XR_HANDS=1           controllers held in front of the player (left and right action
 //                             spaces at chest height, pointing ahead), instead of all at the head;
 //                             =high raises the right one to eye height in the middle (in front of the menu screen)
+//   MOCK_XR_AIM=<yaw>,<pitch>  degrees: the right hand turned (yaw + left, pitch + up; 0,0 points straight ahead)
 //   MOCK_XR_PRESS=<path>@<start s>/<every s>[;...]  scripted presses for the current profile
 //                             (MOCK_XR_PROFILE): the action bound to <path> (e.g.
 //                             /user/hand/right/input/a/click) is held for 150 ms every <every> s from
@@ -372,6 +373,15 @@ static XrResult XRAPI_CALL mLocateSpace(XrSpace sp, XrSpace base, XrTime t, XrSp
         static int high = -1;
         if (high < 0) high = getenv("MOCK_XR_HANDS") && !strcmp(getenv("MOCK_XR_HANDS"), "high");
         loc->pose.position = (XrVector3f){gSpaceHand[id] ? (high ? 0.0f : 0.16f) : -0.2f, high && gSpaceHand[id] ? 1.55f : 1.3f, -0.32f};
+        // MOCK_XR_AIM=<yaw deg>,<pitch deg>: the right hand turned that far (yaw + left, pitch + up), to point
+        // at a given spot on the menu screen or the settings panel.
+        const char* aim = getenv("MOCK_XR_AIM");
+        float yaw_deg = 0.0f, pitch_deg = 0.0f;
+        if (gSpaceHand[id] && aim && sscanf(aim, "%f,%f", &yaw_deg, &pitch_deg) == 2) {
+            const float y = yaw_deg * 3.14159265f / 180.0f, p = pitch_deg * 3.14159265f / 180.0f;
+            const float cy = cosf(y * 0.5f), sy = sinf(y * 0.5f), cp = cosf(p * 0.5f), sp = sinf(p * 0.5f);
+            loc->pose.orientation = (XrQuaternionf){cy * sp, cp * sy, -sy * sp, cy * cp};
+        }
     }
     return XR_SUCCESS;
 }
@@ -1882,7 +1892,12 @@ static int pressed(XrAction action, XrPath sub, int* active) {
             if (strcmp(gPresses[k].path, gBindings[b].path) != 0 || t < gPresses[k].start) continue;
             if (gPresses[k].until > 0.0 && t >= gPresses[k].until) continue;
             double phase = fmod(t - gPresses[k].start, gPresses[k].every);
-            if (phase < gPresses[k].hold) return 1;
+            if (phase < gPresses[k].hold) {
+                static double traced[16];
+                if (t - traced[k] > gPresses[k].hold) trace("press %s held at %.2f s", gPresses[k].path, t);
+                traced[k] = t;
+                return 1;
+            }
         }
     }
     return 0;
@@ -1951,8 +1966,8 @@ static XrResult XRAPI_CALL mGetPose(XrSession s, const XrActionStateGetInfo* g, 
 }
 static XrResult XRAPI_CALL mHaptic(XrSession s, const XrHapticActionInfo* h, const XrHapticBaseHeader* b) {
     (void)s;
-    (void)h;
     (void)b;
+    trace("haptic %s", h && h->subactionPath ? pathString(h->subactionPath) : "(both)");
     return XR_SUCCESS;
 }
 static XrResult XRAPI_CALL mHapticStop(XrSession s, const XrHapticActionInfo* h) {

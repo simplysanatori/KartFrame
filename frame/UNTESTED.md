@@ -43,16 +43,22 @@ What is left:
 
 ## Settings menu (Material 3)
 
-- In the headset: the whole menu (ray, trigger clicks, slider drags, drop-down menus, scrolling with the stick),
-  Advanced mapping and back, and the crash page's buttons. Mock runs on the desktop showed the menu and the crash
-  page on the panel and one click reaching a setting.
-- On the desktop: the F10 window with the mouse, and KARTFRAME_LEGACY_MENU=1.
+- In the headset: the whole menu (ray, trigger clicks, slider drags, stick left/right steps, drop-down menus,
+  scrolling with the stick, tooltips under the ray), the welcome page and controls guide as Material 3 pages (the
+  guide's controller models and callout lines), Advanced mapping and back, and how the wording reads.
+- Tested on the desktop (x86-64, 2026-12-01): unit tests (`mkw_md3_menu_tests`: nudge, tooltips, single page;
+  `mkw_vr_settings_panel_tests`: stick nudge timing); `frame/tools/menu-rows-test.sh` (67 rows each write their
+  own key, read back and restore, in a mock run); the F10 window driven by XTEST on Xvfb in a mock run (a switch
+  click, a slider drag, a tab change, wheel scroll then a click on a lower row, Advanced mapping open and Back,
+  Close; Config.toml changed as expected); a crash page click in a mock run (MOCK_XR_AIM on Send report, answer
+  file "send"); KARTFRAME_LEGACY_MENU=1 shows the old ImGui panel (mock dump) and F10 draws no Material 3 window.
+  Not seen on the desktop: the old F10 bar itself (headless runs never present).
 
 ## Crash reports
 
 - On the Frame (arm64): the host stack in a real crash file, the build id link flag through a new kit, the crash
-  question panel in VR, and Send Report to the real Sentry project from the wrapper. On the desktop (x86-64):
+  question panel in VR, and Send report to the real Sentry project from the wrapper. On the desktop (x86-64):
   `mkw_host_stack_tests` (a real SIGSEGV and SIGABRT, the record's stack and build id), `mkw_crash_prompt_tests`
-  (the question and its answer file) and `frame/test-wrapper-crash-report.sh` (crash, question, Send Report and
-  Don't Send through kartframe.sh, to a Sentry stand-in on 127.0.0.1) pass, and a desktop mock run shows the question.
+  (the question and its answer file) and `frame/test-wrapper-crash-report.sh` (crash, question, Send report and
+  Don't send through kartframe.sh, to a Sentry stand-in on 127.0.0.1) pass, and a desktop mock run shows the question.
 - Sentry naming the functions from `frame/upload-symbols.sh` for a player's build (same build id as the owner's?).

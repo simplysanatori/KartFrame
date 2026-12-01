@@ -62,7 +62,9 @@ extern "C" void func_80554E14(CpuContext* context);
 #include <cstdlib>
 #include <limits>
 #include <iostream>
+#include <map>
 #include <memory>
+#include <set>
 #include <mutex>
 #include <sstream>
 #include <string>
@@ -2466,7 +2468,7 @@ void DrawVrSettingsPanel() {
         io.AddMouseWheelEvent(0.0f, pointer.wheel);
     }
     ImGui::NewFrame();
-    if (g_introductionKind == 4 && DrawMd3CrashPrompt(pointer)) {
+    if (g_introductionKind && DrawMd3Introduction(pointer)) {
     } else if (g_introductionKind) {
         DrawIntroductionWindow();
     } else if (!DrawMd3PanelWindow(pointer)) {
@@ -2650,6 +2652,7 @@ void Draw() noexcept {
     InputBindings::SetInputBlocked(inputBlocked);
     DrawStartupScreen();
     DrawVrSettingsPanel();
+    RunMd3RowTestOnce();
 }
 
 bool StartupScreenVisible() noexcept {

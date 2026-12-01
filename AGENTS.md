@@ -52,7 +52,7 @@ The user-facing list is in the [user guide](docs/USER_GUIDE.md#reporting-a-probl
 
 ## Crash reports
 
-Opt-in per report: after a crash the next VR start asks Don't Send, See What's Sent or Send Report, and only Send Report sends that one report to Sentry. The design, the DSN (never in the repository: `KARTFRAME_SENTRY_DSN` or `~/.config/kartframe-dev/sentry-dsn` on the build machine) and the symbol upload are in the [technical notes](docs/TECHNICAL_NOTES.md#crash-reports).
+Opt-in per report: after a crash the next VR start asks Don't send, See what's sent or Send report, and only Send report sends that one report to Sentry. The design, the DSN (never in the repository: `KARTFRAME_SENTRY_DSN` or `~/.config/kartframe-dev/sentry-dsn` on the build machine) and the symbol upload are in the [technical notes](docs/TECHNICAL_NOTES.md#crash-reports).
 
 ## Credits in full
 

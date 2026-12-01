@@ -1,0 +1,67 @@
+Audio / Master: audio.volume
+Audio / Mix audio on its own thread: audio.mix_worker
+Audio / Music: audio.music_volume
+Audio / Mute music during other media: audio.attenuate_music_when_media_plays
+Audio / Mute: audio.muted
+Audio / Sound effects: audio.sound_effects_volume
+Audio / UI: audio.ui_volume
+Audio / Voices: audio.voices_volume
+Controls / Deadzone: vr.stick_deadzone
+Controls / Keep scanning: controller.wii_continuous_scan_opt_in
+Controls / Outer range: vr.stick_outer
+Controls / Swap drift and brake in the cockpit: vr.swap_cockpit_drift_brake
+Controls / Swap item and trick: vr.swap_item_trick
+Controls / Use Wii Remotes: controller.wii_remotes
+Controls / VR controllers: vr.controller_mode
+Controls / Vibration: controller.rumble
+Diorama / Distance: vr.diorama_distance
+Diorama / Height: vr.diorama_height
+Diorama / World scale: vr.diorama_units_per_meter
+Display / Adaptive resolution: vr.adaptive_resolution
+Display / Bloom: video.disabled_post_processing_paths
+Display / Copy filter: video.disable_copy_filter
+Display / Desktop frame interpolation: video.frame_interpolation_fps
+Display / Desktop view: vr.mirror_view
+Display / Display mode: video.display_mode
+Display / Menu shader quality: vr.menu_shader_quality
+Display / Resolution per eye: vr.render_scale
+Display / Resolution: video.resolution_multiplier
+Display / Show FPS: video.show_fps
+Display / Skip draws while shaders compile: video.skip_unready_pipelines
+Display / VR frame interpolation: vr.frame_interpolation_fps
+First person / Character body: vr.body_ik
+First person / Cockpit scale: vr.cockpit_units_per_meter
+First person / Cockpit visibility: vr.first_person_hidden_model vr.first_person_hide_driver
+First person / Follow vehicle motion: vr.first_person_follow_vehicle_motion
+First person / Hands only: vr.body_ik_hands_only
+First person / Head forward: vr.first_person_head_forward_meters
+First person / Head height: vr.first_person_head_forward_meters vr.first_person_head_right_meters vr.first_person_head_up_meters
+First person / Head sideways: vr.first_person_head_right_meters
+First person / Motion detail: vr.first_person_motion_level
+First person / Seat: vr.first_person_seat
+First person / View rotation: vr.first_person_rotation
+First person / World scale: vr.first_person_units_per_meter
+Race / Default camera: vr.default_camera
+Race / HUD on a screen: vr.hud_virtual_screen
+Race / HUD on left hand: vr.hand_hud
+Race / Lean back: vr.lean_back_degrees
+Race / Race camera: vr.camera_mode
+Race / Race view: vr.flat_screen vr.immersive_window
+Race / Right stick click: next camera: vr.first_person_toggle_click
+Steering / Bike full lock: vr.wheel_bike_degrees
+Steering / Grab assist: vr.wheel_grab_assist
+Steering / Grab reach: vr.wheel_grab_distance
+Steering / Hand steering (by heurazy): vr.hand_steering
+Steering / Haptic feedback on grab: vr.wheel_haptics
+Steering / Kart full lock: vr.wheel_bike_degrees vr.wheel_grab_assist vr.wheel_grab_distance vr.wheel_haptics vr.wheel_kart_degrees vr.wheel_response vr.wheel_tracking_grace
+Steering / Response: vr.wheel_response
+Steering / Tracking-loss grace: vr.wheel_tracking_grace
+Steering / Use the vehicle's wheel: vr.native_steering_wheel
+Steering / Wheel turns with steering: vr.steering_wheel
+System / One render pass per eye: vr.single_pass_eyes
+System / Skip EFB copy clears: vr.skip_copy_clears
+System / Stick center X: vr.stick_center_x
+System / Stick center Y: vr.stick_center_y
+System / Stop eye at display copy: vr.stop_at_display_copy
+System / VR timing log: diagnostics.openxr_logging
+System / VR: vr.enabled

@@ -40,6 +40,7 @@ struct OpenXRSettingsPanelPointer {
     bool select = false;
     float wheel = 0.0f; // ImGui wheel steps since the last read, +up
     uint32_t hand = 1; // controller owning this pointer/select event
+    int nudge = 0; // thumbstick left/right steps since the last read, +right (a slider or segmented button)
 };
 
 // Either thread.
@@ -47,7 +48,7 @@ void OpenXRSetSettingsPanelOpen(bool open) noexcept;
 bool OpenXRSettingsPanelOpen() noexcept;
 // XR thread: this frame's pointer, and wheel steps to add to what is pending.
 void OpenXRPublishSettingsPanelPointer(bool valid, float x, float y, bool select, float wheel,
-                                      uint32_t hand = 1) noexcept;
+                                      uint32_t hand = 1, int nudge = 0) noexcept;
 // Game thread: the latest pointer, taking the wheel steps accumulated since the last call.
 OpenXRSettingsPanelPointer OpenXRTakeSettingsPanelPointer() noexcept;
 // Read without consuming scroll events (used to distinguish UI clicks from
@@ -79,6 +80,10 @@ using wii_remote::HandInputs;
 inline constexpr float kScrollDeadzone = 0.25f;
 // Wheel steps per second at full deflection. ImGui scrolls about five lines a step.
 inline constexpr float kScrollStepsPerSecond = 8.0f;
+// Thumbstick left/right on a slider or segmented button.
+inline constexpr float kNudgeThreshold = 0.6f;
+inline constexpr float kNudgeDelaySeconds = 0.4f;
+inline constexpr float kNudgeRepeatSeconds = 0.12f;
 
 // The panel's half extents, in metres, on a virtual screen `screen_width` metres across.
 inline std::array<float, 2> HalfExtents(float screen_width) noexcept {
@@ -98,6 +103,7 @@ struct Frame {
     uint32_t pointing_hand = 1;
     bool select = false;
     float wheel = 0.0f;
+    int nudge = 0; // thumbstick left/right: one step on the push, then repeats while held
 };
 
 // Left X+Y (Index A+B, or the profile's equivalents) opens/closes options.
@@ -174,6 +180,7 @@ public:
         frame.withheld = open || m_release_pending;
         frame.pointing_hand = m_pointing_hand;
         if (!open) {
+            m_nudge_direction = 0;
             return frame;
         }
         // Opening held nothing that selects, but a trigger still down from the
@@ -182,6 +189,27 @@ public:
                                               hands[1].primary);
         const float stick = std::fabs(hands[1].stick_y) >= std::fabs(hands[0].stick_y) ? hands[1].stick_y
                                                                                        : hands[0].stick_y;
+        const float stick_x = std::fabs(hands[1].stick_x) >= std::fabs(hands[0].stick_x) ? hands[1].stick_x
+                                                                                         : hands[0].stick_x;
+        // Left/right steps the slider or segmented button under the pointer: a step on the push,
+        // then one every kNudgeRepeatSeconds after kNudgeDelaySeconds. The larger axis wins.
+        const int direction = std::fabs(stick_x) > kNudgeThreshold && std::fabs(stick_x) > std::fabs(stick)
+                                  ? (stick_x > 0.0f ? 1 : -1)
+                                  : 0;
+        if (direction != m_nudge_direction) {
+            m_nudge_direction = direction;
+            m_nudge_seconds = 0.0f;
+            frame.nudge = direction;
+        } else if (direction != 0) {
+            m_nudge_seconds += elapsed;
+            if (m_nudge_seconds >= kNudgeDelaySeconds) {
+                m_nudge_seconds -= kNudgeRepeatSeconds;
+                frame.nudge = direction;
+            }
+        }
+        if (direction != 0) {
+            return frame;
+        }
         if (std::fabs(stick) > kScrollDeadzone) {
             const float magnitude = (std::fabs(stick) - kScrollDeadzone) / (1.0f - kScrollDeadzone);
             frame.wheel = std::copysign(magnitude, stick) * kScrollStepsPerSecond * std::clamp(dt_seconds, 0.0f, 0.1f);
@@ -210,6 +238,8 @@ private:
     bool m_was_open = false;
     bool m_release_pending = false;
     uint32_t m_pointing_hand = 1;
+    int m_nudge_direction = 0;
+    float m_nudge_seconds = 0.0f;
 };
 
 } // namespace settings_panel

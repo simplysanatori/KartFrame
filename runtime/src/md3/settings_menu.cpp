@@ -53,6 +53,8 @@ float SettingsMenu::RowHeight(const Row& row) const {
     case Row::Kind::Slider:
     case Row::Kind::Segmented:
         return 96.0f + support;
+    case Row::Kind::Custom:
+        return row.height;
     case Row::Kind::Text: {
         const float width = width_dp - rail_w - kPad * 2.0f;
         // Long pages (a crash report) are laid out several times a frame: wrap each text once.
@@ -158,6 +160,17 @@ float SettingsMenu::SliderValue(const Row& row, const Rect& control, float x_dp)
     return std::clamp(v, std::min(row.min, row.max), std::max(row.min, row.max));
 }
 
+Rect SettingsMenu::RowBoxOf(const std::vector<Tab>& tabs, int row) const {
+    if (tabs.empty()) return {};
+    rail_w = tabs.size() > 1 ? kRailW : 0.0f;
+    const Tab& tab = tabs[static_cast<std::size_t>(std::clamp(active_tab, 0, static_cast<int>(tabs.size()) - 1))];
+    float content_h = 0.0f;
+    for (const RowBox& b : LayoutRows(tab, content_h)) {
+        if (b.row == row) return b.box;
+    }
+    return {};
+}
+
 std::vector<SettingsMenu::Item> SettingsMenu::Layout(const std::vector<Tab>& tabs,
                                                      const std::vector<Row>& header) const {
     std::vector<Item> items;
@@ -200,7 +213,7 @@ std::string SettingsMenu::Signature(const std::vector<Tab>& tabs, const std::vec
     std::string s;
     s.reserve(1024);
     char head[160];
-    std::snprintf(head, sizeof(head), "%d|%.1f|%d,%d,%d|%d,%d,%d|%d|%d|%d|", active_tab,
+    std::snprintf(head, sizeof(head), "%d|%d|%.1f|%d,%d,%d|%d,%d,%d|%d|%d|%d|", tip_row, active_tab,
                   static_cast<double>(scroll), static_cast<int>(hover.part), hover.index, hover.segment,
                   static_cast<int>(pressed.part), pressed.index, pressed.segment, was_down ? 1 : 0, drag_row,
                   open_menu);
@@ -225,6 +238,9 @@ std::string SettingsMenu::Signature(const std::vector<Tab>& tabs, const std::vec
         s += row.label;
         s += '/';
         s += row.support;
+        s += '/';
+        s += row.tooltip;
+        s += row.restart ? '!' : '-';
         s += '=';
         switch (row.kind) {
         case Row::Kind::Switch:
@@ -342,6 +358,45 @@ bool SettingsMenu::Update(const std::vector<Tab>& tabs, const std::vector<Row>& 
                    tab.rows[static_cast<std::size_t>(hover.index)].kind == Row::Kind::Slider) {
             drag_row = hover.index;
         }
+        if (hover.part == Item::Part::Row) focus_row = hover.index;
+    }
+    // The tooltip of the row under the pointer, disabled rows included (they say why).
+    tip_row = -1;
+    if (pointer.valid && open_menu < 0 && drag_row < 0 && py >= kHeaderH && px >= rail_w) {
+        for (const RowBox& b : rows) {
+            if (!b.box.Contains(px, py)) continue;
+            const Row& row = tab.rows[static_cast<std::size_t>(b.row)];
+            if (!row.tooltip.empty() || row.restart) tip_row = b.row;
+        }
+    }
+    // Thumbstick left/right: one step on the slider, segmented button or menu under the pointer
+    // (anywhere on its row), else on the row last pressed.
+    if (pointer.nudge != 0 && open_menu < 0 && drag_row < 0) {
+        int target = -1;
+        if (pointer.valid && py >= kHeaderH && px >= rail_w) {
+            for (const RowBox& b : rows) {
+                if (b.box.Contains(px, py)) target = b.row;
+            }
+        }
+        if (target < 0) target = focus_row;
+        if (target >= 0 && target < static_cast<int>(tab.rows.size())) {
+            const Row& row = tab.rows[static_cast<std::size_t>(target)];
+            if (row.enabled && row.kind == Row::Kind::Slider && row.get_float && row.set_float) {
+                const float step = row.step > 0.0f ? row.step : (row.max - row.min) / 100.0f;
+                const float now = row.get_float();
+                float v = row.step > 0.0f ? row.min + std::round((now - row.min) / step) * step : now;
+                v = std::clamp(v + step * static_cast<float>(pointer.nudge), std::min(row.min, row.max),
+                               std::max(row.min, row.max));
+                if (std::fabs(v - now) > 1.0e-6f) row.set_float(v);
+                focus_row = target;
+            } else if (row.enabled && (row.kind == Row::Kind::Segmented || row.kind == Row::Kind::Menu) &&
+                       row.get_index && row.set_index && !row.options.empty()) {
+                const int now = row.get_index();
+                const int v = std::clamp(now + pointer.nudge, 0, static_cast<int>(row.options.size()) - 1);
+                if (v != now) row.set_index(v);
+                focus_row = target;
+            }
+        }
     }
     if (drag_row >= 0) {
         const RowBox* b = drag_row < static_cast<int>(tab.rows.size()) ? box_of(drag_row) : nullptr;
@@ -363,6 +418,7 @@ bool SettingsMenu::Update(const std::vector<Tab>& tabs, const std::vector<Row>& 
             case Item::Part::Rail:
                 if (hover.index != active_tab) {
                     SetActiveTab(hover.index);
+                    focus_row = -1;
                     open_menu = -1;
                 }
                 break;
@@ -455,7 +511,11 @@ void SettingsMenu::Draw(const std::vector<Tab>& tabs, const std::vector<Row>& he
         const float op = row.enabled ? 1.0f : kDisabledContent;
         const bool has_support = !row.support.empty();
         const auto label_and_support = [&](float label_cy, float width) {
-            kit.TextMid(x0, label_cy, Type::Body, Tok::kOnSurface, kit.Fit(Type::Body, row.label, width), 0, op);
+            const std::string label = kit.Fit(Type::Body, row.label, width - (row.restart ? 28.0f : 0.0f));
+            const float label_w = kit.TextMid(x0, label_cy, Type::Body, Tok::kOnSurface, label, 0, op);
+            if (row.restart) {
+                kit.Icon(x0 + label_w + 16.0f, label_cy, 18.0f, Icon::kRestartAlt, false, Tok::kOnSurfaceVariant, op);
+            }
             if (has_support) {
                 kit.TextMid(x0, label_cy + kSupportH + 2.0f, Type::Tooltip, Tok::kOnSurfaceVariant,
                             kit.Fit(Type::Tooltip, row.support, width), 0, op);
@@ -518,6 +578,9 @@ void SettingsMenu::Draw(const std::vector<Tab>& tabs, const std::vector<Row>& he
             }
             break;
         }
+        case Row::Kind::Custom:
+            if (row.draw) row.draw(kit, b.box);
+            break;
         case Row::Kind::Text: {
             const auto lines = kit.TooltipLines(row.label, x1 - x0);
             float y = b.box.y0 + 6.0f;
@@ -549,6 +612,20 @@ void SettingsMenu::Draw(const std::vector<Tab>& tabs, const std::vector<Row>& he
         const Row& b = header[static_cast<std::size_t>(i)];
         const Item item{Item::Part::Header, i, -1, {}};
         kit.Button(HeaderButton(header, i), b.style, b.icon, b.label, state_of(item, b.enabled));
+    }
+
+    // The tooltip over the row under the pointer: above it, or below when the header is in the way.
+    if (tip_row >= 0 && tip_row < static_cast<int>(tab.rows.size())) {
+        const Row& row = tab.rows[static_cast<std::size_t>(tip_row)];
+        std::string text = row.tooltip;
+        if (row.restart) text += std::string(text.empty() ? "" : " ") + "Applies after a restart.";
+        for (const RowBox& b : rows) {
+            if (b.row != tip_row) continue;
+            constexpr float kTipW = 420.0f;
+            const float lines = static_cast<float>(std::max<std::size_t>(kit.TooltipLines(text, kTipW - 20.0f).size(), 1));
+            const bool above = b.box.y0 - (20.0f * lines + 14.0f) >= kHeaderH;
+            kit.TooltipWrapped(x0 + kTipW * 0.5f, above ? b.box.y0 + 6.0f : b.box.y1 - 6.0f, text, above, kTipW);
+        }
     }
 
     // The open drop-down menu on top of everything.

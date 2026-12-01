@@ -766,7 +766,7 @@ did (39 to 41.5 FPS).
 
 **F10 > Diagnostics** holds two bug-report aids.
 
-**OpenXR diagnostic logging** is off by default. When it is off, each hook on the pacing thread is
+**VR timing log** (System > Troubleshooting; the old menu calls it OpenXR diagnostic logging) is off by default. When it is off, each hook on the pacing thread is
 one atomic test. It applies immediately and is remembered as:
 
 ```toml
@@ -971,7 +971,7 @@ ends, including mid-frame flushes, so live setting changes cannot invalidate pen
 - **Introduction:** the first OpenXR launch shows a pointer-operated default-camera selector.
   First-person and other camera modes each have a one-time controller guide. The guide requests
   Mario Kart's pause and waits for confirmation before appearing. Continuing resumes the game.
-  `Show introduction and controls again` clears the saved introduction state. These guides use
+  `Show welcome and controls again` (System tab) clears the saved introduction state. These guides use
   this fork's existing input mappings, rather than overwriting them with the old fork's controls.
 - **Menu environment:** Dielectric by @XorDev is rendered around the anchored menu with stereo
   eye positions. `Menu shader quality` selects Off, Low, Balanced or High and applies immediately.

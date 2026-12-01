@@ -22,10 +22,12 @@
 namespace kf::md3 {
 
 struct Row {
-    enum class Kind { Section, Switch, Slider, Segmented, Menu, Button, Text };
+    enum class Kind { Section, Switch, Slider, Segmented, Menu, Button, Text, Custom };
     Kind kind = Kind::Text;
     std::string label;
     std::string support; ///< a supporting line under the label (may be empty)
+    std::string tooltip; ///< a plain tooltip over the row while the pointer is on it, enabled or not
+    bool restart = false; ///< applies after a restart: a trailing icon, said in the tooltip
     bool enabled = true;
 
     // Switch
@@ -46,6 +48,10 @@ struct Row {
     char32_t icon = 0;
     // Section: a collapsible one hides the rows after it, up to the next section, while closed.
     bool* expanded = nullptr;
+    // Custom: `height` dp drawn by `draw` (the controller guide); `support` holds what it shows, so
+    // a change redraws it.
+    float height = 0.0f;
+    std::function<void(Kit&, const Rect&)> draw;
 };
 
 struct Tab {
@@ -60,6 +66,7 @@ struct Pointer {
     float x = 0.0f, y = 0.0f; ///< canvas pixels
     bool down = false;
     float wheel = 0.0f; ///< scroll steps since the last update, +up
+    int nudge = 0;      ///< thumbstick left/right steps since the last update, +right
 };
 
 class SettingsMenu {
@@ -79,6 +86,7 @@ public:
     }
     void SetActiveTab(int tab) {
         active_tab = tab;
+        focus_row = -1;
         scroll = 0.0f;
         dirty = true;
     }
@@ -99,6 +107,8 @@ public:
         Rect rect;
     };
     std::vector<Item> Layout(const std::vector<Tab>& tabs, const std::vector<Row>& header) const;
+    /// Where row `row` of the shown tab is now (dp; empty when it is hidden).
+    Rect RowBoxOf(const std::vector<Tab>& tabs, int row) const;
     float Px() const {
         return kit.Px();
     }
@@ -130,6 +140,8 @@ private:
     Item pressed;      ///< what the press started on
     int drag_row = -1; ///< a slider being dragged
     int open_menu = -1; ///< the row whose drop-down menu is open
+    int tip_row = -1;   ///< the row whose tooltip shows
+    int focus_row = -1; ///< the row last pressed: thumbstick steps go to it when the pointer is off the rows
     std::string last_signature;
     mutable float rail_w = 96.0f; ///< the rail's width: none for a single page (a dialog)
     mutable std::unordered_map<std::string, std::size_t> text_lines; ///< wrapped line counts of Text rows
