@@ -68,5 +68,30 @@ int main() {
     Require(!Parse("[vr]\n").vrForceSteamVr);
     Require(Parse("[vr]\nforce_steamvr = true\n").vrForceSteamVr);
     Require(!Parse("[vr]\nforce_steamvr = false\n").vrForceSteamVr);
+    // Edit controls: the Steam Frame tables. No section: the defaults.
+    {
+        using namespace mkw::vr::frame;
+        const auto none = Parse("[vr]\n");
+        Require(none.vrFrameGamepad == kGamepadDefaults && none.vrFrameRemote == kRemoteDefaults);
+        // An old file (one key per button, its action) is converted: Y drifts, the right bumper does
+        // nothing, the triggers keep their jobs; Wii Remote X is Wii 1 and Menu, left alone, is Plus.
+        const auto old = Parse("[vr_frame_gamepad]\ny = \"drift\"\nright_bumper = \"none\"\n"
+                               "[vr_frame_wii_remote]\nx = \"1\"\n");
+        Require(old.vrFrameGamepad[static_cast<size_t>(Target::R)] == Bit(Button::Y));
+        Require(old.vrFrameGamepad[static_cast<size_t>(Target::X)] == 0);
+        Require(old.vrFrameGamepad[static_cast<size_t>(Target::A)] == (Bit(Button::A) | Bit(Button::RightTrigger)));
+        Require(old.vrFrameRemote[static_cast<size_t>(Target::One)] == Bit(Button::X));
+        Require(old.vrFrameRemote[static_cast<size_t>(Target::Plus)] == Bit(Button::Menu));
+        Require(old.vrFrameRemote[static_cast<size_t>(Target::B)] == Bit(Button::RightTrigger));
+        // The new layout, as SetVrFrameTable writes it; old keys next to it are ignored.
+        const auto now = Parse("[vr_frame_gamepad]\ny = \"drift\"\ngc_a = [\"x\"]\ngc_r = []\n"
+                               "[vr_frame_wii_remote]\nwii_plus = []\nnunchuk_c = [\"menu\", \"b\"]\n");
+        Require(now.vrFrameGamepad[static_cast<size_t>(Target::A)] == Bit(Button::X));
+        Require(now.vrFrameGamepad[static_cast<size_t>(Target::R)] == 0);
+        Require(now.vrFrameGamepad[static_cast<size_t>(Target::L)] == Bit(Button::LeftBumper));
+        Require(now.vrFrameRemote[static_cast<size_t>(Target::Plus)] == 0);
+        Require(now.vrFrameRemote[static_cast<size_t>(Target::C)] == (Bit(Button::Menu) | Bit(Button::B)));
+        Require(SourcesToToml(now.vrFrameRemote[static_cast<size_t>(Target::C)]) == "[\"b\", \"menu\"]");
+    }
     return 0;
 }

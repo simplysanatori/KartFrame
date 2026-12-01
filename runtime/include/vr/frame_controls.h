@@ -3,17 +3,18 @@
 
 // Steam Frame controller layout as pure functions, so the table test can check it without OpenXR.
 //
-//   right trigger, A      accelerate        left trigger   reverse
-//   B                     brake / back      X, left bumper use item
-//   Y                     look back         both grips, right bumper   drift
-//   left D-pad            D-pad             right Menu     Start
+// Edit controls (frame_bindings.h) says which Frame inputs press each control of the game's
+// controller; by default:
+//   right trigger, A      GameCube A (accelerate)    left trigger    GameCube B (reverse)
+//   B                     GameCube B (brake / back)  X, left bumper  GameCube L (use item)
+//   Y                     GameCube X (look back)     right bumper    GameCube R (drift)
+//   left D-pad            GameCube D-pad (tricks)    right Menu      Start
+// The grips (drift, or holding the wheel), the sticks and View keep their jobs:
+//   left stick            Control Stick (steer)      right stick     D-pad (tricks)
 //   left View             tap: back (B), hold 0.5 s: VR settings, press while open: close
-//
-// Edit controls changes which button does what (Bindings below; the triggers, grips, sticks and View
-// keep their jobs). Saved in Config.toml as [vr_frame_gamepad] and [vr_frame_wii_remote], one key per
-// button ("a = \"accelerate\""); a missing key is the default.
 
 #include "vr/frame_bindings.h"
+#include "vr/openxr_wii_remote.h"
 #include "vr/quest_input.h"
 
 #include <algorithm>
@@ -21,6 +22,9 @@
 #include <cstdint>
 
 namespace mkw::vr::frame {
+
+// Past this a trigger counts as pressed (Edit controls, and a trigger on a button).
+inline constexpr float kTriggerOn = 0.5f;
 
 struct Inputs {
     float right_trigger = 0, left_trigger = 0;
@@ -32,37 +36,59 @@ struct Inputs {
     float left_stick_x = 0, left_stick_y = 0, right_stick_x = 0, right_stick_y = 0;
 };
 
-inline bool Pressed(const Inputs& in, Button button) noexcept {
+// How far `button` is pressed, 0 to 1 (only the triggers are in between).
+inline float Level(const Inputs& in, Button button) noexcept {
     switch (button) {
-    case Button::A: return in.a;
-    case Button::B: return in.b;
-    case Button::X: return in.x;
-    case Button::Y: return in.y;
-    case Button::Menu: return in.menu;
-    case Button::LeftBumper: return in.left_bumper;
-    case Button::RightBumper: return in.right_bumper;
-    case Button::DpadUp: return in.dpad[0];
-    case Button::DpadDown: return in.dpad[1];
-    case Button::DpadLeft: return in.dpad[2];
-    case Button::DpadRight: return in.dpad[3];
-    default: return false;
+    case Button::A: return in.a ? 1.f : 0.f;
+    case Button::B: return in.b ? 1.f : 0.f;
+    case Button::X: return in.x ? 1.f : 0.f;
+    case Button::Y: return in.y ? 1.f : 0.f;
+    case Button::Menu: return in.menu ? 1.f : 0.f;
+    case Button::LeftBumper: return in.left_bumper ? 1.f : 0.f;
+    case Button::RightBumper: return in.right_bumper ? 1.f : 0.f;
+    case Button::DpadUp: return in.dpad[0] ? 1.f : 0.f;
+    case Button::DpadDown: return in.dpad[1] ? 1.f : 0.f;
+    case Button::DpadLeft: return in.dpad[2] ? 1.f : 0.f;
+    case Button::DpadRight: return in.dpad[3] ? 1.f : 0.f;
+    case Button::LeftTrigger: return std::clamp(in.left_trigger, 0.f, 1.f);
+    case Button::RightTrigger: return std::clamp(in.right_trigger, 0.f, 1.f);
+    default: return 0.f;
     }
+}
+inline bool Pressed(const Inputs& in, Button button) noexcept {
+    return Level(in, button) > kTriggerOn;
 }
 // The pressed buttons, a bit per Button.
-inline uint32_t PressedMask(const Inputs& in) noexcept {
-    uint32_t mask = 0;
+inline Sources PressedMask(const Inputs& in) noexcept {
+    Sources mask = 0;
     for (size_t i = 0; i < kButtons; ++i) {
-        if (Pressed(in, static_cast<Button>(i))) mask |= 1u << i;
+        if (Pressed(in, static_cast<Button>(i))) mask |= static_cast<Sources>(1u << i);
     }
     return mask;
 }
-// The Wii Remote + Nunchuk actions the pressed buttons ask for, a bit per RemoteAction.
-inline uint32_t RemoteActions(const Inputs& in, const RemoteBindings& table) noexcept {
-    uint32_t mask = 0;
+// How far the sources of `target` press it (the most of them).
+inline float TargetLevel(const Inputs& in, const Table& table, Target target, Sources only = 0xFFFF) noexcept {
+    float level = 0;
+    const Sources s = table[static_cast<size_t>(target)] & only;
     for (size_t i = 0; i < kButtons; ++i) {
-        if (table[i] != RemoteAction::None && Pressed(in, static_cast<Button>(i))) mask |= 1u << static_cast<int>(table[i]);
+        if (s & (1u << i)) level = std::max(level, Level(in, static_cast<Button>(i)));
     }
-    return mask;
+    return level;
+}
+
+// The Wii Remote + Nunchuk buttons the table's sources press (WPAD_BUTTON_* bits).
+inline uint32_t RemoteButtons(const Inputs& in, const Table& table) noexcept {
+    using namespace wii_remote;
+    static constexpr std::array<std::pair<Target, uint32_t>, 12> kBits{{
+        {Target::A, kButtonA}, {Target::B, kButtonB}, {Target::One, kButtonOne}, {Target::Two, kButtonTwo},
+        {Target::Plus, kButtonPlus}, {Target::Minus, kButtonMinus}, {Target::DpadUp, kButtonUp},
+        {Target::DpadDown, kButtonDown}, {Target::DpadLeft, kButtonLeft}, {Target::DpadRight, kButtonRight},
+        {Target::C, kButtonC}, {Target::NunchukZ, kButtonZ}}};
+    uint32_t hold = 0;
+    for (const auto& [target, bit] : kBits) {
+        if (TargetLevel(in, table, target) > kTriggerOn) hold |= bit;
+    }
+    return hold;
 }
 
 struct Context {
@@ -70,15 +96,13 @@ struct Context {
     bool view_back_pulse = false;  // a View tap, sent as B for a short pulse after release
 };
 
-// Fills the gameplay fields of a QuestInput (everything but poses and wheel state).
-// The buttons go through `bind` (Edit controls); the triggers, grips, sticks and View keep their jobs.
+// Fills the gameplay fields of a QuestInput (everything but poses and wheel state) for the GameCube
+// controller of Gamepad mode. MapQuestInput turns it into the pad: accelerate A, brake B, item L,
+// drift R, look back X, pause Start, the tricks axes the D-pad, pad_extra Y and Z.
 inline QuestInput Map(const Inputs& in, const Context& ctx, QuestInput base = {},
-                      const GamepadBindings& bind = kGamepadDefaults) noexcept {
-    std::array<bool, static_cast<size_t>(GamepadAction::Count)> act{};
-    for (size_t i = 0; i < kButtons; ++i) {
-        if (Pressed(in, static_cast<Button>(i))) act[static_cast<size_t>(bind[i])] = true;
-    }
-    const auto on = [&act](GamepadAction a) { return act[static_cast<size_t>(a)]; };
+                      const Table& table = kGamepadDefaults) noexcept {
+    const auto on = [&](Target t, Sources only = 0xFFFF) { return TargetLevel(in, table, t, only) > kTriggerOn; };
+    const Sources buttons = static_cast<Sources>(~kTriggers);
     QuestInput q = base;
     q.active = true;
     q.frame_layout = true;
@@ -87,17 +111,23 @@ inline QuestInput Map(const Inputs& in, const Context& ctx, QuestInput base = {}
     q.steering_y = in.left_stick_y;
     q.tricks_x = in.right_stick_x;
     q.tricks_y = in.right_stick_y;
-    q.accelerate = std::max(in.right_trigger, on(GamepadAction::Accelerate) ? 1.0f : 0.0f);
-    q.confirm = on(GamepadAction::Accelerate);
-    q.reverse = in.left_trigger > 0.5f;
-    q.brake = on(GamepadAction::Brake) || ctx.view_back_pulse;
-    q.item = on(GamepadAction::Item) ? 1.0f : 0.0f;
-    q.look_back = on(GamepadAction::LookBack);
-    q.drift = (on(GamepadAction::Drift) || (!ctx.grips_hold_wheel && std::max(in.left_squeeze, in.right_squeeze) > 0.5f)) ? 1.0f : 0.0f;
+    q.accelerate = TargetLevel(in, table, Target::A);
+    // In the game's menus the triggers point and select (vr_menu_pointer.inl): confirm and back
+    // come from buttons only.
+    q.confirm = on(Target::A, buttons);
+    // A trigger on B reverses: B, with A and R let go, so it works with the accelerator held.
+    q.reverse = on(Target::B, kTriggers);
+    q.brake = on(Target::B, buttons) || ctx.view_back_pulse;
+    q.item = on(Target::L) ? 1.0f : 0.0f;
+    q.look_back = on(Target::X);
+    q.drift = (on(Target::R) || (!ctx.grips_hold_wheel && std::max(in.left_squeeze, in.right_squeeze) > 0.5f)) ? 1.0f : 0.0f;
     q.trick = false;
-    q.tricks_y = std::clamp(q.tricks_y + (on(GamepadAction::DpadUp) ? 1.f : 0.f) - (on(GamepadAction::DpadDown) ? 1.f : 0.f), -1.f, 1.f);
-    q.tricks_x = std::clamp(q.tricks_x + (on(GamepadAction::DpadRight) ? 1.f : 0.f) - (on(GamepadAction::DpadLeft) ? 1.f : 0.f), -1.f, 1.f);
-    q.pause = on(GamepadAction::Pause);
+    // The D-pad goes through the tricks axes, not `trick`, which MapQuestInput reads with the item
+    // as the VR settings chord.
+    q.tricks_y = std::clamp(q.tricks_y + (on(Target::DpadUp) ? 1.f : 0.f) - (on(Target::DpadDown) ? 1.f : 0.f), -1.f, 1.f);
+    q.tricks_x = std::clamp(q.tricks_x + (on(Target::DpadRight) ? 1.f : 0.f) - (on(Target::DpadLeft) ? 1.f : 0.f), -1.f, 1.f);
+    q.pause = on(Target::Start);
+    q.pad_extra = static_cast<uint16_t>((on(Target::Y) ? PAD_BUTTON_Y : 0) | (on(Target::Z) ? PAD_TRIGGER_Z : 0));
     return q;
 }
 

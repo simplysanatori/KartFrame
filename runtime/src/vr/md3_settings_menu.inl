@@ -555,7 +555,7 @@ Md3Tab Md3ControlsTab(Md3Surface& surface) {
             RuntimeConfigFile::SetVrControllerMode(kVrControllerModeNames[static_cast<size_t>(i)]);
         }));
     rows.push_back(Md3Button("Edit controls", Md3Icon::kChevronRight, [] { Md3OpenEdit(); }, kf::md3::ButtonStyle::Tonal,
-                             "What each Steam Frame controller button does."));
+                             "Which Steam Frame button presses each control of the game's controller."));
     rows.push_back(Md3Switch("Swap item and trick", "Not for Steam Frame controllers: use Edit controls.",
                              [] { return RuntimeConfigFile::Get().vrButtonMapping.swapItemTrick; },
                              Md3VrBool("swap_item_trick", config.vrButtonMapping.swapItemTrick)));
@@ -1162,18 +1162,16 @@ std::vector<Md3Tab> BuildMd3TutorialPage(const TutorialInput& input, bool cockpi
     auto& rows = tab.rows;
     rows.push_back(Md3Text("The game is paused. Choose Continue when you are ready."));
     if (Md3UseFrameDiagram()) {
-        // Steam Frame controllers: what each input does now, from the Edit controls table.
-        const auto& c = RuntimeConfigFile::Get();
-        auto diagram = Md3FrameLabels(input.remote, cockpit, c.vrFrameGamepad, c.vrFrameRemote,
-                                      mkw::vr::OpenXRReadFrameButtons().held);
-        Md3LightAnalog(diagram);
-        rows.push_back(Md3FrameDiagramRow(diagram, kMd3FrameGuideHeight));
+        // Steam Frame controllers: the game's controller, with what presses each control now (the
+        // Edit controls table).
+        rows.push_back(Md3PadGuideRow(input.remote ? mkw::vr::frame::Mode::WiiRemote : mkw::vr::frame::Mode::Gamepad,
+                                      cockpit, kMd3FrameGuideHeight));
         rows.push_back(Md3Text(input.remote ? "Point the right controller at the screen to aim. Shake it for a trick."
                                             : "Hold View for the settings. Edit controls on the Controls tab changes the buttons."));
         if (cockpit && RuntimeConfigFile::VrHandSteering()) {
             rows.push_back(Md3Text("Hold a grip near the wheel to steer with it. Let go of both to steer with the stick."));
         }
-        rows.push_back(Md3Text("Press a button to see it light up."));
+        if (RuntimeConfigFile::VrFirstPersonToggleClick()) rows.push_back(Md3Text("Click the right stick for the next camera."));
     } else {
     const auto callouts = Md3GuideCallouts(input, cockpit);
     Md3Row guide;
@@ -1417,24 +1415,29 @@ void RunMd3RowTest(const char* path) {
     set("Steering", "Hand steering (by heurazy)", [hand](const Md3Row& r) { r.set_bool(hand); });
     set("First person", "Follow vehicle motion", [follow](const Md3Row& r) { r.set_bool(follow); });
     set("First person", "Seat", [seat](const Md3Row& r) { r.set_index(seat); });
-    // Edit controls: one action per mode given another button the way a press does (Md3EditBind),
-    // then the table put back.
-    const auto editRow = [&](int mode, int action, mkw::vr::frame::Button button) {
-        const std::string id = std::string("Edit controls / ") + (mode == 0 ? "Wii Remote + Nunchuk / " : "Gamepad / ") +
-                               Md3EditActionName(mode, action);
+    // Edit controls: one control per mode given another Steam Frame button the way a press does
+    // (frame::Edit), then the table put back.
+    const auto editRow = [&](mkw::vr::frame::Mode mode, mkw::vr::frame::Target target, mkw::vr::frame::Button button) {
+        namespace fr = mkw::vr::frame;
+        const std::string id = std::string("Edit controls / ") + Md3ModeName(mode) + " / " + Md3TargetTitle(mode, target);
         RT_LOG(RT_TAG_RUNTIME) << "menu row test: " << id << std::endl;
         const auto savedPad = RuntimeConfigFile::Get().vrFrameGamepad;
         const auto savedWii = RuntimeConfigFile::Get().vrFrameRemote;
         const auto before = Md3ReadConfigKeys();
-        Md3EditBind(mode, action, button);
-        const bool readBack = Md3EditButtonsFor(mode, action) == (1u << static_cast<int>(button));
+        fr::Edit edit;
+        edit.Begin(mode, Md3EditTable(mode));
+        edit.Choose(target);
+        edit.Update(0, 0.011f, false);
+        const bool pressed = edit.Update(fr::Bit(button), 0.011f, false) == fr::Edit::Event::Changed;
+        if (pressed) RuntimeConfigFile::SetVrFrameTable(mode, edit.View().table);
+        const bool readBack = pressed && Md3EditTable(mode)[static_cast<size_t>(target)] == fr::Bit(button);
         const auto after = Md3ReadConfigKeys();
         std::vector<std::string> changed;
         for (const auto& [key, value] : after) {
             const auto it = before.find(key);
             if (it == before.end() || it->second != value) changed.push_back(key);
         }
-        if (mode == 0) RuntimeConfigFile::SetVrFrameRemote(savedWii); else RuntimeConfigFile::SetVrFrameGamepad(savedPad);
+        RuntimeConfigFile::SetVrFrameTable(mode, mode == fr::Mode::Gamepad ? savedPad : savedWii);
         const auto back = Md3ReadConfigKeys();
         bool restored = RuntimeConfigFile::Get().vrFrameGamepad == savedPad && RuntimeConfigFile::Get().vrFrameRemote == savedWii;
         for (const auto& key : changed) {
@@ -1450,9 +1453,9 @@ void RunMd3RowTest(const char* path) {
         if (changed.empty() || !readBack || !restored) ++failures;
         lines.push_back(line);
     };
-    editRow(1, static_cast<int>(mkw::vr::frame::GamepadAction::LookBack), mkw::vr::frame::Button::RightBumper);
-    editRow(1, static_cast<int>(mkw::vr::frame::GamepadAction::Item), mkw::vr::frame::Button::Y);
-    editRow(0, static_cast<int>(mkw::vr::frame::RemoteAction::Plus), mkw::vr::frame::Button::Menu);
+    editRow(mkw::vr::frame::Mode::Gamepad, mkw::vr::frame::Target::X, mkw::vr::frame::Button::RightBumper);
+    editRow(mkw::vr::frame::Mode::Gamepad, mkw::vr::frame::Target::L, mkw::vr::frame::Button::Y);
+    editRow(mkw::vr::frame::Mode::WiiRemote, mkw::vr::frame::Target::One, mkw::vr::frame::Button::Menu);
     std::sort(lines.begin(), lines.end());
     std::ofstream out(path, std::ios::trunc);
     for (const auto& line : lines) out << line << '\n';
@@ -1561,19 +1564,18 @@ void RunMd3Render(const std::string& dir) {
     input.remote = true;
     Md3WritePage(dir + "/11c-guide-wii-remote-third-person.ppm", BuildMd3TutorialPage(input, false), 0, {});
     Md3WritePage(dir + "/11d-guide-wii-remote-first-person.ppm", BuildMd3TutorialPage(input, true), 0, {});
-    // Edit controls: each mode, and an action waiting for a button.
-    const Md3EditState edit = g_md3Edit;
-    g_md3Edit = {};
-    g_md3Edit.open = true;
-    g_md3Edit.mode = 1;
+    // Edit controls: each mode, and a control waiting for a button.
+    Md3OpenEdit();
+    g_md3Edit.mode = mkw::vr::frame::Mode::Gamepad;
+    g_md3Edit.edit.Begin(g_md3Edit.mode, Md3EditTable(g_md3Edit.mode));
     Md3WritePage(dir + "/12-edit-controls-gamepad.ppm", BuildMd3EditPage(), 0, Md3EditHeader());
-    g_md3Edit.mode = 0;
+    g_md3Edit.mode = mkw::vr::frame::Mode::WiiRemote;
+    g_md3Edit.edit.Begin(g_md3Edit.mode, Md3EditTable(g_md3Edit.mode));
     Md3WritePage(dir + "/12b-edit-controls-wii-remote.ppm", BuildMd3EditPage(), 0, Md3EditHeader());
-    g_md3Edit.mode = 1;
-    g_md3Edit.listening = static_cast<int>(mkw::vr::frame::GamepadAction::LookBack);
-    g_md3Edit.since = std::chrono::steady_clock::now();
-    Md3WritePage(dir + "/12c-edit-controls-press-a-button.ppm", BuildMd3EditPage(), 0, Md3EditHeader());
-    g_md3Edit = edit;
+    Md3EditChoose(mkw::vr::frame::Target::Plus);
+    for (int i = 0; i < 42; ++i) g_md3Edit.edit.Update(0, 0.1f, false); // into the countdown
+    Md3WritePage(dir + "/12c-edit-controls-wii-remote-listening.ppm", BuildMd3EditPage(), 0, Md3EditHeader());
+    g_md3Edit = {};
     RT_LOG(RT_TAG_RUNTIME) << "menu render: pages written to " << dir << std::endl;
 }
 

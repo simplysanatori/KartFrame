@@ -32,8 +32,9 @@ extern "C" void func_80554E14(CpuContext* context);
 #include "vr/openxr_wii_remote.h"
 #include "wii_remote_input.h"
 #include "md3/settings_menu.h"
-#include "md3/frame_controller_art.h"
+#include "md3/pad_art.h"
 #include "vr/frame_bindings.h"
+#include "vr/frame_edit.h"
 #include "md3/md3_fonts.h"
 
 #include <aurora/imgui.h>
@@ -1610,11 +1611,17 @@ void DrawVrSettings() {
             RuntimeConfigFile::WriteSetting("vr","swap_cockpit_drift_brake",portConfig.vrButtonMapping.swapCockpitDriftBrake?"true":"false");
         // The Steam Frame controllers' buttons (Edit controls in the new menu changes them).
         if(ImGui::TreeNodeEx("Steam Frame controller buttons",ImGuiTreeNodeFlags_DefaultOpen)) {
-            ImGui::TextDisabled("Button: Gamepad / Wii Remote + Nunchuk. Change them in Edit controls.");
-            for(size_t i=0;i<mkw::vr::frame::kButtons;++i) {
-                ImGui::Text("%s: %s / %s",mkw::vr::frame::kButtonNames[i].data(),
-                            mkw::vr::frame::kGamepadActionNames[static_cast<size_t>(portConfig.vrFrameGamepad[i])].data(),
-                            mkw::vr::frame::kRemoteActionNames[static_cast<size_t>(portConfig.vrFrameRemote[i])].data());
+            ImGui::TextDisabled("What presses each control of the game's controller. Change them in Edit controls.");
+            for(const auto mode:{mkw::vr::frame::Mode::Gamepad,mkw::vr::frame::Mode::WiiRemote}) {
+                const bool gamepad=mode==mkw::vr::frame::Mode::Gamepad;
+                const auto& table=gamepad?portConfig.vrFrameGamepad:portConfig.vrFrameRemote;
+                ImGui::TextUnformatted(gamepad?"Gamepad (GameCube controller)":"Wii Remote + Nunchuk");
+                for(const auto target:mkw::vr::frame::TargetsOf(mode)) {
+                    const bool nunchuk=target==mkw::vr::frame::Target::C || target==mkw::vr::frame::Target::NunchukZ;
+                    ImGui::Text("  %s%s: %s",gamepad?"":nunchuk?"Nunchuk ":"Wii ",
+                                std::string(mkw::vr::frame::TargetName(target)).c_str(),
+                                mkw::vr::frame::DescribeSources(table[static_cast<size_t>(target)]).c_str());
+                }
             }
             ImGui::TreePop();
         }

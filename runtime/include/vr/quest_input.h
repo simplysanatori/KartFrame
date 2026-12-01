@@ -31,6 +31,8 @@ struct QuestInput {
     bool confirm = false, brake = false, trick = false, look_back = false, pause = false;
     // Steam Frame controllers (frame_controls.h): their own Edit controls table, so the Touch swaps do not apply.
     bool frame_layout = false;
+    // GameCube buttons with no field above (Y, Z), pressed as they are (Edit controls).
+    uint16_t pad_extra = 0;
 };
 
 inline float QuestAxis(float value) noexcept {
@@ -102,6 +104,7 @@ inline PADStatus MapQuestInput(QuestInput input, const QuestStickCalibration& ca
     }
     if (input.look_back) pad.button |= PAD_BUTTON_X;
     if (input.pause) pad.button |= PAD_BUTTON_START;
+    pad.button |= input.pad_extra & (PAD_BUTTON_Y | PAD_TRIGGER_Z);
     if (input.trick || QuestAxis(input.tricks_y) > 0.6f) pad.button |= PAD_BUTTON_UP;
     if (QuestAxis(input.tricks_y) < -0.6f) pad.button |= PAD_BUTTON_DOWN;
     if (QuestAxis(input.tricks_x) > 0.6f) pad.button |= PAD_BUTTON_RIGHT;

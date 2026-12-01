@@ -1081,12 +1081,12 @@ void OpenXRInput::Sync(XrTime predicted_display_time, const OpenXRPointerScreen&
     } else port.pause=hands[0].menu;
     frame::Inputs frame_in{};
     if(m_frame_layout) {
-        // A modern gamepad layout over the GameCube pad, the same in both views (frame_controls.h).
-        // D-pad up goes through the tricks axis, not `trick`, which MapQuestInput reads with the
-        // item as the VR settings chord. Grips only hold the wheel in the cockpit with hand
-        // steering on; the right bumper drifts everywhere.
+        // The GameCube controller as Edit controls has it, the same in both views (frame_controls.h).
+        // Grips only hold the wheel in the cockpit with hand steering on, else they drift.
         frame::Inputs in;
-        in.right_trigger=std::max(frame_accelerate,hands[1].trigger);
+        // The right trigger: the accelerate action is bound to A as well, so it only counts while A
+        // is up (A is a source of its own in Edit controls).
+        in.right_trigger=frame_accelerate>0.f && !hands[1].primary ? std::max(frame_accelerate,hands[1].trigger) : hands[1].trigger;
         in.left_trigger=std::max(frame_reverse,hands[0].trigger);
         in.right_squeeze=ui.buttons[1].squeeze;in.left_squeeze=ui.buttons[0].squeeze;
         in.a=hands[1].primary;in.b=frame_brake||hands[1].secondary;
@@ -1142,18 +1142,11 @@ void OpenXRInput::Sync(XrTime predicted_display_time, const OpenXRPointerScreen&
     uint32_t remote_extra = panel.withheld ? 0u : InjectedWiiRemoteButtons();
     std::array<wii_remote::HandInputs, kHands> remote_hands = game_hands;
     if (m_frame_layout) {
-        // Steam Frame controllers: A, B, X, Y, Menu, the bumpers and the D-pad press what Edit
-        // controls gives them (frame_bindings.h; by default A is Wii A and B Nunchuk C, as before).
+        // Steam Frame controllers: the buttons and triggers press what Edit controls gives them
+        // (frame_bindings.h); the right stick stays Wii 1 / Wii 2 and the left the Nunchuk stick.
         remote_hands[1].primary = remote_hands[1].secondary = false;
-        if (!panel.withheld) {
-            static constexpr std::array<uint32_t, static_cast<size_t>(frame::RemoteAction::Count)> kBits{
-                0u, wii_remote::kButtonA, wii_remote::kButtonC, wii_remote::kButtonOne, wii_remote::kButtonTwo,
-                wii_remote::kButtonMinus, wii_remote::kButtonPlus};
-            const uint32_t actions = frame::RemoteActions(frame_in, RuntimeConfigFile::Get().vrFrameRemote);
-            for (size_t i = 1; i < kBits.size(); ++i) {
-                if (actions & (1u << i)) remote_extra |= kBits[i];
-            }
-        }
+        remote_hands[0].trigger = remote_hands[1].trigger = 0.0f;
+        if (!panel.withheld) remote_extra |= frame::RemoteButtons(frame_in, RuntimeConfigFile::Get().vrFrameRemote);
     }
     PublishWiiRemote(input_time, screen, remote_hands, remote_extra, panel.withheld);
     UpdateRumble();
