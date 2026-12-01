@@ -1425,8 +1425,9 @@ void OpenXRInput::UpdateItemThrow(float dt_seconds, std::array<wii_remote::HandI
     }
     if (OpenXRGetControllerMode() == OpenXRControllerMode::Gamepad) {
         // pad.cpp maps this port over GameCube port 0: stick Y aims (a held wheel only replaces X),
-        // the item field is L. With swap_item_trick the game's item button is the trick field.
-        const bool swap = RuntimeConfigFile::Get().vrButtonMapping.swapItemTrick;
+        // the item field is L. With swap_item_trick the game's item button is the trick field (not
+        // for Steam Frame controllers, whose item is wherever Edit controls put GameCube L).
+        const bool swap = RuntimeConfigFile::Get().vrButtonMapping.swapItemTrick && !port.frame_layout;
         float item = swap ? (port.trick ? 1.0f : 0.0f) : port.item;
         item_throw::ApplyToPort(m_throw_sequence, port.steering_y, item, dt_seconds);
         if (swap) {

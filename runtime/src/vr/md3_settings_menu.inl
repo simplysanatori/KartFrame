@@ -556,12 +556,15 @@ Md3Tab Md3ControlsTab(Md3Surface& surface) {
         }));
     rows.push_back(Md3Button("Edit controls", Md3Icon::kChevronRight, [] { Md3OpenEdit(); }, kf::md3::ButtonStyle::Tonal,
                              "Which Steam Frame button presses each control of the game's controller."));
-    rows.push_back(Md3Switch("Swap item and trick", "Not for Steam Frame controllers: use Edit controls.",
-                             [] { return RuntimeConfigFile::Get().vrButtonMapping.swapItemTrick; },
-                             Md3VrBool("swap_item_trick", config.vrButtonMapping.swapItemTrick)));
-    rows.push_back(Md3Switch("Swap drift and brake in the cockpit", "Not for Steam Frame controllers: use Edit controls.",
-                             [] { return RuntimeConfigFile::Get().vrButtonMapping.swapCockpitDriftBrake; },
-                             Md3VrBool("swap_cockpit_drift_brake", config.vrButtonMapping.swapCockpitDriftBrake)));
+    // The swaps are for other VR controllers; Steam Frame controllers have Edit controls.
+    if (mkw::vr::OpenXRIsRunning() && !mkw::vr::OpenXRReadFrameButtons().layout) {
+        rows.push_back(Md3Switch("Swap item and trick", "",
+                                 [] { return RuntimeConfigFile::Get().vrButtonMapping.swapItemTrick; },
+                                 Md3VrBool("swap_item_trick", config.vrButtonMapping.swapItemTrick)));
+        rows.push_back(Md3Switch("Swap drift and brake in the cockpit", "",
+                                 [] { return RuntimeConfigFile::Get().vrButtonMapping.swapCockpitDriftBrake; },
+                                 Md3VrBool("swap_cockpit_drift_brake", config.vrButtonMapping.swapCockpitDriftBrake)));
+    }
     rows.push_back(Md3Switch("Vibration", "", [] { return g_rumbleEnabled; }, Md3SetRumble));
     rows.push_back(Md3Section("Left stick"));
     rows.push_back(Md3Slider("Deadzone", "", 0.0f, 0.4f, 0.01f,
