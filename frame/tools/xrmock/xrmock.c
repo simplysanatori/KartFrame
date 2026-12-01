@@ -1942,6 +1942,13 @@ static XrResult XRAPI_CALL mGetVec2(XrSession s, const XrActionStateGetInfo* g, 
     o->currentState.x = o->currentState.y = 0;
     return XR_SUCCESS;
 }
+static XrResult XRAPI_CALL mGetPose(XrSession s, const XrActionStateGetInfo* g, XrActionStatePose* o) {
+    (void)s;
+    (void)g;
+    // A pose is active whenever the mock's controller profile is bound.
+    o->isActive = gProfile && gProfileSent ? XR_TRUE : XR_FALSE;
+    return XR_SUCCESS;
+}
 static XrResult XRAPI_CALL mHaptic(XrSession s, const XrHapticActionInfo* h, const XrHapticBaseHeader* b) {
     (void)s;
     (void)h;
@@ -2029,7 +2036,7 @@ static const Entry kTable[] = {
     E("xrWaitFrame", mWaitFrame), E("xrBeginFrame", mBeginFrame), E("xrEndFrame", mEndFrame), E("xrLocateViews", mLocateViews),
     E("xrStringToPath", mStringToPath), E("xrPathToString", mPathToString), E("xrCreateActionSet", mCreateActionSet),
     E("xrCreateAction", mCreateAction), E("xrSuggestInteractionProfileBindings", mSuggest), E("xrAttachSessionActionSets", mAttach),
-    E("xrSyncActions", mSync), E("xrGetActionStateBoolean", mGetBool), E("xrGetActionStateFloat", mGetFloat), E("xrGetActionStateVector2f", mGetVec2),
+    E("xrSyncActions", mSync), E("xrGetActionStateBoolean", mGetBool), E("xrGetActionStateFloat", mGetFloat), E("xrGetActionStateVector2f", mGetVec2), E("xrGetActionStatePose", mGetPose),
     E("xrApplyHapticFeedback", mHaptic), E("xrStopHapticFeedback", mHapticStop), E("xrGetCurrentInteractionProfile", mGetProfile),
     E("xrRequestDisplayRefreshRateFB", mReqRefresh), E("xrEnumerateDisplayRefreshRatesFB", mEnumRefresh), E("xrGetDisplayRefreshRateFB", mGetRefresh),
     E("xrPerfSettingsSetPerformanceLevelEXT", mPerfLevel),
