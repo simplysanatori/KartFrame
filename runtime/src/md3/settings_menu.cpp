@@ -203,6 +203,12 @@ std::vector<SettingsMenu::Item> SettingsMenu::Layout(const std::vector<Tab>& tab
         } else if (row.kind == Row::Kind::Slider || row.kind == Row::Kind::Menu ||
                    row.kind == Row::Kind::Button) {
             items.push_back({Item::Part::Row, b.row, -1, b.control});
+        } else if (row.kind == Row::Kind::Custom) {
+            for (int h = 0; h < static_cast<int>(row.hits.size()); h++) {
+                const Rect& r = row.hits[static_cast<std::size_t>(h)].rect;
+                items.push_back({Item::Part::Row, b.row, h,
+                                 {b.box.x0 + r.x0, b.box.y0 + r.y0, b.box.x0 + r.x1, b.box.y0 + r.y1}});
+            }
         }
     }
     return items;
@@ -456,6 +462,12 @@ bool SettingsMenu::Update(const std::vector<Tab>& tabs, const std::vector<Row>& 
                 case Row::Kind::Button:
                     if (row.action) row.action();
                     break;
+                case Row::Kind::Custom:
+                    if (row.click && hover.segment >= 0 && hover.segment < static_cast<int>(row.hits.size()) &&
+                        row.hits[static_cast<std::size_t>(hover.segment)].enabled) {
+                        row.click(hover.segment);
+                    }
+                    break;
                 default:
                     break;
                 }
@@ -579,7 +591,13 @@ void SettingsMenu::Draw(const std::vector<Tab>& tabs, const std::vector<Row>& he
             break;
         }
         case Row::Kind::Custom:
-            if (row.draw) row.draw(kit, b.box);
+            if (row.draw_hits) {
+                const bool here = hover.part == Item::Part::Row && hover.index == b.row;
+                const bool held = was_down && pressed.part == Item::Part::Row && pressed.index == b.row;
+                row.draw_hits(kit, b.box, here ? hover.segment : -1, held ? pressed.segment : -1);
+            } else if (row.draw) {
+                row.draw(kit, b.box);
+            }
             break;
         case Row::Kind::Text: {
             const auto lines = kit.TooltipLines(row.label, x1 - x0);
@@ -614,8 +632,22 @@ void SettingsMenu::Draw(const std::vector<Tab>& tabs, const std::vector<Row>& he
         kit.Button(HeaderButton(header, i), b.style, b.icon, b.label, state_of(item, b.enabled));
     }
 
+    // The tooltip of the place under the pointer on a Custom row, above it (or below).
+    const Row* hit_row = hover.part == Item::Part::Row && hover.index >= 0 && hover.segment >= 0 &&
+                                 hover.index < static_cast<int>(tab.rows.size())
+                             ? &tab.rows[static_cast<std::size_t>(hover.index)]
+                             : nullptr;
+    if (hit_row && hit_row->kind == Row::Kind::Custom && hover.segment < static_cast<int>(hit_row->hits.size()) &&
+        !hit_row->hits[static_cast<std::size_t>(hover.segment)].tooltip.empty()) {
+        const std::string& text = hit_row->hits[static_cast<std::size_t>(hover.segment)].tooltip;
+        constexpr float kTipW = 320.0f;
+        const float lines = static_cast<float>(std::max<std::size_t>(kit.TooltipLines(text, kTipW - 20.0f).size(), 1));
+        const Rect& r = hover.rect;
+        const bool above = r.y0 - (20.0f * lines + 14.0f) >= kHeaderH;
+        const float cx = std::clamp(r.Cx(), rail_w + kTipW * 0.5f, width_dp - kTipW * 0.5f);
+        kit.TooltipWrapped(cx, above ? r.y0 - 2.0f : r.y1 + 2.0f, text, above, kTipW);
+    } else if (tip_row >= 0 && tip_row < static_cast<int>(tab.rows.size())) {
     // The tooltip over the row under the pointer: above it, or below when the header is in the way.
-    if (tip_row >= 0 && tip_row < static_cast<int>(tab.rows.size())) {
         const Row& row = tab.rows[static_cast<std::size_t>(tip_row)];
         std::string text = row.tooltip;
         if (row.restart) text += std::string(text.empty() ? "" : " ") + "Applies after a restart.";

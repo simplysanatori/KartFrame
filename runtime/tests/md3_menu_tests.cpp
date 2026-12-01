@@ -1,10 +1,11 @@
 // The Material 3 settings menu (runtime/src/md3/settings_menu.h) driven like the controller ray:
 // a click toggles a switch and picks a segment, a press on a slider grabs it and dragging moves
 // the value in steps, a drop-down menu opens and picks, the rail changes tab, a collapsed section
-// hides its rows, a disabled row ignores clicks, and an idle frame draws nothing.
-//   mkw_md3_menu_tests [OUT.ppm [FRAME.ppm]]   also writes the canvas (and the Steam Frame controller drawing)
+// hides its rows, a disabled row ignores clicks, an idle frame draws nothing, a Custom row's places
+// click, and the game controllers' drawings stay in their area.
+//   mkw_md3_menu_tests [OUT.ppm [PAD.ppm]]   also writes the canvas (and the GameCube controller drawing)
 #include "md3/settings_menu.h"
-#include "md3/frame_controller_art.h"
+#include "md3/pad_art.h"
 #include "md3/md3_fonts.h"
 
 #include <cmath>
@@ -248,44 +249,88 @@ int main(int argc, char** argv) {
         Check(answered == 1, "a single page's button clicks");
     }
 
-    {   // The Steam Frame controller drawing: every part each hand has, inside the drawing.
-        using kf::md3::FramePart;
+    {   // A Custom row's places (Edit controls' chips): hover, click, a disabled place, its tooltip.
         kf::md3::SettingsMenu page(1440, 1080, 1.8f);
-        kf::md3::FrameArt art;
+        int clicked = -1, hovered = -2, held = -2;
         Row custom;
         custom.kind = Row::Kind::Custom;
-        custom.height = 520.0f;
-        custom.draw = [&art](kf::md3::Kit& kit, const kf::md3::Rect& r) {
-            art = kf::md3::DrawFrameControllers(kit, r, {1u << static_cast<int>(FramePart::Trigger), 1u << static_cast<int>(FramePart::A)});
+        custom.height = 300.0f;
+        custom.hits = {{{0.0f, 0.0f, 100.0f, 40.0f}, "", true}, {{0.0f, 60.0f, 100.0f, 100.0f}, "Fixed.", false}};
+        custom.click = [&clicked](int i) { clicked = i; };
+        custom.draw_hits = [&hovered, &held](kf::md3::Kit&, const kf::md3::Rect&, int hover, int down) {
+            hovered = hover;
+            held = down;
         };
-        page.Update({Tab{"Art", 0, "Steam Frame controllers", {custom}}}, {}, none);
-        const FramePart left[] = {FramePart::Bumper, FramePart::Trigger, FramePart::View, FramePart::Dpad,
-                                  FramePart::Stick, FramePart::System, FramePart::Grip};
-        const FramePart right[] = {FramePart::Bumper, FramePart::Trigger, FramePart::Menu, FramePart::A, FramePart::B,
-                                   FramePart::X, FramePart::Y, FramePart::Stick, FramePart::System, FramePart::Grip};
-        bool ok = true;
-        const auto in = [&art](const kf::md3::FrameArt::Point& p) {
-            return p.valid && p.x >= art.box.x0 && p.x <= art.box.x1 && p.y >= art.box.y0 && p.y <= art.box.y1;
-        };
-        for (FramePart part : left) ok = ok && in(art.anchor[0][static_cast<int>(part)]);
-        for (FramePart part : right) ok = ok && in(art.anchor[1][static_cast<int>(part)]);
-        Check(ok, "Frame drawing: every part has its place");
-        Check(!art.anchor[0][static_cast<int>(FramePart::A)].valid && !art.anchor[1][static_cast<int>(FramePart::Dpad)].valid,
-              "Frame drawing: A on the right only, the D-pad on the left only");
-        Check(art.anchor[1][static_cast<int>(FramePart::A)].y > art.anchor[1][static_cast<int>(FramePart::Y)].y &&
-                  art.anchor[1][static_cast<int>(FramePart::B)].x > art.anchor[1][static_cast<int>(FramePart::X)].x,
-              "Frame drawing: Y above A, B right of X");
-        if (argc > 2) {
+        const auto build = [&custom] { return std::vector<Tab>{Tab{"Edit", 0, "Edit controls", {custom}}}; };
+        page.Update(build(), {}, none);
+        const auto items = page.Layout(build(), {});
+        const auto* first = Find(items, SettingsMenu::Item::Part::Row, 0, 0);
+        const auto* second = Find(items, SettingsMenu::Item::Part::Row, 0, 1);
+        Check(first && second && second->rect.y0 - first->rect.y0 == 60.0f, "a Custom row's places are targets");
+        if (first && second) {
+            const float px = page.Px();
+            Pointer p{true, first->rect.Cx() * px, first->rect.Cy() * px, false, 0.0f};
+            page.Update(build(), {}, p);
+            Check(hovered == 0 && held == -1, "the drawing is told the place under the pointer");
+            p.down = true;
+            page.Update(build(), {}, p);
+            Check(held == 0, "and the place held");
+            p.down = false;
+            page.Update(build(), {}, p);
+            Check(clicked == 0, "a click on a place calls back with it");
+            clicked = -1;
+            p = {true, second->rect.Cx() * px, second->rect.Cy() * px, true, 0.0f};
+            page.Update(build(), {}, p);
+            p.down = false;
+            page.Update(build(), {}, p);
+            Check(clicked == -1 && hovered == 1, "a disabled place shows but does not click");
+        }
+    }
+
+    {   // The game controllers' drawings (pad_art.cpp): each draws inside its area, with callouts.
+        kf::md3::SettingsMenu page(1440, 1080, 1.8f);
+        const kf::md3::Rect inner{40.0f, 10.0f, 700.0f, 340.0f};
+        Row custom;
+        custom.kind = Row::Kind::Custom;
+        custom.height = 360.0f;
+        bool drawn = false;
+        for (const auto kind : {kf::md3::pad::PadKind::GameCube, kf::md3::pad::PadKind::WiiNunchuk}) {
+            custom.support = std::to_string(static_cast<int>(kind));
+            custom.draw = [kind, inner, &drawn](kf::md3::Kit& kit, const kf::md3::Rect& r) {
+                kf::md3::pad::PadLabels labels;
+                labels[kf::md3::pad::PadControl::A] = "Right trigger or A";
+                const kf::md3::Rect area{r.x0 + inner.x0, r.y0 + inner.y0, r.x0 + inner.x1, r.y0 + inner.y1};
+                kf::md3::pad::DrawPad(&kit, area, kind, labels);
+                drawn = kit.Target() != nullptr;
+            };
+            page.Invalidate();
+            page.Update({Tab{"Art", 0, "Controller", {custom}}}, {}, none);
             const auto& cv = page.Canvas();
-            if (FILE* f = std::fopen(argv[2], "wb")) {
-                std::fprintf(f, "P6\n%d %d\n255\n", cv.w, cv.h);
-                for (uint32_t px : cv.px) {
-                    const unsigned char rgb[3] = {static_cast<unsigned char>(px & 255),
-                                                  static_cast<unsigned char>((px >> 8) & 255),
-                                                  static_cast<unsigned char>((px >> 16) & 255)};
-                    std::fwrite(rgb, 1, 3, f);
+            const kf::md3::Rect box = page.RowBoxOf({Tab{"Art", 0, "Controller", {custom}}}, 0);
+            const float px = page.Px();
+            int inside = 0, outside = 0;
+            const uint32_t background = cv.px[static_cast<size_t>(cv.w) * static_cast<size_t>(cv.h - 2) + 2];
+            for (int y = static_cast<int>(box.y0 * px); y < static_cast<int>(box.y1 * px) && y < cv.h; ++y) {
+                for (int x = 0; x < cv.w; ++x) {
+                    if (cv.px[static_cast<size_t>(y) * static_cast<size_t>(cv.w) + static_cast<size_t>(x)] == background) continue;
+                    const float dx = x / px - box.x0, dy = y / px - box.y0;
+                    (inner.Contains(dx, dy) ? inside : outside)++;
                 }
-                std::fclose(f);
+            }
+            Check(drawn && inside > 2000 && outside == 0, kind == kf::md3::pad::PadKind::GameCube
+                                                              ? "the GameCube controller draws inside its area"
+                                                              : "the Wii Remote and Nunchuk draw inside their area");
+            if (argc > 2 && kind == kf::md3::pad::PadKind::GameCube) {
+                if (FILE* f = std::fopen(argv[2], "wb")) {
+                    std::fprintf(f, "P6\n%d %d\n255\n", cv.w, cv.h);
+                    for (uint32_t p : cv.px) {
+                        const unsigned char rgb[3] = {static_cast<unsigned char>(p & 255),
+                                                      static_cast<unsigned char>((p >> 8) & 255),
+                                                      static_cast<unsigned char>((p >> 16) & 255)};
+                        std::fwrite(rgb, 1, 3, f);
+                    }
+                    std::fclose(f);
+                }
             }
         }
     }

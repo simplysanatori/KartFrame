@@ -52,6 +52,18 @@ struct Row {
     // a change redraws it.
     float height = 0.0f;
     std::function<void(Kit&, const Rect&)> draw;
+    // Custom: places on it the pointer can choose (dp from the row's top left), each with its own
+    // tooltip; a press and release on an enabled one calls `click` with its index. `draw_hits`, when
+    // set, draws the row instead of `draw`, told the place under the pointer and the one held (-1:
+    // none). Edit controls' chips.
+    struct Hit {
+        Rect rect;
+        std::string tooltip;
+        bool enabled = true;
+    };
+    std::vector<Hit> hits;
+    std::function<void(int)> click;
+    std::function<void(Kit&, const Rect&, int hover, int held)> draw_hits;
 };
 
 struct Tab {
@@ -103,7 +115,7 @@ public:
     struct Item {
         enum class Part { Rail, Header, Row, MenuOption } part = Part::Row;
         int index = -1;   ///< the tab, header button or row
-        int segment = -1; ///< a segment, or a menu option
+        int segment = -1; ///< a segment, a menu option, or a Custom row's place
         Rect rect;
     };
     std::vector<Item> Layout(const std::vector<Tab>& tabs, const std::vector<Row>& header) const;

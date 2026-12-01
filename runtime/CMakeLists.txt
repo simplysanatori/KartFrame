@@ -445,9 +445,9 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 endif()
   # The Material 3 settings menu (src/md3): clicks, slider drags, drop-down menus, tabs, sections.
   add_executable(mkw_md3_menu_tests tests/md3_menu_tests.cpp src/md3/settings_menu.cpp src/md3/md3.cpp
-                 src/md3/frame_controller_art.cpp src/md3/ui_canvas.cpp src/md3/ui_ttf.cpp src/md3/stb_truetype.cpp)
+                 src/md3/pad_art.cpp src/md3/ui_canvas.cpp src/md3/ui_ttf.cpp src/md3/stb_truetype.cpp)
   target_include_directories(mkw_md3_menu_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
-  target_compile_features(mkw_md3_menu_tests PRIVATE cxx_std_17)
+  target_compile_features(mkw_md3_menu_tests PRIVATE cxx_std_20)
   add_test(NAME mkw_md3_menu_tests COMMAND mkw_md3_menu_tests)
   add_executable(mkw_frame_interpolation_pacing_tests tests/frame_interpolation_pacing_tests.cpp)
   add_executable(mkw_menu_anchor_tests tests/menu_anchor_tests.cpp)
