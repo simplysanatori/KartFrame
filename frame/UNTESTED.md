@@ -55,6 +55,15 @@ What is left:
   page gone); KARTFRAME_LEGACY_MENU=1 shows the old ImGui panel and welcome (mock dumps) and F10 draws no Material 3
   window. Not seen on the desktop: the old F10 bar itself (headless runs never present) and the controls guide in
   the game (only as a render).
+- Edit controls and the Steam Frame controller diagram (2026-12-01). In the headset, not yet: the diagram on the
+  panel (guide and Edit controls, buttons lighting up), binding by pressing a controller button, the left bumper as its
+  own action (`frame_left_bumper`; X alone is `frame_item` now), and the Frame guide drawn on the page instead of the old
+  3D callout band. Tested on the desktop: `mkw_frame_controls_tests` (defaults, rebinds, key parsing, swap switches
+  ignored for Frame controllers, Wii Remote mode buttons); `mkw_md3_menu_tests` (the drawing's parts and sides);
+  `menu-rows-test.sh` (three Edit controls rows, one per section, write `vr_frame_gamepad` / `vr_frame_wii_remote` and
+  restore); the F10 window by XTEST in a mock run (Gamepad Y bound to Drift: `y = "drift"`, `right_bumper = "none"`;
+  Reset to defaults put both back; Wii Remote mode Menu bound to Pause (Plus): `menu = "plus"`; Done). The old ImGui page
+  lists the same table (it reads `RuntimeConfigFile::Mutable()`); its tree was not opened in a mock run.
 
 ## Crash reports
 

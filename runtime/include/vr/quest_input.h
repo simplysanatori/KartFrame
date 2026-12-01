@@ -29,6 +29,8 @@ struct QuestInput {
     float tricks_x = 0, tricks_y = 0;
     float accelerate = 0, item = 0, drift = 0;
     bool confirm = false, brake = false, trick = false, look_back = false, pause = false;
+    // Steam Frame controllers (frame_controls.h): their own Edit controls table, so the Touch swaps do not apply.
+    bool frame_layout = false;
 };
 
 inline float QuestAxis(float value) noexcept {
@@ -68,7 +70,7 @@ inline PADStatus MapQuestInput(QuestInput input, const QuestStickCalibration& ca
     pad.err = input.active ? PAD_ERR_NONE : PAD_ERR_NO_CONTROLLER;
     if (!input.active) return pad;
     if (QuestAxis(input.item) > 0.5f && input.trick) return pad; // X + Y opens VR settings.
-    if (mapping.swapItemTrick) {
+    if (mapping.swapItemTrick && !input.frame_layout) {
         const bool item=QuestAxis(input.item)>0.5f;
         input.item=input.trick?1.0f:0.0f;
         input.trick=item;

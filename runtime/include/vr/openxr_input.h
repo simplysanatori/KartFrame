@@ -194,7 +194,8 @@ private:
     // Steam Frame layout: hand-independent buttons that the local SteamVR binding assigns
     // (X / left bumper item, Y look back, grips / right bumper drift, Menu start, View back,
     // D-pad as the GameCube D-pad). Unbound, and so inactive, on other controllers.
-    XrAction m_frame_item = XR_NULL_HANDLE;
+    XrAction m_frame_item = XR_NULL_HANDLE;         // X (Edit controls decides what it does)
+    XrAction m_frame_left_bumper = XR_NULL_HANDLE;  // left bumper
     XrAction m_frame_look_back = XR_NULL_HANDLE;
     XrAction m_frame_drift = XR_NULL_HANDLE;
     XrAction m_frame_start = XR_NULL_HANDLE;

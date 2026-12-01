@@ -107,6 +107,18 @@ void Kit::Dot(float cx, float cy, float radius, uint32_t rgb, float opacity) {
     cv->Circle(D(cx), D(cy), D(radius), Rgb(rgb, opacity));
 }
 
+void Kit::Polygon(const std::vector<float>& xy, uint32_t rgb, float opacity) {
+    std::vector<float> px(xy.size());
+    for (size_t i = 0; i < xy.size(); ++i) px[i] = D(xy[i]);
+    cv->Polygon(px.data(), static_cast<int>(px.size() / 2), Rgb(rgb, opacity));
+}
+
+void Kit::Polyline(const std::vector<float>& xy, float width, bool closed, uint32_t rgb, float opacity) {
+    std::vector<float> px(xy.size());
+    for (size_t i = 0; i < xy.size(); ++i) px[i] = D(xy[i]);
+    cv->Polyline(px.data(), static_cast<int>(px.size() / 2), D(width), closed, Rgb(rgb, opacity));
+}
+
 float Kit::Text(float x, float baseline, Type type, uint32_t rgb, const std::string& str,
                 int align, float opacity) {
     return TextSized(x, baseline, SizeOf(type), Medium(type), rgb, str, align, opacity);

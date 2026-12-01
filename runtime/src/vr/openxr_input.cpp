@@ -364,11 +364,12 @@ bool OpenXRInput::CreateActions() {
         if(!Check(xrCreateAction(m_action_set,&info,spec.action),spec.name)) return false;
     }
     // Steam Frame actions carry no hand: the Frame profile binds them in code, and a SteamVR binding file may bind them to either controller.
-    for (const Spec& spec : std::array<Spec,12>{{
+    for (const Spec& spec : std::array<Spec,13>{{
         {&m_frame_accelerate,"frame_accelerate","Accelerate",XR_ACTION_TYPE_FLOAT_INPUT},
         {&m_frame_reverse,"frame_reverse","Reverse",XR_ACTION_TYPE_FLOAT_INPUT},
         {&m_frame_brake,"frame_brake","Brake / back",XR_ACTION_TYPE_BOOLEAN_INPUT},
-        {&m_frame_item,"frame_item","Use item",XR_ACTION_TYPE_BOOLEAN_INPUT},
+        {&m_frame_item,"frame_item","X",XR_ACTION_TYPE_BOOLEAN_INPUT},
+        {&m_frame_left_bumper,"frame_left_bumper","Left bumper",XR_ACTION_TYPE_BOOLEAN_INPUT},
         {&m_frame_look_back,"frame_look_back","Look back",XR_ACTION_TYPE_BOOLEAN_INPUT},
         {&m_frame_drift,"frame_drift","Drift / hop",XR_ACTION_TYPE_BOOLEAN_INPUT},
         {&m_frame_start,"frame_start","Start / pause",XR_ACTION_TYPE_BOOLEAN_INPUT},
@@ -476,7 +477,7 @@ bool OpenXRInput::SuggestBindings() {
                     add(&m_frame_reverse, L + "trigger/value");
                     add(&m_frame_brake, R + "b/click");
                     add(&m_frame_item, R + "x/click");
-                    add(&m_frame_item, L + "bumper/click");
+                    add(&m_frame_left_bumper, L + "bumper/click");
                     add(&m_frame_look_back, R + "y/click");
                     add(&m_frame_drift, R + "bumper/click");
                     add(&m_frame_start, R + "menu/click");
@@ -725,7 +726,7 @@ void OpenXRInput::Destroy() {
     m_thumbstick = m_thumbstick_click = m_trigger = m_squeeze = XR_NULL_HANDLE;
     m_button_primary = m_button_secondary = m_menu = m_haptic = XR_NULL_HANDLE;
     m_options_x = m_options_y = XR_NULL_HANDLE;
-    m_frame_item = m_frame_look_back = m_frame_drift = m_frame_start = m_frame_back = XR_NULL_HANDLE;
+    m_frame_item = m_frame_left_bumper = m_frame_look_back = m_frame_drift = m_frame_start = m_frame_back = XR_NULL_HANDLE;
     m_frame_accelerate = m_frame_reverse = m_frame_brake = XR_NULL_HANDLE;
     m_frame_profile = XR_NULL_PATH;
     m_frame_profile_suggested = false;
@@ -943,6 +944,7 @@ void OpenXRInput::Sync(XrTime predicted_display_time, const OpenXRPointerScreen&
         return state.currentState;
     };
     const bool frame_item=frame_button(m_frame_item), frame_look_back=frame_button(m_frame_look_back);
+    const bool frame_left_bumper=frame_button(m_frame_left_bumper);
     const bool frame_drift=frame_button(m_frame_drift), frame_start=frame_button(m_frame_start);
     const bool frame_back=frame_button(m_frame_back), frame_brake=frame_button(m_frame_brake);
     const float frame_accelerate=frame_float(m_frame_accelerate), frame_reverse=frame_float(m_frame_reverse);
@@ -1077,6 +1079,7 @@ void OpenXRInput::Sync(XrTime predicted_display_time, const OpenXRPointerScreen&
         port.trick=pause.trick;
         if(pause.pause && !panel.withheld) OpenXRRequestTutorialPause();
     } else port.pause=hands[0].menu;
+    frame::Inputs frame_in{};
     if(m_frame_layout) {
         // A modern gamepad layout over the GameCube pad, the same in both views (frame_controls.h).
         // D-pad up goes through the tricks axis, not `trick`, which MapQuestInput reads with the
@@ -1087,7 +1090,7 @@ void OpenXRInput::Sync(XrTime predicted_display_time, const OpenXRPointerScreen&
         in.left_trigger=std::max(frame_reverse,hands[0].trigger);
         in.right_squeeze=ui.buttons[1].squeeze;in.left_squeeze=ui.buttons[0].squeeze;
         in.a=hands[1].primary;in.b=frame_brake||hands[1].secondary;
-        in.x=frame_item;in.left_bumper=false;in.y=frame_look_back;
+        in.x=frame_item;in.left_bumper=frame_left_bumper;in.y=frame_look_back;
         in.right_bumper=frame_drift;in.menu=frame_start;in.view=frame_back;
         in.dpad=frame_dpad;
         in.left_stick_x=hands[0].stick_x;in.left_stick_y=hands[0].stick_y;
@@ -1095,8 +1098,11 @@ void OpenXRInput::Sync(XrTime predicted_display_time, const OpenXRPointerScreen&
         frame::Context ctx;
         ctx.grips_hold_wheel=port.cockpit_controls && RuntimeConfigFile::VrHandSteering();
         ctx.view_back_pulse=frame_back_pulse;
-        port=frame::Map(in,ctx,port);
+        port=frame::Map(in,ctx,port,RuntimeConfigFile::Get().vrFrameGamepad);
+        frame_in=in;
     }
+    // Edit controls and the guide read the buttons even while the panel has the controllers.
+    OpenXRPublishFrameButtons(m_frame_layout,m_frame_layout?frame::PressedMask(frame_in):0u);
     // Throwing the held item: a quick swing of the item hand forward or back plays an aimed throw.
     UpdateItemThrow(dt_seconds, hands, port, panel.withheld);
     if(panel.withheld) {
@@ -1133,8 +1139,23 @@ void OpenXRInput::Sync(XrTime predicted_display_time, const OpenXRPointerScreen&
         Relay().Publish(pad);
     }
 
-    PublishWiiRemote(input_time, screen, game_hands, panel.withheld ? 0u : InjectedWiiRemoteButtons(),
-                     panel.withheld);
+    uint32_t remote_extra = panel.withheld ? 0u : InjectedWiiRemoteButtons();
+    std::array<wii_remote::HandInputs, kHands> remote_hands = game_hands;
+    if (m_frame_layout) {
+        // Steam Frame controllers: A, B, X, Y, Menu, the bumpers and the D-pad press what Edit
+        // controls gives them (frame_bindings.h; by default A is Wii A and B Nunchuk C, as before).
+        remote_hands[1].primary = remote_hands[1].secondary = false;
+        if (!panel.withheld) {
+            static constexpr std::array<uint32_t, static_cast<size_t>(frame::RemoteAction::Count)> kBits{
+                0u, wii_remote::kButtonA, wii_remote::kButtonC, wii_remote::kButtonOne, wii_remote::kButtonTwo,
+                wii_remote::kButtonMinus, wii_remote::kButtonPlus};
+            const uint32_t actions = frame::RemoteActions(frame_in, RuntimeConfigFile::Get().vrFrameRemote);
+            for (size_t i = 1; i < kBits.size(); ++i) {
+                if (actions & (1u << i)) remote_extra |= kBits[i];
+            }
+        }
+    }
+    PublishWiiRemote(input_time, screen, remote_hands, remote_extra, panel.withheld);
     UpdateRumble();
 }
 

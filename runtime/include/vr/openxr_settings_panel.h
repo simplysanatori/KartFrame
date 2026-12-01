@@ -60,6 +60,11 @@ struct OpenXRUiSnapshot {
     std::array<UiHandPose,2> hands{}, aims{};
     std::array<wii_remote::HandInputs,2> buttons{};
 };
+// Steam Frame controllers: whether their layout is active, and the buttons held (a bit per
+// frame::Button), published every input frame, also while the panel has the controllers.
+struct OpenXRFrameButtons { bool layout=false; uint32_t held=0; };
+void OpenXRPublishFrameButtons(bool layout, uint32_t held) noexcept;
+OpenXRFrameButtons OpenXRReadFrameButtons() noexcept;
 void OpenXRPublishPortControls(const QuestInput& input) noexcept;
 QuestInput OpenXRReadPortControls() noexcept;
 struct PhysicalOptionsButtons { bool valid=false, x=false, y=false; };

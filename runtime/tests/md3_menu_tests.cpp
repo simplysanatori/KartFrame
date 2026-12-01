@@ -2,8 +2,9 @@
 // a click toggles a switch and picks a segment, a press on a slider grabs it and dragging moves
 // the value in steps, a drop-down menu opens and picks, the rail changes tab, a collapsed section
 // hides its rows, a disabled row ignores clicks, and an idle frame draws nothing.
-//   mkw_md3_menu_tests [OUT.ppm]   also writes the canvas (for a look at the layout)
+//   mkw_md3_menu_tests [OUT.ppm [FRAME.ppm]]   also writes the canvas (and the Steam Frame controller drawing)
 #include "md3/settings_menu.h"
+#include "md3/frame_controller_art.h"
 #include "md3/md3_fonts.h"
 
 #include <cmath>
@@ -245,6 +246,48 @@ int main(int argc, char** argv) {
             page.Update(build(), {}, p);
         }
         Check(answered == 1, "a single page's button clicks");
+    }
+
+    {   // The Steam Frame controller drawing: every part each hand has, inside the drawing.
+        using kf::md3::FramePart;
+        kf::md3::SettingsMenu page(1440, 1080, 1.8f);
+        kf::md3::FrameArt art;
+        Row custom;
+        custom.kind = Row::Kind::Custom;
+        custom.height = 520.0f;
+        custom.draw = [&art](kf::md3::Kit& kit, const kf::md3::Rect& r) {
+            art = kf::md3::DrawFrameControllers(kit, r, {1u << static_cast<int>(FramePart::Trigger), 1u << static_cast<int>(FramePart::A)});
+        };
+        page.Update({Tab{"Art", 0, "Steam Frame controllers", {custom}}}, {}, none);
+        const FramePart left[] = {FramePart::Bumper, FramePart::Trigger, FramePart::View, FramePart::Dpad,
+                                  FramePart::Stick, FramePart::System, FramePart::Grip};
+        const FramePart right[] = {FramePart::Bumper, FramePart::Trigger, FramePart::Menu, FramePart::A, FramePart::B,
+                                   FramePart::X, FramePart::Y, FramePart::Stick, FramePart::System, FramePart::Grip};
+        bool ok = true;
+        const auto in = [&art](const kf::md3::FrameArt::Point& p) {
+            return p.valid && p.x >= art.box.x0 && p.x <= art.box.x1 && p.y >= art.box.y0 && p.y <= art.box.y1;
+        };
+        for (FramePart part : left) ok = ok && in(art.anchor[0][static_cast<int>(part)]);
+        for (FramePart part : right) ok = ok && in(art.anchor[1][static_cast<int>(part)]);
+        Check(ok, "Frame drawing: every part has its place");
+        Check(!art.anchor[0][static_cast<int>(FramePart::A)].valid && !art.anchor[1][static_cast<int>(FramePart::Dpad)].valid,
+              "Frame drawing: A on the right only, the D-pad on the left only");
+        Check(art.anchor[1][static_cast<int>(FramePart::A)].y > art.anchor[1][static_cast<int>(FramePart::Y)].y &&
+                  art.anchor[1][static_cast<int>(FramePart::B)].x > art.anchor[1][static_cast<int>(FramePart::X)].x,
+              "Frame drawing: Y above A, B right of X");
+        if (argc > 2) {
+            const auto& cv = page.Canvas();
+            if (FILE* f = std::fopen(argv[2], "wb")) {
+                std::fprintf(f, "P6\n%d %d\n255\n", cv.w, cv.h);
+                for (uint32_t px : cv.px) {
+                    const unsigned char rgb[3] = {static_cast<unsigned char>(px & 255),
+                                                  static_cast<unsigned char>((px >> 8) & 255),
+                                                  static_cast<unsigned char>((px >> 16) & 255)};
+                    std::fwrite(rgb, 1, 3, f);
+                }
+                std::fclose(f);
+            }
+        }
     }
 
     if (argc > 1) {

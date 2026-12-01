@@ -16,6 +16,14 @@ PhysicalOptionsButtons physical_options;
 std::chrono::steady_clock::time_point physical_options_time;
 std::atomic<bool> introduction{false}, pause{false};
 }
+namespace { std::atomic<uint64_t> g_frame_buttons{0}; }
+void OpenXRPublishFrameButtons(bool layout, uint32_t held) noexcept {
+    g_frame_buttons.store((layout ? (uint64_t{1} << 32) : 0u) | held, std::memory_order_relaxed);
+}
+OpenXRFrameButtons OpenXRReadFrameButtons() noexcept {
+    const uint64_t v = g_frame_buttons.load(std::memory_order_relaxed);
+    return {(v >> 32) != 0, static_cast<uint32_t>(v)};
+}
 void OpenXRPublishPortControls(const QuestInput& input) noexcept {
     std::lock_guard lock(menu_bridge::mutex); menu_bridge::controls=input;
 }

@@ -32,6 +32,8 @@ extern "C" void func_80554E14(CpuContext* context);
 #include "vr/openxr_wii_remote.h"
 #include "wii_remote_input.h"
 #include "md3/settings_menu.h"
+#include "md3/frame_controller_art.h"
+#include "vr/frame_bindings.h"
 #include "md3/md3_fonts.h"
 
 #include <aurora/imgui.h>
@@ -1606,6 +1608,16 @@ void DrawVrSettings() {
             RuntimeConfigFile::WriteSetting("vr","swap_item_trick",portConfig.vrButtonMapping.swapItemTrick?"true":"false");
         if(ImGui::Checkbox("Swap cockpit drift and brake",&portConfig.vrButtonMapping.swapCockpitDriftBrake))
             RuntimeConfigFile::WriteSetting("vr","swap_cockpit_drift_brake",portConfig.vrButtonMapping.swapCockpitDriftBrake?"true":"false");
+        // The Steam Frame controllers' buttons (Edit controls in the new menu changes them).
+        if(ImGui::TreeNodeEx("Steam Frame controller buttons",ImGuiTreeNodeFlags_DefaultOpen)) {
+            ImGui::TextDisabled("Button: Gamepad / Wii Remote + Nunchuk. Change them in Edit controls.");
+            for(size_t i=0;i<mkw::vr::frame::kButtons;++i) {
+                ImGui::Text("%s: %s / %s",mkw::vr::frame::kButtonNames[i].data(),
+                            mkw::vr::frame::kGamepadActionNames[static_cast<size_t>(portConfig.vrFrameGamepad[i])].data(),
+                            mkw::vr::frame::kRemoteActionNames[static_cast<size_t>(portConfig.vrFrameRemote[i])].data());
+            }
+            ImGui::TreePop();
+        }
     }
     ImGui::Text("VR camera");
     if (ImGui::Combo("Race view", &g_vrRaceView, kVrRaceViewLabels.data(),

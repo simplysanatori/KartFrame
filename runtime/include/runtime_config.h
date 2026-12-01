@@ -1,5 +1,6 @@
 #pragma once
 #include "vr/control_settings.h"
+#include "vr/frame_bindings.h"
 #include "vr/body_hand_defaults.h"
 
 #include <algorithm>
@@ -54,6 +55,9 @@ struct RuntimeUserConfig {
     bool vrAdaptiveResolution = false;
     mkw::vr::QuestStickCalibration vrStickCalibration{};
     mkw::vr::QuestButtonMapping vrButtonMapping{};
+    // Steam Frame controllers' Edit controls ([vr_frame_gamepad], [vr_frame_wii_remote]).
+    mkw::vr::frame::GamepadBindings vrFrameGamepad = mkw::vr::frame::kGamepadDefaults;
+    mkw::vr::frame::RemoteBindings vrFrameRemote = mkw::vr::frame::kRemoteDefaults;
     bool vrHandHud = true;
     int vrMenuShaderQuality = kDefaultMenuShaderQuality;
     std::optional<bool> widescreen;
@@ -850,6 +854,17 @@ inline RuntimeUserConfig ParseConfigDocument(const toml::value& document) {
     config.vrStickCalibration.center_y=std::clamp(FindConfigFloat(document,"vr","stick_center_y").value_or(0.f),-.3f,.3f);
     config.vrButtonMapping.swapItemTrick=FindConfigValue<bool>(document,"vr","swap_item_trick").value_or(false);
     config.vrButtonMapping.swapCockpitDriftBrake=FindConfigValue<bool>(document,"vr","swap_cockpit_drift_brake").value_or(false);
+    for (size_t i = 0; i < mkw::vr::frame::kButtons; ++i) {
+        const std::string key(mkw::vr::frame::kButtonKeys[i]);
+        if (auto value = FindConfigValue<std::string>(document, "vr_frame_gamepad", key)) {
+            config.vrFrameGamepad[i] = mkw::vr::frame::ActionFromKey(*value, mkw::vr::frame::kGamepadActionKeys,
+                                                                     mkw::vr::frame::kGamepadDefaults[i]);
+        }
+        if (auto value = FindConfigValue<std::string>(document, "vr_frame_wii_remote", key)) {
+            config.vrFrameRemote[i] = mkw::vr::frame::ActionFromKey(*value, mkw::vr::frame::kRemoteActionKeys,
+                                                                    mkw::vr::frame::kRemoteDefaults[i]);
+        }
+    }
     config.vrHandHud = FindConfigValue<bool>(document, "vr", "hand_hud").value_or(true);
     config.vrMenuShaderQuality = std::clamp(FindConfigValue<int>(document, "vr", "menu_shader_quality").value_or(RuntimeUserConfig::kDefaultMenuShaderQuality), 0, 3);
     config.vrFirstPerson = FindConfigValue<bool>(document, "vr", "first_person");
@@ -1265,6 +1280,30 @@ inline bool SetVrFirstPersonHeadForwardMeters(float value) {
 inline bool SetVrRecenterKey(std::string value) {
     Mutable().vrRecenterKey = value;
     return WriteSetting("vr", "recenter_key", FormatString(value));
+}
+
+// Edit controls: the whole table of a mode; the buttons that changed are written.
+inline bool SetVrFrameGamepad(const mkw::vr::frame::GamepadBindings& table) {
+    const auto before = Get().vrFrameGamepad;
+    Mutable().vrFrameGamepad = table;
+    bool ok = true;
+    for (size_t i = 0; i < mkw::vr::frame::kButtons; ++i) {
+        if (table[i] == before[i]) continue;
+        ok = WriteSetting("vr_frame_gamepad", mkw::vr::frame::kButtonKeys[i],
+                          FormatString(std::string(mkw::vr::frame::kGamepadActionKeys[static_cast<size_t>(table[i])]))) && ok;
+    }
+    return ok;
+}
+inline bool SetVrFrameRemote(const mkw::vr::frame::RemoteBindings& table) {
+    const auto before = Get().vrFrameRemote;
+    Mutable().vrFrameRemote = table;
+    bool ok = true;
+    for (size_t i = 0; i < mkw::vr::frame::kButtons; ++i) {
+        if (table[i] == before[i]) continue;
+        ok = WriteSetting("vr_frame_wii_remote", mkw::vr::frame::kButtonKeys[i],
+                          FormatString(std::string(mkw::vr::frame::kRemoteActionKeys[static_cast<size_t>(table[i])]))) && ok;
+    }
+    return ok;
 }
 
 inline bool SetVrLeanBackDegrees(float value) {

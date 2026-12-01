@@ -365,6 +365,54 @@ void Canvas::Circle(float cx, float cy, float r, const Color& c) {
         [&](int x, int y, float cov) { Blend(x, y, c, cov); });
 }
 
+namespace {
+void Bounds(const float* xy, int n, float pad, float& x0, float& y0, float& x1, float& y1) {
+    x0 = y0 = 1e30f;
+    x1 = y1 = -1e30f;
+    for (int i = 0; i < n; ++i) {
+        x0 = std::fmin(x0, xy[2 * i] - pad);
+        x1 = std::fmax(x1, xy[2 * i] + pad);
+        y0 = std::fmin(y0, xy[2 * i + 1] - pad);
+        y1 = std::fmax(y1, xy[2 * i + 1] + pad);
+    }
+}
+} // namespace
+
+void Canvas::Polygon(const float* xy, int n, const Color& c) {
+    if (n < 3) return;
+    float x0, y0, x1, y1;
+    Bounds(xy, n, 0.0f, x0, y0, x1, y1);
+    Fill(
+        *this, x0, y0, x1, y1,
+        [=](float x, float y) {
+            float d = 1e30f;
+            bool inside = false;
+            for (int i = 0, j = n - 1; i < n; j = i++) {
+                const float xi = xy[2 * i], yi = xy[2 * i + 1], xj = xy[2 * j], yj = xy[2 * j + 1];
+                d = std::fmin(d, SegmentDist(x, y, xj, yj, xi, yi));
+                if ((yi > y) != (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside;
+            }
+            return inside ? -d : d;
+        },
+        [&](int x, int y, float cov) { Blend(x, y, c, cov); });
+}
+
+void Canvas::Polyline(const float* xy, int n, float width, bool closed, const Color& c) {
+    if (n < 2) return;
+    float x0, y0, x1, y1;
+    Bounds(xy, n, width, x0, y0, x1, y1);
+    const float half = width * 0.5f;
+    Fill(
+        *this, x0, y0, x1, y1,
+        [=](float x, float y) {
+            float d = 1e30f;
+            for (int i = 1; i < n; ++i) d = std::fmin(d, SegmentDist(x, y, xy[2 * i - 2], xy[2 * i - 1], xy[2 * i], xy[2 * i + 1]));
+            if (closed) d = std::fmin(d, SegmentDist(x, y, xy[2 * n - 2], xy[2 * n - 1], xy[0], xy[1]));
+            return d - half;
+        },
+        [&](int x, int y, float cov) { Blend(x, y, c, cov); });
+}
+
 void Canvas::RoundRectCorners(float x0, float y0, float x1, float y1, float r_tl, float r_tr,
                               float r_br, float r_bl, const Color& c) {
     const float cx = (x0 + x1) * 0.5f, cy = (y0 + y1) * 0.5f;

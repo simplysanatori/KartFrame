@@ -67,6 +67,10 @@ struct Canvas {
                                 float r_br, float r_bl, float thickness, const Color& c);
     /// A line `width` wide with round ends.
     void Line(float x0, float y0, float x1, float y1, float width, const Color& c);
+    /// KartFrame: a filled polygon (`n` points as x, y pairs, closed, even-odd), antialiased.
+    void Polygon(const float* xy, int n, const Color& c);
+    /// KartFrame: a polyline `width` wide with round joins and ends; `closed` joins the last point to the first.
+    void Polyline(const float* xy, int n, float width, bool closed, const Color& c);
     /// AzaharFrame tabmenu: `c` through an 8-bit coverage mask (a glyph), its top left at x, y.
     void BlendMask(int x, int y, const uint8_t* coverage, int mw, int mh, int stride,
                    const Color& c);

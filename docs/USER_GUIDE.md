@@ -64,6 +64,8 @@ The game sees a Wii wheel and pad. The Frame controllers are mapped like this.
 | Right **Menu** | Start |
 | Left **View** | Back. Held for half a second, it opens the VR settings panel. Pressed while the panel is open, it closes it |
 
+To change what a button does, open the settings, then Controls, then Edit controls. Pick the action, then press the button you want for it. Reset to defaults brings this table back. Wii Remote + Nunchuk mode has its own buttons on the same page.
+
 In menus and in the settings panel, point with a controller: the ray and the controllers are drawn in front of the screen, the trigger or **A** selects and **B** goes back.
 
 Hand steering (`hand_steering`, on by default): in the first-person cockpit, squeeze a grip near the wheel to hold it and steer by turning your hands, with one hand or both. The right bumper drifts there. Release both grips and the left stick steers again. Elsewhere the grips drift. The left trigger always brakes and reverses.

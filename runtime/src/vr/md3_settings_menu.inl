@@ -21,6 +21,8 @@ struct Md3Surface {
     ImTextureID texture = 0;
     bool failed = false;   // no texture (the SDL renderer): the ImGui menu is used
     bool advanced = false; // "Advanced mapping": the ImGui controller pages
+    bool editing = false;  // showing Edit controls (md3_frame_controls.inl)
+    int tab_before_edit = 0;
 };
 Md3Surface g_md3Panel;
 Md3Surface g_md3Desktop;
@@ -537,6 +539,9 @@ std::function<void(bool)> Md3VrBool(const char* key, bool& field) {
     };
 }
 
+std::vector<Md3Tab> BuildMd3Tabs(Md3Surface& surface, bool desktop);
+#include "vr/md3_frame_controls.inl"
+
 Md3Tab Md3ControlsTab(Md3Surface& surface) {
     Md3Tab tab{"Controls", Md3Icon::kStadiaController, "Controls", {}};
     auto& rows = tab.rows;
@@ -549,9 +554,12 @@ Md3Tab Md3ControlsTab(Md3Surface& surface) {
             mkw::vr::OpenXRSetControllerMode(static_cast<mkw::vr::OpenXRControllerMode>(i));
             RuntimeConfigFile::SetVrControllerMode(kVrControllerModeNames[static_cast<size_t>(i)]);
         }));
-    rows.push_back(Md3Switch("Swap item and trick", "", [] { return RuntimeConfigFile::Get().vrButtonMapping.swapItemTrick; },
+    rows.push_back(Md3Button("Edit controls", Md3Icon::kChevronRight, [] { Md3OpenEdit(); }, kf::md3::ButtonStyle::Tonal,
+                             "What each Steam Frame controller button does."));
+    rows.push_back(Md3Switch("Swap item and trick", "Not for Steam Frame controllers: use Edit controls.",
+                             [] { return RuntimeConfigFile::Get().vrButtonMapping.swapItemTrick; },
                              Md3VrBool("swap_item_trick", config.vrButtonMapping.swapItemTrick)));
-    rows.push_back(Md3Switch("Swap drift and brake in the cockpit", "",
+    rows.push_back(Md3Switch("Swap drift and brake in the cockpit", "Not for Steam Frame controllers: use Edit controls.",
                              [] { return RuntimeConfigFile::Get().vrButtonMapping.swapCockpitDriftBrake; },
                              Md3VrBool("swap_cockpit_drift_brake", config.vrButtonMapping.swapCockpitDriftBrake)));
     rows.push_back(Md3Switch("Vibration", "", [] { return g_rumbleEnabled; }, Md3SetRumble));
@@ -608,7 +616,7 @@ Md3Tab Md3ControlsTab(Md3Surface& surface) {
                                  RT_LOG(RT_TAG_RUNTIME) << "settings menu: advanced mapping opened" << std::endl;
                              },
                              kf::md3::ButtonStyle::Tonal,
-                             "Buttons, keyboard, USB wheel and Wii Remote calibration."));
+                             "Keyboard, USB wheel and Dolphin expressions."));
     return tab;
 }
 
@@ -915,7 +923,7 @@ bool EnsureMd3Surface(Md3Surface& surface, int width, int height, float pxPerDp)
 
 void UpdateMd3Surface(Md3Surface& surface, const std::vector<Md3Row>& header, const kf::md3::Pointer& pointer,
                       bool desktop) {
-    if (surface.menu->Update(BuildMd3Tabs(surface, desktop), header, pointer)) {
+    if (UpdateMd3Menu(surface, header, pointer, desktop)) {
         aurora_imgui_update_dynamic_texture(surface.texture, surface.menu->Canvas().px.data());
     }
 }
@@ -1147,11 +1155,26 @@ std::array<std::array<Md3Callout, 5>, 2> Md3GuideCallouts(const TutorialInput& i
 }
 
 constexpr int kMd3GuideRow = 1; // the guide's row on the tutorial page
+constexpr float kMd3FrameGuideHeight = 360.0f;
 
 std::vector<Md3Tab> BuildMd3TutorialPage(const TutorialInput& input, bool cockpit) {
     Md3Tab tab{"Controls", 0, cockpit ? "First-person controls" : "Controls", {}};
     auto& rows = tab.rows;
     rows.push_back(Md3Text("The game is paused. Choose Continue when you are ready."));
+    if (Md3UseFrameDiagram()) {
+        // Steam Frame controllers: what each input does now, from the Edit controls table.
+        const auto& c = RuntimeConfigFile::Get();
+        auto diagram = Md3FrameLabels(input.remote, cockpit, c.vrFrameGamepad, c.vrFrameRemote,
+                                      mkw::vr::OpenXRReadFrameButtons().held);
+        Md3LightAnalog(diagram);
+        rows.push_back(Md3FrameDiagramRow(diagram, kMd3FrameGuideHeight));
+        rows.push_back(Md3Text(input.remote ? "Point the right controller at the screen to aim. Shake it for a trick."
+                                            : "Hold View for the settings. Edit controls on the Controls tab changes the buttons."));
+        if (cockpit && RuntimeConfigFile::VrHandSteering()) {
+            rows.push_back(Md3Text("Hold a grip near the wheel to steer with it. Let go of both to steer with the stick."));
+        }
+        rows.push_back(Md3Text("Press a button to see it light up."));
+    } else {
     const auto callouts = Md3GuideCallouts(input, cockpit);
     Md3Row guide;
     guide.kind = Md3Row::Kind::Custom;
@@ -1168,6 +1191,7 @@ std::vector<Md3Tab> BuildMd3TutorialPage(const TutorialInput& input, bool cockpi
     }
     if (!input.ui_hands[0].valid || !input.ui_hands[1].valid) {
         rows.push_back(Md3Text("Raise your controllers to see the buttons light up."));
+    }
     }
     rows.push_back(Md3Button("Continue", Md3Icon::kPlayArrow, [] {
         const unsigned completed = RuntimeConfigFile::Get().vrTutorialCompleted | g_tutorial.bit;
@@ -1211,7 +1235,9 @@ bool DrawMd3Introduction(const mkw::vr::OpenXRSettingsPanelPointer& pointer) {
         if (surface.menu->Update(page, {}, md3Pointer)) {
             aurora_imgui_update_dynamic_texture(surface.texture, surface.menu->Canvas().px.data());
         }
-        if (g_introductionKind != 0) {
+        if (g_introductionKind != 0 && Md3UseFrameDiagram()) {
+            aurora_set_vr_ui_guide(nullptr); // the Steam Frame diagram is on the page itself
+        } else if (g_introductionKind != 0) {
             // Where the band and the callouts are on the panel, as fractions of it.
             const kf::md3::Rect band = surface.menu->RowBoxOf(BuildMd3TutorialPage(input, cockpit), kMd3GuideRow);
             const float w = mkw::vr::kSettingsPanelWidthPixels / 1.8f, h = mkw::vr::kSettingsPanelHeightPixels / 1.8f;
@@ -1391,6 +1417,42 @@ void RunMd3RowTest(const char* path) {
     set("Steering", "Hand steering (by heurazy)", [hand](const Md3Row& r) { r.set_bool(hand); });
     set("First person", "Follow vehicle motion", [follow](const Md3Row& r) { r.set_bool(follow); });
     set("First person", "Seat", [seat](const Md3Row& r) { r.set_index(seat); });
+    // Edit controls: one action per mode given another button the way a press does (Md3EditBind),
+    // then the table put back.
+    const auto editRow = [&](int mode, int action, mkw::vr::frame::Button button) {
+        const std::string id = std::string("Edit controls / ") + (mode == 0 ? "Wii Remote + Nunchuk / " : "Gamepad / ") +
+                               Md3EditActionName(mode, action);
+        RT_LOG(RT_TAG_RUNTIME) << "menu row test: " << id << std::endl;
+        const auto savedPad = RuntimeConfigFile::Get().vrFrameGamepad;
+        const auto savedWii = RuntimeConfigFile::Get().vrFrameRemote;
+        const auto before = Md3ReadConfigKeys();
+        Md3EditBind(mode, action, button);
+        const bool readBack = Md3EditButtonsFor(mode, action) == (1u << static_cast<int>(button));
+        const auto after = Md3ReadConfigKeys();
+        std::vector<std::string> changed;
+        for (const auto& [key, value] : after) {
+            const auto it = before.find(key);
+            if (it == before.end() || it->second != value) changed.push_back(key);
+        }
+        if (mode == 0) RuntimeConfigFile::SetVrFrameRemote(savedWii); else RuntimeConfigFile::SetVrFrameGamepad(savedPad);
+        const auto back = Md3ReadConfigKeys();
+        bool restored = RuntimeConfigFile::Get().vrFrameGamepad == savedPad && RuntimeConfigFile::Get().vrFrameRemote == savedWii;
+        for (const auto& key : changed) {
+            const auto was = before.find(key);
+            const auto now = back.find(key);
+            if (was != before.end() && (now == back.end() || now->second != was->second)) restored = false;
+        }
+        std::string line = id + ":";
+        for (const auto& key : changed) line += " " + key;
+        if (changed.empty()) line += " (no key)";
+        if (!readBack) line += " READ-FAIL";
+        if (!restored) line += " RESTORE-FAIL";
+        if (changed.empty() || !readBack || !restored) ++failures;
+        lines.push_back(line);
+    };
+    editRow(1, static_cast<int>(mkw::vr::frame::GamepadAction::LookBack), mkw::vr::frame::Button::RightBumper);
+    editRow(1, static_cast<int>(mkw::vr::frame::GamepadAction::Item), mkw::vr::frame::Button::Y);
+    editRow(0, static_cast<int>(mkw::vr::frame::RemoteAction::Plus), mkw::vr::frame::Button::Menu);
     std::sort(lines.begin(), lines.end());
     std::ofstream out(path, std::ios::trunc);
     for (const auto& line : lines) out << line << '\n';
@@ -1492,9 +1554,26 @@ void RunMd3Render(const std::string& dir) {
     Md3WritePage(dir + "/09b-crash-whats-sent.ppm", BuildMd3CrashPage(), 0, {});
     g_crashPrompt = saved;
     Md3WritePage(dir + "/10-welcome.ppm", BuildMd3WelcomePage(), 0, {});
-    const TutorialInput input = TutorialControls();
+    TutorialInput input = TutorialControls();
+    input.remote = false;
     Md3WritePage(dir + "/11-guide-third-person.ppm", BuildMd3TutorialPage(input, false), 0, {});
     Md3WritePage(dir + "/11b-guide-first-person.ppm", BuildMd3TutorialPage(input, true), 0, {});
+    input.remote = true;
+    Md3WritePage(dir + "/11c-guide-wii-remote-third-person.ppm", BuildMd3TutorialPage(input, false), 0, {});
+    Md3WritePage(dir + "/11d-guide-wii-remote-first-person.ppm", BuildMd3TutorialPage(input, true), 0, {});
+    // Edit controls: each mode, and an action waiting for a button.
+    const Md3EditState edit = g_md3Edit;
+    g_md3Edit = {};
+    g_md3Edit.open = true;
+    g_md3Edit.mode = 1;
+    Md3WritePage(dir + "/12-edit-controls-gamepad.ppm", BuildMd3EditPage(), 0, Md3EditHeader());
+    g_md3Edit.mode = 0;
+    Md3WritePage(dir + "/12b-edit-controls-wii-remote.ppm", BuildMd3EditPage(), 0, Md3EditHeader());
+    g_md3Edit.mode = 1;
+    g_md3Edit.listening = static_cast<int>(mkw::vr::frame::GamepadAction::LookBack);
+    g_md3Edit.since = std::chrono::steady_clock::now();
+    Md3WritePage(dir + "/12c-edit-controls-press-a-button.ppm", BuildMd3EditPage(), 0, Md3EditHeader());
+    g_md3Edit = edit;
     RT_LOG(RT_TAG_RUNTIME) << "menu render: pages written to " << dir << std::endl;
 }
 
@@ -1553,7 +1632,7 @@ bool DrawMd3DesktopMenu() {
         Md3Button("Recenter", Md3Icon::kRecenter, [] { mkw::vr::OpenXRRequestRecenter(); },
                   kf::md3::ButtonStyle::Tonal, {}, mkw::vr::OpenXRIsRunning()),
     };
-    if (surface.menu->Update(BuildMd3Tabs(surface, true), header, pointer)) {
+    if (UpdateMd3Menu(surface, header, pointer, true)) {
         aurora_imgui_update_dynamic_texture(surface.texture, surface.menu->Canvas().px.data());
         // KARTFRAME_MENU_DESKTOP_DUMP=<dir> (a test run): each redraw of this window as a PPM, and where it is.
         static const char* dump = std::getenv("KARTFRAME_MENU_DESKTOP_DUMP");

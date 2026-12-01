@@ -339,6 +339,15 @@ renders of every tab, the crash, welcome and guide pages: KARTFRAME_MENU_RENDER=
 KARTFRAME_MENU_DESKTOP_DUMP=<dir> writes the F10 window's redraws and logs where it sits (for XTEST input on Xvfb).
 xrmock's MOCK_XR_AIM=<yaw>,<pitch> turns the right hand (14.7,6.4 points at the crash page's Send report).
 Fonts: `frame/tools/make-md3-fonts.py`.
+Steam Frame controller buttons: `runtime/include/vr/frame_bindings.h` holds what each button does, one table per
+controller mode (Gamepad, Wii Remote + Nunchuk), saved in Config.toml as `[vr_frame_gamepad]` and `[vr_frame_wii_remote]`
+(`a = "accelerate"`, `menu = "plus"`, ...; only changed buttons are written). `frame::Map` and the Wii Remote path in
+`openxr_input.cpp` read them; the triggers, sticks, grips and View stay fixed. The swap switches do not apply to Frame
+controllers. Edit controls (`runtime/src/vr/md3_frame_controls.inl`, button on the Controls tab) shows the diagram
+(`runtime/src/md3/frame_controller_art.cpp`, shapes traced from Azahar VR's controls.png) with each input's action, and
+one row per action: select it, press a button within 6 s, and that button does it (it leaves its old action, which the
+page notes if it has no button left). The controls guide draws the same diagram; the 3D callout band is for other
+controllers only.
 
 ## Crash reports
 After a crash the wrapper runs `frame/tools/crash-report.py prepare` into `$KARTFRAME_HOME/crash-report/`; the next VR start

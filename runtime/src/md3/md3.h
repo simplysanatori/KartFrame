@@ -127,6 +127,9 @@ public:
     void Line(float x0, float y0, float x1, float y1, float width, uint32_t rgb,
               float opacity = 1.0f);
     void Dot(float cx, float cy, float radius, uint32_t rgb, float opacity = 1.0f);
+    /// KartFrame: a filled polygon and a polyline, points in dp (x, y pairs).
+    void Polygon(const std::vector<float>& xy, uint32_t rgb, float opacity = 1.0f);
+    void Polyline(const std::vector<float>& xy, float width, bool closed, uint32_t rgb, float opacity = 1.0f);
     /// Text on a baseline (align 0 left, 1 centre, 2 right); returns its width.
     float Text(float x, float baseline, Type type, uint32_t rgb, const std::string& s,
                int align = 0, float opacity = 1.0f);
