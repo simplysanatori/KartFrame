@@ -629,6 +629,7 @@ private:
 // convert them. Called whenever the configuration or the F10 toggle changes.
 bool MkwVRCharacterHandActive(size_t hand) noexcept;
 CameraMode MkwVRGetCameraMode() noexcept;
+CameraMode MkwVRGetChosenCameraMode() noexcept;
 void MkwVRSetCameraMode(CameraMode mode) noexcept;
 bool MkwVRRaceIntroActive() noexcept;
 

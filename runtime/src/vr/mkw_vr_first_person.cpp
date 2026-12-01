@@ -1647,6 +1647,12 @@ CameraMode MkwVRGetCameraMode() noexcept {
     std::lock_guard lock(g_mutex);
     return (g_state.opening_pending || g_state.bullet_active) ? CameraMode::Game : g_state.mode;
 }
+// The camera the player has chosen: the live one without the race intro's or a Bullet Bill's
+// moment of Original (during the intro, the default camera the race is about to start with).
+CameraMode MkwVRGetChosenCameraMode() noexcept {
+    std::lock_guard lock(g_mutex);
+    return g_state.opening_pending ? static_cast<CameraMode>(RuntimeConfigFile::Get().vrDefaultCamera) : g_state.mode;
+}
 bool MkwVRRaceIntroActive() noexcept {
     std::lock_guard lock(g_mutex);
     return g_state.opening_pending;

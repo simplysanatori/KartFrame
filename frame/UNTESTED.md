@@ -44,7 +44,9 @@ What is left:
 ## Settings menu (Material 3)
 
 - In the headset: the whole menu (ray, trigger clicks, slider drags, drop-down menus, scrolling with the stick),
-  Advanced mapping and back, and the desktop F10 window with the mouse.
+  Advanced mapping and back, and the crash page's buttons. Mock runs on the desktop showed the menu and the crash
+  page on the panel and one click reaching a setting.
+- On the desktop: the F10 window with the mouse, and KARTFRAME_LEGACY_MENU=1.
 
 ## Crash reports
 
@@ -52,5 +54,5 @@ What is left:
   question panel in VR, and Send Report to the real Sentry project from the wrapper. On the desktop (x86-64):
   `mkw_host_stack_tests` (a real SIGSEGV and SIGABRT, the record's stack and build id), `mkw_crash_prompt_tests`
   (the question and its answer file) and `frame/test-wrapper-crash-report.sh` (crash, question, Send Report and
-  Don't Send through kartframe.sh, to a Sentry stand-in on 127.0.0.1) pass; the game itself was not built.
+  Don't Send through kartframe.sh, to a Sentry stand-in on 127.0.0.1) pass, and a desktop mock run shows the question.
 - Sentry naming the functions from `frame/upload-symbols.sh` for a player's build (same build id as the owner's?).

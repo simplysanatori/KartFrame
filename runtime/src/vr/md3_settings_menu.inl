@@ -145,7 +145,6 @@ void Md3SetCamera(mkw::vr::CameraMode mode) {
     g_vrFirstPerson = mode == mkw::vr::CameraMode::FirstPerson;
 }
 
-// The chosen race camera (camera_mode), which the race intro and a Bullet Bill show as Original for a moment.
 const std::vector<std::string> kMd3Cameras{"Original", "First person", "Diorama"};
 
 Md3Tab Md3RaceTab(bool desktop) {
@@ -162,10 +161,15 @@ Md3Tab Md3RaceTab(bool desktop) {
             ? "The stereo race, seen through a window where the menu screen sits."
             : "Races all around you in stereo.",
         {"Immersive", "Window", "Flat screen"}, [] { return g_vrRaceView; }, Md3SetRaceView));
+    // Outside a race (and in its intro) the next race starts with the default camera anyway.
+    const bool raceStarted = !mkw::vr::MkwVRRaceIntroActive();
     rows.push_back(Md3Segmented(
-        "Race camera", g_vrFlatScreen ? "Flat screen uses the game's own camera." : "", kMd3Cameras,
-        [] { return RuntimeConfigFile::VrCameraMode(); },
-        [](int i) { Md3SetCamera(static_cast<mkw::vr::CameraMode>(i)); }, !g_vrFlatScreen));
+        "Race camera",
+        g_vrFlatScreen ? "Flat screen uses the game's own camera."
+        : raceStarted  ? "This race's camera."
+                       : "Races start with the default camera. Change it here during a race.",
+        kMd3Cameras, [] { return static_cast<int>(mkw::vr::MkwVRGetChosenCameraMode()); },
+        [](int i) { Md3SetCamera(static_cast<mkw::vr::CameraMode>(i)); }, !g_vrFlatScreen && raceStarted));
     rows.push_back(Md3Menu(
         "Default camera", "The camera each race starts with.", kMd3Cameras,
         [] { return RuntimeConfigFile::Get().vrDefaultCamera; },
@@ -226,15 +230,24 @@ Md3Tab Md3RaceTab(bool desktop) {
 Md3Tab Md3DioramaTab() {
     Md3Tab tab{"Diorama", Md3Icon::kViewInAr, "Diorama", {}};
     auto& rows = tab.rows;
-    const bool diorama = RuntimeConfigFile::VrCameraMode() == static_cast<int>(mkw::vr::CameraMode::Far);
+    const bool diorama = mkw::vr::MkwVRGetChosenCameraMode() == mkw::vr::CameraMode::Far;
     if (g_vrFlatScreen) {
         rows.push_back(Md3Text("Flat screen races use the game's own camera, so Diorama does not apply."));
     } else if (!diorama) {
         rows.push_back(Md3Text("The race camera is " +
-                               kMd3Cameras[static_cast<size_t>(RuntimeConfigFile::VrCameraMode())] +
+                               kMd3Cameras[static_cast<size_t>(mkw::vr::MkwVRGetChosenCameraMode())] +
                                ". These settings shape the Diorama camera."));
-        rows.push_back(Md3Button("Use Diorama camera", Md3Icon::kViewInAr,
-                                 [] { Md3SetCamera(mkw::vr::CameraMode::Far); }, kf::md3::ButtonStyle::Filled));
+        if (!mkw::vr::MkwVRRaceIntroActive()) {
+            rows.push_back(Md3Button("Use Diorama camera", Md3Icon::kViewInAr,
+                                     [] { Md3SetCamera(mkw::vr::CameraMode::Far); }, kf::md3::ButtonStyle::Filled));
+        } else {
+            rows.push_back(Md3Button("Start races with Diorama", Md3Icon::kViewInAr,
+                                     [] {
+                                         if (RuntimeConfigFile::WriteSetting("vr", "default_camera", "2"))
+                                             RuntimeConfigFile::Mutable().vrDefaultCamera = 2;
+                                     },
+                                     kf::md3::ButtonStyle::Filled, "Sets the default camera."));
+        }
     }
     rows.push_back(Md3Slider("Distance", "", 200.0f, 5000.0f, 50.0f,
                              [] { return RuntimeConfigFile::Get().vrDioramaDistance; },
