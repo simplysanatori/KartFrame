@@ -47,7 +47,7 @@ What is left:
   scrolling with the stick, tooltips under the ray), the welcome page and controls guide as Material 3 pages (the
   guide's controller models and callout lines), Advanced mapping and back, and how the wording reads.
 - Tested on the desktop (x86-64, 2026-12-01): unit tests (`mkw_md3_menu_tests`: nudge, tooltips, single page;
-  `mkw_vr_settings_panel_tests`: stick nudge timing); `frame/tools/menu-rows-test.sh` (67 rows each write their
+  `mkw_vr_settings_panel_tests`: stick nudge timing); `frame/tools/menu-rows-test.sh` (70 rows each write their
   own key, read back and restore, in a mock run); the F10 window driven by XTEST on Xvfb in a mock run (a switch
   click, a slider drag, a tab change, wheel scroll then a click on a lower row, Advanced mapping open and Back,
   Close; Config.toml changed as expected); a crash page click in a mock run (MOCK_XR_AIM on Send report, answer

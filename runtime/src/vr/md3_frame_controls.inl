@@ -58,7 +58,7 @@ Md3FrameDiagram Md3FrameLabels(bool remote, bool cockpit, const frame::GamepadBi
     bool none = true;
     for (size_t i = 7; i < 11; ++i) none = none && (remote ? wii[i] == frame::RemoteAction::None : pad[i] == frame::GamepadAction::None);
     if (own) {
-        dpad = "Up: trick";
+        dpad = "Tricks";
     } else if (none) {
         dpad = "None";
     } else {
@@ -79,7 +79,7 @@ Md3FrameDiagram Md3FrameLabels(bool remote, bool cockpit, const frame::GamepadBi
                    {FramePart::B, "B", name(frame::Button::B)},
                    {FramePart::A, "A", name(frame::Button::A)},
                    {FramePart::Stick, "Right stick",
-                    std::string(remote ? "Up: Wii 1, down: Wii 2" : "Tricks") + (camera ? ". Click: next camera" : "")},
+                    std::string(remote ? "Wii 1 / Wii 2" : "Tricks") + (camera ? ". Click: next camera" : "")},
                    {FramePart::Grip, "Right grip", grips}};
     for (size_t i = 0; i < frame::kButtons; ++i) {
         if (!(held & (1u << i))) continue;

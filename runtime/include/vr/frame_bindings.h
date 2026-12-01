@@ -26,8 +26,8 @@ enum class RemoteAction : uint8_t { None, A, C, One, Two, Minus, Plus, Count };
 inline constexpr std::array<std::string_view, static_cast<size_t>(GamepadAction::Count)> kGamepadActionKeys{
     "none", "accelerate", "brake", "item", "look_back", "drift", "pause", "dpad_up", "dpad_down", "dpad_left", "dpad_right"};
 inline constexpr std::array<std::string_view, static_cast<size_t>(GamepadAction::Count)> kGamepadActionNames{
-    "None", "Accelerate", "Brake / back", "Use item", "Look back", "Drift", "Pause", "D-pad up (trick)", "D-pad down",
-    "D-pad left", "D-pad right"};
+    "None", "Accelerate", "Brake / back", "Use item", "Look back", "Drift", "Pause", "Trick up", "Trick down",
+    "Trick left", "Trick right"};
 inline constexpr std::array<std::string_view, static_cast<size_t>(RemoteAction::Count)> kRemoteActionKeys{
     "none", "a", "c", "1", "2", "minus", "plus"};
 inline constexpr std::array<std::string_view, static_cast<size_t>(RemoteAction::Count)> kRemoteActionNames{
