@@ -28,10 +28,6 @@ The installer also gives the entry its library art: Mario Kart Wii key art from 
 
 **Uninstalling.** The installer changes nothing outside the folders listed under [Files](#files), the Steam shortcut and the controller models. To remove KartFrame, run `~/Games/KartFrame/app/tools/uninstall.sh`. It keeps your data folder unless you pass `--purge`.
 
-### Install with Frametanium
-
-If you use [Frametanium](https://github.com/Cogential/frametanium), add `simplysanatori/KartFrame` there. It downloads the release, runs its `install.sh` and updates it when I publish a new version. Run the one time disc setup (step 3 of the README install) yourself, and again after an update if the launch wrapper reports a kit mismatch.
-
 ### Install with FrameDrop
 
 [FrameDrop](https://framedropvr.com) can install this too: [Install with FrameDrop](https://framedropvr.com/install?manifest=https%3A%2F%2Fgithub.com%2Fsimplysanatori%2FKartFrame%2Freleases%2Flatest%2Fdownload%2Fkartframe.framedrop.json). The release has a `kartframe-<version>-framedrop-linux-arm64.zip` and a `kartframe.framedrop.json` for it. FrameDrop unpacks the zip on the Frame and adds its own library entry, which runs the `run.sh` in the zip. The first time it runs, and again after an update, `run.sh` runs `install.sh` with the Steam shortcut step turned off, so you get FrameDrop's entry and no second one from the installer, and then starts KartFrame through its launch wrapper. The one time disc setup is still yours to run, with `~/Games/KartFrame/app/setup.sh`.

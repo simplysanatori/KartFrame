@@ -50,7 +50,6 @@ Based on heurazy's [Wiicompiled VR PLUS](https://github.com/heurazy/Wiicompiled_
 
 Other installers (then run step 3 yourself):
 
-- [Frametanium](https://github.com/Cogential/frametanium): add `simplysanatori/KartFrame`.
 - [FrameDrop](https://framedropvr.com): [Install with FrameDrop](https://framedropvr.com/install?manifest=https%3A%2F%2Fgithub.com%2Fsimplysanatori%2FKartFrame%2Freleases%2Flatest%2Fdownload%2Fkartframe.framedrop.json).
 
 ## First run
