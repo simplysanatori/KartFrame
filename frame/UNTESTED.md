@@ -51,8 +51,10 @@ What is left:
   own key, read back and restore, in a mock run); the F10 window driven by XTEST on Xvfb in a mock run (a switch
   click, a slider drag, a tab change, wheel scroll then a click on a lower row, Advanced mapping open and Back,
   Close; Config.toml changed as expected); a crash page click in a mock run (MOCK_XR_AIM on Send report, answer
-  file "send"); KARTFRAME_LEGACY_MENU=1 shows the old ImGui panel (mock dump) and F10 draws no Material 3 window.
-  Not seen on the desktop: the old F10 bar itself (headless runs never present).
+  file "send"); the welcome page in a mock run (KF_MOCKRUN_INTRO=1: Save and start clicked, welcome_complete written,
+  page gone); KARTFRAME_LEGACY_MENU=1 shows the old ImGui panel and welcome (mock dumps) and F10 draws no Material 3
+  window. Not seen on the desktop: the old F10 bar itself (headless runs never present) and the controls guide in
+  the game (only as a render).
 
 ## Crash reports
 
