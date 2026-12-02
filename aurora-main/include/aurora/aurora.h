@@ -227,6 +227,11 @@ typedef struct {
     bool anchored, tracked[2], pointerTracked[2];
     float distance, width;
     float eyeFromPanel[2][12], panelFromGrip[2][12], pointerRay[2][6];
+    // Immersive replay only: the settings panel is open on its own layer. The fields above are then in
+    // the panel's space (its centre at z = -distance, `width` by `height` metres), and the controllers
+    // and their rays are drawn into the race's eyes (anchored stays false).
+    bool panel;
+    float height;
   } ui;
   // Eye-tracked foveation (aurora_set_stereo_foveation): where the eyes look,
   // per eye as tangents of that eye's view (x right, y up), from the same eye

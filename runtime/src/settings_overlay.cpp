@@ -2411,9 +2411,9 @@ ImGuiContext* CreateVrSettingsPanelContext() {
     ImGuiIO& io = ImGui::GetIO();
     io.IniFilename = nullptr;
     io.LogFilename = nullptr;
-    // No platform backend draws a cursor for it, and nothing else shows where
-    // the controller is aiming.
-    io.MouseDrawCursor = true;
+    // Where the controller aims shows as a ring (DrawVrPanelPointerMark), as the menus mark their screen,
+    // not as a desktop arrow.
+    io.MouseDrawCursor = false;
     // Aurora's WebGPU backend, which renders this context's draw data, honours it.
     io.BackendFlags |= ImGuiBackendFlags_RendererHasVtxOffset;
     // The default font rasterised at the panel's scale rather than magnified,
@@ -2489,6 +2489,18 @@ void DrawVrSettingsPanelWindow() {
 
 #include "vr/md3_settings_menu.inl"
 
+// The pointer's mark on the panel: a coloured ring (teal left hand, amber right) with a dark edge and a white
+// centre, the menus' screen mark (Aurora's vrui::screen_marks) at the panel's scale.
+void DrawVrPanelPointerMark(const mkw::vr::OpenXRSettingsPanelPointer& pointer) {
+    if (!pointer.valid) return;
+    ImDrawList* const draw = ImGui::GetForegroundDrawList();
+    const ImVec2 at(pointer.x, pointer.y);
+    const ImU32 color = pointer.hand == 0 ? IM_COL32(38, 224, 209, 255) : IM_COL32(245, 189, 79, 255);
+    draw->AddCircleFilled(at, 15.0f, IM_COL32(5, 5, 5, 230), 24);
+    draw->AddCircleFilled(at, 12.5f, color, 24);
+    draw->AddCircleFilled(at, 5.0f, IM_COL32(255, 255, 255, 255), 16);
+}
+
 // Called after the desktop menus. Aurora snapshots the panel draw lists;
 // the GPU worker may still be encoding the previous frame concurrently.
 void DrawVrSettingsPanel() {
@@ -2533,6 +2545,7 @@ void DrawVrSettingsPanel() {
     } else if (!DrawMd3PanelWindow(pointer)) {
         DrawVrSettingsPanelWindow();
     }
+    DrawVrPanelPointerMark(pointer);
     ImGui::Render();
     ImDrawData* const drawData = ImGui::GetDrawData();
     ImGui::SetCurrentContext(desktop);

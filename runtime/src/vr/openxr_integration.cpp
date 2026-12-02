@@ -6,6 +6,7 @@
 
 #include "vr/openxr_integration.h"
 #include "vr/menu_anchor.h"
+#include "vr/panel_grab.h"
 #include "vr/foveation_gaze.h"
 
 #include "runtime_config.h"
@@ -1886,6 +1887,7 @@ private:
             const diagnostics::ScopedStage input_timer(diagnostics::Stage::InputSync);
             input_->Sync(set.xr_frame.predicted_display_time, PointerScreen(set, policy, immersive), panel_screen,
                          InputSeatFrame(immersive));
+            UpdatePanelGrab(set, policy, immersive);
         }
         SampleGaze(set);
         if (!set.expects_gpu_submission) {
@@ -2348,6 +2350,7 @@ private:
             const diagnostics::ScopedStage input_timer(diagnostics::Stage::InputSync);
             input_->Sync(packet.xr_frame.predicted_display_time, PointerScreen(packet, policy, immersive),
                          panel_screen, InputSeatFrame(immersive));
+            UpdatePanelGrab(packet, policy, immersive);
         }
         SampleGaze(packet);
         if (!packet.expects_gpu_submission) {
@@ -2529,6 +2532,7 @@ private:
         }
         BuildCockpit(source, position_valid, units_per_meter, lean_back_radians, destination.cockpit);
         BuildHandHud(source, destination);
+        BuildRacePanelUi(source, destination);
         // The gaze sampled for this set (SampleGaze), relative to the eye poses above.
         destination.gaze.valid = gaze_.valid;
         for (uint32_t eye = 0; eye < kOpenXREyeCount; ++eye) {
@@ -2556,9 +2560,30 @@ private:
         // pointer around the screen (the flag has no other meaning outside immersive replay).
         destination.window = environment;
         destination.ui.anchored=true;
-        destination.ui.distance=source.presentation.quad_distance_meters;
         destination.ui.width=source.presentation.quad_width_meters;
-        // vrui's origin is behind the visible panel at z=-distance.
+        FillUiAround(source,panel,source.presentation.quad_distance_meters,destination);
+        HandWorkshopTracking workshop{};
+        for(unsigned hand=0;hand<2;++hand) {
+            workshop.tracked[hand]=destination.ui.tracked[hand];
+            std::copy_n(destination.ui.panelFromGrip[hand],12,workshop.panel_from_grip[hand].begin());
+        }
+        OpenXRPublishHandWorkshopTracking(workshop);
+    }
+    // The settings panel open on its own layer in an immersive race: the controllers and their rays, for Aurora
+    // to draw into the race's eyes (ui.panel), around the panel as the menus have them around their screen.
+    void BuildRacePanelUi(const OpenXRBackendFrame& source, AuroraStereoFrame& destination) noexcept {
+        const OpenXRPanelLayer& layer=source.presentation.panel;
+        if(!layer.requested || !layer.placed || !source.xr_frame.views_valid) return;
+        destination.ui.panel=true;
+        destination.ui.width=layer.width_meters;
+        destination.ui.height=layer.height_meters;
+        FillUiAround(source,layer.pose,1.0f,destination);
+    }
+    // ui's hands, rays and eyes in the space of a screen or panel centred at `panel`: vrui's origin is
+    // `distance` behind it, the screen or panel at z = -distance.
+    void FillUiAround(const OpenXRBackendFrame& source, XrPosef panel, float distance,
+                      AuroraStereoFrame& destination) noexcept {
+        destination.ui.distance=distance;
         const Quaternion rotation{panel.orientation.x,panel.orientation.y,panel.orientation.z,panel.orientation.w};
         const auto ahead=Rotate(rotation,{0,0,destination.ui.distance});
         panel.position.x+=ahead[0];panel.position.y+=ahead[1];panel.position.z+=ahead[2];
@@ -2581,12 +2606,6 @@ private:
             ProjectionFromFov(source.xr_frame.views[eye].fov,destination.eyes[eye].projection);
             ViewFromPose(source.xr_frame.views[eye].pose,panel,destination.ui.eyeFromPanel[eye]);
         }
-        HandWorkshopTracking workshop{};
-        for(unsigned hand=0;hand<2;++hand) {
-            workshop.tracked[hand]=destination.ui.tracked[hand];
-            std::copy_n(destination.ui.panelFromGrip[hand],12,workshop.panel_from_grip[hand].begin());
-        }
-        OpenXRPublishHandWorkshopTracking(workshop);
     }
     void BuildHandHud(const OpenXRBackendFrame& source, AuroraStereoFrame& destination) noexcept {
         const auto input=OpenXRReadUiSnapshot();
@@ -2887,28 +2906,74 @@ private:
     // ahead of my head when it opens, 1.2 m away but at least 0.2 m nearer than the game's screen (never
     // nearer than 0.6 m), 0.8 m wide per metre of distance (0.96 m at 1.2 m), facing me. It stays put in
     // the room while it is open; a recenter (its Recenter button too) puts it in front of me again, and
-    // so does the next opening.
-    static constexpr float kPanelDistanceMeters = 1.2f;
-    static constexpr float kPanelNearestMeters = 0.6f;
-    static constexpr float kPanelWidthPerMeter = 0.8f;
+    // so does the next opening. A grip moves it (UpdatePanelGrab), and later openings put it back where
+    // it was let go, until a recenter (panel_grab.h).
     void UpdatePanelPose(const OpenXRBackendFrame& frame, const MkwVRPolicySnapshot& policy, bool immersive) noexcept {
         if (!frame.presentation.panel.requested) {
             panel_pose_valid_ = false;
+            panel_grab_.Reset();
             return;
         }
         if (panel_pose_valid_) return;
+        if (panel_dropped_valid_) {
+            panel_pose_ = panel_dropped_pose_;
+            panel_pose_valid_ = true;
+            RT_LOG(RT_TAG_RUNTIME) << "OpenXR settings panel on its own layer, where it was moved to ("
+                                   << panel_pose_.position.x << ", " << panel_pose_.position.y << ", "
+                                   << panel_pose_.position.z << ")" << std::endl;
+            return;
+        }
         const OpenXRFrame& xr_frame = frame.xr_frame;
         constexpr XrViewStateFlags kPoseUsable = XR_VIEW_STATE_ORIENTATION_VALID_BIT | XR_VIEW_STATE_POSITION_VALID_BIT;
         if (!xr_frame.views_valid || (xr_frame.view_state_flags & kPoseUsable) != kPoseUsable) return;
         const float screen_distance = immersive ? policy.config.hud_distance_meters
                                                 : std::max(0.25f, frame.presentation.quad_distance_meters);
-        const float distance = std::clamp(std::min(kPanelDistanceMeters, screen_distance - 0.2f), kPanelNearestMeters,
-                                          kPanelDistanceMeters);
+        const float distance = panel_grab::OpenDistance(screen_distance);
         panel_pose_ = ScreenPoseAhead(xr_frame, distance);
-        panel_width_meters_ = kPanelWidthPerMeter * distance;
+        panel_width_meters_ = panel_grab::kWidthPerMeter * distance;
         panel_pose_valid_ = true;
+        const auto head = CenterPosition(xr_frame);
         RT_LOG(RT_TAG_RUNTIME) << "OpenXR settings panel on its own layer, " << distance << " m ahead, "
-                               << panel_width_meters_ << " m wide" << std::endl;
+                               << panel_width_meters_ << " m wide, at (" << panel_pose_.position.x << ", "
+                               << panel_pose_.position.y << ", " << panel_pose_.position.z << "), eyes at ("
+                               << head[0] << ", " << head[1] << ", " << head[2] << ")"
+                               << (immersive ? " (race)" : "") << std::endl;
+    }
+
+    // Azahar VR's grab (panel_grab.h): a grip closed with that controller's ray on the panel carries it, turned
+    // to face me, until the grip opens. Runs after the input sync of the frame whose layer it places.
+    void UpdatePanelGrab(OpenXRBackendFrame& frame, const MkwVRPolicySnapshot& policy, bool immersive) noexcept {
+        if (!frame.presentation.panel.requested || !panel_pose_valid_ || !frame.xr_frame.views_valid) {
+            return;
+        }
+        const OpenXRUiSnapshot input = OpenXRReadUiSnapshot();
+        if (!input.active) return;
+        panel_grab::Pose pose{{panel_pose_.orientation.x, panel_pose_.orientation.y, panel_pose_.orientation.z,
+                               panel_pose_.orientation.w},
+                              {panel_pose_.position.x, panel_pose_.position.y, panel_pose_.position.z}};
+        const float half_width = 0.5f * panel_width_meters_;
+        const float half_height = half_width * kSettingsPanelHeightPixels / kSettingsPanelWidthPixels;
+        const bool was_holding = panel_grab_.Holding();
+        const bool holding = panel_grab_.Update(pose, half_width, half_height, input.aims,
+                                                {input.buttons[0].squeeze, input.buttons[1].squeeze},
+                                                CenterPosition(frame.xr_frame));
+        if (holding) {
+            panel_pose_.orientation = {pose.orientation[0], pose.orientation[1], pose.orientation[2], pose.orientation[3]};
+            panel_pose_.position = {pose.position[0], pose.position[1], pose.position[2]};
+            PlacePanelLayer(frame, SettingsPanelScreen(frame, policy, immersive));
+        }
+        if (holding != was_holding) {
+            if (!holding && panel_grab_.Moved()) {
+                panel_dropped_pose_ = panel_pose_;
+                panel_dropped_valid_ = true;
+            }
+            RT_LOG(RT_TAG_RUNTIME) << "OpenXR settings panel "
+                                   << (holding ? (panel_grab_.Hand() == 0 ? "taken by the left grip"
+                                                                          : "taken by the right grip")
+                                               : "let go")
+                                   << " at (" << panel_pose_.position.x << ", " << panel_pose_.position.y << ", "
+                                   << panel_pose_.position.z << ")" << std::endl;
+        }
     }
 
     // Android: `adb shell setprop debug.wiicompiled.panel_layer 0` draws the settings panel into
@@ -3217,6 +3282,9 @@ private:
         virtual_screen_pose_valid_ = false;
         menu_tracking_started_ = {};
         panel_pose_valid_ = false;
+        // A recenter (the panel's Recenter too) puts a moved panel back in front of me.
+        panel_dropped_valid_ = false;
+        panel_grab_.Reset();
     }
 
     void SetInterpolationActive(bool active) noexcept {
@@ -3518,6 +3586,10 @@ private:
     XrPosef panel_pose_{{0.0f, 0.0f, 0.0f, 1.0f}, {0.0f, 0.0f, 0.0f}};
     float panel_width_meters_ = 0.0f;
     bool panel_pose_valid_ = false;
+    // Where a grip last let the panel go (UpdatePanelGrab), for later openings until a recenter.
+    panel_grab::Grab panel_grab_;
+    XrPosef panel_dropped_pose_{{0.0f, 0.0f, 0.0f, 1.0f}, {0.0f, 0.0f, 0.0f}};
+    bool panel_dropped_valid_ = false;
     bool last_immersive_ = false;
     bool hand_meshes_loaded_ = false;
     uint64_t applied_session_run_serial_ = 0;

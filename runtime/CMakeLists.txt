@@ -570,6 +570,12 @@ target_compile_features(mkw_vr_settings_panel_tests PRIVATE cxx_std_17)
 set_target_properties(mkw_vr_settings_panel_tests PROPERTIES UNITY_BUILD OFF)
 add_test(NAME mkw_vr_settings_panel_tests COMMAND mkw_vr_settings_panel_tests)
 
+add_executable(mkw_vr_panel_grab_tests tests/vr_panel_grab_tests.cpp src/vr/openxr_settings_panel.cpp src/vr/mkw_vr_policy.cpp)
+target_include_directories(mkw_vr_panel_grab_tests PRIVATE "${CMAKE_CURRENT_LIST_DIR}/include" "${CMAKE_CURRENT_LIST_DIR}/../aurora-main/include")
+target_compile_features(mkw_vr_panel_grab_tests PRIVATE cxx_std_17)
+set_target_properties(mkw_vr_panel_grab_tests PROPERTIES UNITY_BUILD OFF)
+add_test(NAME mkw_vr_panel_grab_tests COMMAND mkw_vr_panel_grab_tests)
+
 add_executable(mkw_vr_onboarding_tests tests/onboarding_tests.cpp)
 target_include_directories(mkw_vr_onboarding_tests PRIVATE "${CMAKE_CURRENT_LIST_DIR}/include")
 target_compile_features(mkw_vr_onboarding_tests PRIVATE cxx_std_17)
@@ -882,6 +888,7 @@ foreach(port_test IN ITEMS quest_input openxr_controller_profiles adaptive_resol
 endforeach()
 
 target_compile_definitions(mkw_vr_settings_panel_tests PRIVATE TARGET_PC=1)
+target_compile_definitions(mkw_vr_panel_grab_tests PRIVATE TARGET_PC=1)
 target_compile_definitions(mkw_quest_input_tests PRIVATE TARGET_PC=1)
 target_compile_definitions(mkw_frame_controls_tests PRIVATE TARGET_PC=1)
 endif()

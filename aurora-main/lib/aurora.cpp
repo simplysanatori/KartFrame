@@ -1465,6 +1465,23 @@ void encode_menu_environment(wgpu::CommandEncoder& encoder, const webgpu::Presen
   }
 }
 
+// The settings panel open in an immersive race (AuroraStereoFrame::ui.panel): both controllers and their rays drawn
+// over the eye's race image, as the menus' environment shows them. Only the eye's contents change: the eyes are
+// presented exactly as without it.
+void encode_race_panel_controllers(wgpu::CommandEncoder& encoder, const AuroraStereoFrame& frame, uint32_t eye) {
+  if (!frame.ui.panel || frame.mode != AURORA_STEREO_FRAME_IMMERSIVE_REPLAY) return;
+  static webgpu::TextureWithSampler blank;
+  static wgpu::BindGroup binding;
+  if (!blank.texture) {
+    blank = webgpu::create_render_texture(1, 1, false);
+    binding = webgpu::create_copy_bind_group(blank);
+  }
+  const webgpu::PresentSource source{.bindGroup = binding, .texture = blank.texture, .size = blank.size,
+                                     .format = blank.format};
+  const vrui::Race race{.view = eye_output_view(eye)};
+  vrui::render(encoder, source, frame, AuroraVRUiGuide{}, eye, nullptr, nullptr, &race);
+}
+
 void encode_virtual_screen_image(wgpu::CommandEncoder& encoder, const webgpu::PresentSource& source,
                                  const webgpu::TextureWithSampler& output, const char* label) {
   const std::array attachments{
@@ -3002,6 +3019,7 @@ void run_retained_stereo_frame(gfx::SealedFrame& sealedFrame) noexcept {
     // The panel texture from the last sealed frame; its draw data is not ours to touch here.
     stereo_overlay::composite_immersive(encoder, eye_output_view(eye), replay.eyes[eye].projection,
                                         replay.eyes[eye].viewFromCenter, eye);
+    encode_race_panel_controllers(encoder, *input, eye);
     if (eye + 1 < submitSplit) submitPiece();
   }
   gfx::gpu_timing_mark(encoder, gfx::GpuTimingCategory::Sink);
@@ -3291,6 +3309,7 @@ std::vector<PresentationJob> encode_sealed_frame(gfx::SealedFrame& sealedFrame, 
       stereo_overlay::composite_immersive(encoder, eye_output_view(eye),
                                           ctx.stereoReplay->eyes[eye].projection,
                                           ctx.stereoReplay->eyes[eye].viewFromCenter, eye);
+      if (ctx.stereoInput) encode_race_panel_controllers(encoder, *ctx.stereoInput, eye);
     }
   }
 

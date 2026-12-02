@@ -41,15 +41,20 @@ struct Environment { wgpu::TextureView view; uint32_t x=0,width=0,height=0; bool
 // the screen's plane, and only what lies between the eye and the screen is drawn (the far plane is the screen).
 // Shown on that eye's screen quad, every pixel is where that eye sees the point, so it is stereo-correct.
 struct ScreenComposite { wgpu::TextureView view; float x=0,y=0,width=0,height=0; };
+// The settings panel open in an immersive race (frame.ui.panel): only the controllers and their rays, drawn over
+// that eye's race image (`view`, the eye's whole target). The panel itself is a quad layer over the eyes; a ray
+// ends where it meets the panel's rectangle and is a short beam ahead of the controller otherwise.
+struct Race { wgpu::TextureView view; };
 void render(wgpu::CommandEncoder& encoder,const webgpu::PresentSource& source,const AuroraStereoFrame& frame,
-            const AuroraVRUiGuide& layout,uint32_t eye,const Environment* env=nullptr,const ScreenComposite* comp=nullptr) {
+            const AuroraVRUiGuide& layout,uint32_t eye,const Environment* env=nullptr,const ScreenComposite* comp=nullptr,
+            const Race* race=nullptr) {
   const auto& output=g_stereoEyeTargets[env?1:(comp?0:eye)].output();
-  const wgpu::TextureView targetView=env?env->view:comp?comp->view:output.view;
+  const wgpu::TextureView targetView=env?env->view:comp?comp->view:race?race->view:output.view;
   const auto setViewport=[&](const wgpu::RenderPassEncoder& pass) {
     if(env) pass.SetViewport(float(env->x),0,float(env->width),float(env->height),0,1);
     if(comp) pass.SetViewport(comp->x,comp->y,comp->width,comp->height,0,1);
   };
-  panelAspect.store(float(source.size.width)/std::max(1u,source.size.height),std::memory_order_relaxed);
+  if(!race) panelAspect.store(float(source.size.width)/std::max(1u,source.size.height),std::memory_order_relaxed);
   // Apply changes between stereo pairs, so both eyes use the same quality.
   const int quality=(eye==0 || activeQuality<0)?requestedQuality.load(std::memory_order_relaxed):activeQuality;
   if(!pipeline || format!=output.format || activeQuality!=quality) {
@@ -135,7 +140,7 @@ void render(wgpu::CommandEncoder& encoder,const webgpu::PresentSource& source,co
        -(m[1]*m[3]+m[5]*m[7]+m[9]*m[11])/6,
        -(m[2]*m[3]+m[6]*m[7]+m[10]*m[11])/6}};
   }
-  if(comp) {
+  if(comp || race) {
   } else if(quality && !env) {
     drawVertices(panoramaView,source.bindGroup,sky,3,wgpu::LoadOp::Clear);
     for(auto& v:sky) v.textured=-1;
@@ -176,9 +181,10 @@ void render(wgpu::CommandEncoder& encoder,const webgpu::PresentSource& source,co
     const Vertex d=vertex({center[0]-w/2,center[1]-h/2,center[2]},u0,v1,{1,1,1},1);
     vertices.insert(vertices.end(),{a,b,c,a,c,d});
   };
-  const float width=std::max(.25f,frame.ui.width),height=width*float(source.size.height)/std::max(1u,source.size.width);
+  const float width=race?frame.ui.width:std::max(.25f,frame.ui.width),
+              height=race?frame.ui.height:width*float(source.size.height)/std::max(1u,source.size.width);
   const auto panelSlice=[&](float top,float bottom) { quad({0,(.5f-(top+bottom)/2)*height,-frame.ui.distance},width,(bottom-top)*height,0,top,1,bottom); };
-  if(comp) {
+  if(comp || race) {
   } else if(env && env->screen) {
     // Projected: the screen's picture in the environment (no quad layer).
     const auto& uv=env->screenUv;
@@ -193,12 +199,32 @@ void render(wgpu::CommandEncoder& encoder,const webgpu::PresentSource& source,co
   }
   for(int hand=0;hand<2;++hand) if(frame.ui.pointerTracked[hand]) {
     const auto* ray=frame.ui.pointerRay[hand];
+    const V color=hand?V{.96f,.74f,.31f}:V{.15f,.88f,.82f};
+    if(race) {
+      // To the panel where it points at it, else a short beam (its far end hidden behind the panel's layer).
+      float length=.6f;
+      if(ray[5]<-.001f) {
+        const float distance=(-frame.ui.distance-ray[2])/ray[5];
+        const float x=ray[0]+ray[3]*distance,y=ray[1]+ray[4]*distance;
+        if(distance>0 && distance<10 && std::abs(x)<=width*.5f && std::abs(y)<=height*.5f) length=distance;
+      }
+      const V end{ray[0]+ray[3]*length,ray[1]+ray[4]*length,ray[2]+ray[5]*length};
+      const auto a=vertex({ray[0]-.001f,ray[1],ray[2]},0,0,color,0);
+      const auto b=vertex({ray[0]+.001f,ray[1],ray[2]},0,0,color,0);
+      const auto c=vertex({end[0]-.001f,end[1],end[2]},0,0,color,0);
+      const auto d=vertex({end[0]+.001f,end[1],end[2]},0,0,color,0);
+      const auto e=vertex({ray[0],ray[1]-.001f,ray[2]},0,0,color,0);
+      const auto f=vertex({ray[0],ray[1]+.001f,ray[2]},0,0,color,0);
+      const auto g=vertex({end[0],end[1]-.001f,end[2]},0,0,color,0);
+      const auto h=vertex({end[0],end[1]+.001f,end[2]},0,0,color,0);
+      vertices.insert(vertices.end(),{a,b,c,b,d,c,e,f,g,f,h,g});
+      continue;
+    }
     if(ray[5]>=-.001f) continue;
     const float distance=(-frame.ui.distance-ray[2])/ray[5];
     if(distance<=0 || distance>10) continue;
     const V end{ray[0]+ray[3]*distance,ray[1]+ray[4]*distance,-frame.ui.distance+.003f};
     if(std::abs(end[0])>width*.5f || std::abs(end[1])>height*.5f) continue;
-    const V color=hand?V{.96f,.74f,.31f}:V{.15f,.88f,.82f};
     const auto a=vertex({ray[0]-.001f,ray[1],ray[2]},0,0,color,0);
     const auto b=vertex({ray[0]+.001f,ray[1],ray[2]},0,0,color,0);
     const auto c=vertex({end[0]-.001f,end[1],end[2]},0,0,color,0);

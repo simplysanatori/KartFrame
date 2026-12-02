@@ -1247,6 +1247,7 @@ void OpenXRInput::PublishSettingsPanel(XrTime input_time, const OpenXRPointerScr
     if (!frame.open) {
         // Nothing may still read as held when the panel next opens.
         m_panel_select_held = false;
+        m_panel_smoother.Reset();
         OpenXRPublishSettingsPanelPointer(false, 0.0f, 0.0f, false, 0.0f);
         return;
     }
@@ -1266,10 +1267,20 @@ void OpenXRInput::PublishSettingsPanel(XrTime input_time, const OpenXRPointerScr
             const wii_remote::ScreenHit hit = wii_remote::RaycastScreen(ToWiiRemotePose(location.pose), target);
             if (hit.valid) {
                 valid = true;
-                point = settings_panel::CanvasPoint(hit);
+                // Steadied against the hand's tremor (panel_grab.h); a new pointing hand starts afresh.
+                if (frame.pointing_hand != m_panel_smoothed_hand) {
+                    m_panel_smoothed_hand = frame.pointing_hand;
+                    m_panel_smoother.Reset();
+                }
+                const float dt = m_panel_smoothed_time != 0 && input_time > m_panel_smoothed_time
+                                     ? static_cast<float>(input_time - m_panel_smoothed_time) * 1.0e-9f
+                                     : 0.0f;
+                m_panel_smoothed_time = input_time;
+                point = m_panel_smoother.Update(settings_panel::CanvasPoint(hit), dt);
             }
         }
     }
+    if (!valid) m_panel_smoother.Reset();
     if (frame.select && !m_panel_select_held) {
         constexpr XrDuration kTickNs = 15'000'000;
         ApplyHaptic(frame.pointing_hand, 0.35f, kTickNs);

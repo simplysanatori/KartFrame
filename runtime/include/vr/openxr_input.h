@@ -22,6 +22,7 @@ bool OpenXRGamepadRumbleMotor() noexcept;
 #include "vr/openxr_runtime.h"
 #include "vr/openxr_settings_panel.h"
 #include "vr/openxr_wii_remote.h"
+#include "vr/panel_grab.h"
 #include "vr/steering_wheel.h"
 
 #include <chrono>
@@ -234,6 +235,9 @@ private:
     wii_remote::MotionTracker m_motion[kHands];
     XrTime m_button_shake_since = 0; // a button on Shake held since (Edit controls), 0: not held
     wii_remote::PointerFilter m_pointer;
+    panel_grab::PointerSmoother m_panel_smoother;
+    uint32_t m_panel_smoothed_hand = 2;
+    XrTime m_panel_smoothed_time = 0;
     settings_panel::Controls m_panel_controls;
     XrTime m_last_input_time = 0;
     std::chrono::steady_clock::time_point m_last_focused{};
