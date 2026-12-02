@@ -77,6 +77,8 @@ char g_gameName[4];
 std::atomic<AuroraFrameWorkerWaitCallback> g_frameWorkerWaitCallback{nullptr};
 // aurora_set_host_event_pump(): the host pumps SDL itself, from the window's thread.
 std::atomic_bool g_hostEventPump{false};
+// aurora_set_next_frame_overlay_only: latched into the next sealed frame.
+std::atomic_bool g_nextFrameOverlayOnly{false};
 std::atomic<AuroraFrameLogCallback> g_frameLogCallback{nullptr};
 // Presentation schedule for the frame being sealed, set by the producer. Jobs carry absolute
 // deadlines derived from it, so the presenter cannot drift. Zero means present when ready.
@@ -2709,6 +2711,7 @@ struct SealedFrameContext {
   bool retainStereo = false;
   imgui::StereoOverlay stereoOverlay;
   imgui::HostFramePtr imguiFrame;
+  bool overlayOnly = false; // aurora_set_next_frame_overlay_only
 };
 
 const ImDrawData* host_imgui_data(const SealedFrameContext& ctx) noexcept {
@@ -2964,6 +2967,7 @@ void seal_frame_locked(gfx::SealedFrame& sealedFrame, SealedFrameContext& ctx, u
   // Latched before webgpu::clear_present_source_override() in the producer's
   // next gfx::begin_frame().
   ctx.presentSource = webgpu::current_present_source();
+  ctx.overlayOnly = g_nextFrameOverlayOnly.exchange(false, std::memory_order_acq_rel);
   // ImGui draw lists are built once per frame and replayed by each slot's ImGui pass, which is why
   // the next ImGui frame cannot start until the encode phase is done.
   if (hostImGuiFrame) {
@@ -3194,6 +3198,9 @@ std::vector<PresentationJob> encode_sealed_frame(gfx::SealedFrame& sealedFrame, 
     // The game image is incomplete: a virtual-screen set before the next full frame shows nothing
     // new (the retained layer repeats) rather than a half-drawn picture.
     g_retainedMenuImage.reset();
+  } else if (stereo_frame_provider_active() && ctx.overlayOnly && g_retainedMenuImage) {
+    // Only the VR panel changed (the game drew nothing): its clear must not replace the game's picture,
+    // or the menu screen flashes black behind the panel.
   } else if (stereo_frame_provider_active()) {
     auto background=acquire_presentation_image(0,ctx.snapshotWidth,ctx.snapshotHeight);
     // Always sample the mono game source. Desktop ImGui is drawn separately
@@ -3897,6 +3904,9 @@ bool aurora_begin_frame() {
 }
 void aurora_end_frame() { aurora::end_frame(AURORA_STEREO_CONTENT_TAG_UNKNOWN, {}); }
 void aurora_end_frame_tagged(uint64_t contentTag) { aurora::end_frame(contentTag, {}); }
+void aurora_set_next_frame_overlay_only(bool overlayOnly) {
+  aurora::g_nextFrameOverlayOnly.store(overlayOnly, std::memory_order_release);
+}
 void aurora_end_frame_ex(uint64_t contentTag, void* imguiFrame) {
   aurora::imgui::HostFramePtr frame;
   if (imguiFrame != nullptr) {

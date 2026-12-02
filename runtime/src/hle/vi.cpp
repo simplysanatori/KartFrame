@@ -282,6 +282,12 @@ static std::atomic<bool> s_inAdvanceRetrace{false};
 // hasValidXfb/g_auroraFrameActive flags; a retrace-context present fired from them would
 // end the freshly pre-warmed empty frame and show it as a black frame group.
 static std::atomic<bool> s_presentSequenceActive{false};
+// Retraces since the game last presented a frame of its own (GXCopyDisp). The VR panel gets frames of
+// its own at retrace only from the third on, when the game has really stopped presenting.
+static std::atomic<uint32_t> s_retracesSincePresent{0};
+static constexpr uint32_t kPanelOnlyAfterRetraces = 3;
+// The present below is the panel alone (no game picture).
+static bool s_presentOverlayOnly = false;
 
 void AdvanceRetrace(CpuContext* ctx, Clock::time_point retraceStamp, bool serviceAurora) {
     // Prevent re-entry - this can happen if OSWakeupThread triggers SelectThread
@@ -321,6 +327,7 @@ void AdvanceRetrace(CpuContext* ctx, Clock::time_point retraceStamp, bool servic
         }
         
         g_vi.retraceCount++;
+        s_retracesSincePresent.fetch_add(1, std::memory_order_relaxed);
         g_vi.fieldOdd = !g_vi.fieldOdd;
         g_vi.currentFrameBuffer = g_vi.nextFrameBuffer;
         currentFb = g_vi.currentFrameBuffer;
@@ -381,8 +388,12 @@ void AdvanceRetrace(CpuContext* ctx, Clock::time_point retraceStamp, bool servic
         const bool shouldPresentXfb = hasXfbReady && !isBlack && xfbMatches;
         const bool shouldPresentBlack = isBlack && frameActive;
         const bool vrPanelVisible = mkw::vr::MkwVRPolicyGetSnapshot().settings_visible;
+        // Only once the game has stopped presenting (paused, loading): every retrace used to seal a
+        // panel-only frame between two of the game's own, which put the panel over a black clear on
+        // every other headset frame and doubled the renderer's work while the menu was open.
         const bool shouldPresentPanelOnly = vrPanelVisible && frameActive && !isBlack &&
-            !hasXfbReady && !g_auroraFrameHadWork.load(std::memory_order_acquire);
+            !hasXfbReady && !g_auroraFrameHadWork.load(std::memory_order_acquire) &&
+            s_retracesSincePresent.load(std::memory_order_relaxed) >= kPanelOnlyAfterRetraces;
         const bool shouldSubmit = frameActive &&
             (shouldPresentXfb || shouldPresentBlack || shouldPresentPanelOnly);
 
@@ -394,7 +405,9 @@ void AdvanceRetrace(CpuContext* ctx, Clock::time_point retraceStamp, bool servic
             // Outside startup and an explicit VR panel, VI black remains a
             // pure black presentation.
             // Unpaced: this present already runs in retrace context.
+            s_presentOverlayOnly = shouldPresentPanelOnly && !shouldPresentXfb && !shouldPresentBlack;
             VI_HLE_PresentFrame(shouldPresentXfb, false);
+            s_presentOverlayOnly = false;
         } else if (g_auroraFrameHadWork.load(std::memory_order_acquire) && !shouldPresentXfb && !isBlack) {
             // GX work is in progress but frame not complete - just poll window events
             // Don't call aurora_end_frame() as that would present incomplete work
@@ -608,6 +621,7 @@ struct GxPresentRecord {
     uint32_t localPlayerCount = 1;
     uint64_t contentTag = 0;
     void* imguiFrame = nullptr;
+    bool overlayOnly = false;
 };
 
 void GxPresent_gx(GxPresentRecord record) {
@@ -622,6 +636,7 @@ void GxPresent_gx(GxPresentRecord record) {
     }
     aurora_set_stereo_cockpit_item(&record.cockpitItem);
     aurora_set_stereo_local_player_count(record.localPlayerCount);
+    aurora_set_next_frame_overlay_only(record.overlayOnly);
     aurora_end_frame_ex(record.contentTag, record.imguiFrame);
     g_auroraFrameActive.store(false, std::memory_order_release);
     g_auroraFrameHadWork.store(false, std::memory_order_release);
@@ -646,7 +661,9 @@ void VI_HLE_PresentFrame(bool presentedXfb, bool paceToRetrace) {
     Clock::time_point paceDeadline{};
     bool paceThisFrame = false;
     GxPresentRecord record;
+    record.overlayOnly = s_presentOverlayOnly;
     if (paceToRetrace) {
+        s_retracesSincePresent.store(0, std::memory_order_relaxed);
         uint64_t baseNanos = 0;
         uint64_t intervalNanos = 0;
         uint32_t retraceCount = 0;

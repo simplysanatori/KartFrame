@@ -332,6 +332,10 @@ void aurora_end_frame_tagged(uint64_t contentTag);
 // aurora_end_frame_tagged() plus the host-owned ImGui frame to present with it (the handle from
 // aurora_imgui_host_frame_end(), which this call consumes; NULL presents no host ImGui frame).
 void aurora_end_frame_ex(uint64_t contentTag, void* imguiFrame);
+// The next sealed frame holds no game picture, only the overlays (the VR panel refreshed while the game
+// draws nothing): the headset's menu screen keeps the last game picture instead of this frame's clear.
+// Producer thread, before aurora_end_frame_ex.
+void aurora_set_next_frame_overlay_only(bool overlayOnly);
 // When the host pumps SDL events itself (aurora_update() on the window's thread) and drives
 // begin/end frame from another thread, this stops those calls from pumping events.
 void aurora_set_host_event_pump(bool hostPumps);
