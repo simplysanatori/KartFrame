@@ -245,13 +245,14 @@ static XrResult XRAPI_CALL mGetSystem(XrInstance i, const XrSystemGetInfo* gi, X
     *id = 1;
     return XR_SUCCESS;
 }
+static int mockGaze(float* yaw_deg, float* pitch_deg);
 static XrResult XRAPI_CALL mGetSystemProps(XrInstance i, XrSystemId s, XrSystemProperties* p) {
     (void)i;
     (void)s;
     strcpy(p->systemName, "mock frame");
     for (XrBaseOutStructure* n = (XrBaseOutStructure*)p->next; n; n = n->next) {
         if (n->type == XR_TYPE_SYSTEM_EYE_GAZE_INTERACTION_PROPERTIES_EXT) {
-            ((XrSystemEyeGazeInteractionPropertiesEXT*)n)->supportsEyeGazeInteraction = XR_TRUE;
+            ((XrSystemEyeGazeInteractionPropertiesEXT*)n)->supportsEyeGazeInteraction = mockGaze(NULL, NULL) ? XR_TRUE : XR_FALSE;
         }
         if (n->type == XR_TYPE_SYSTEM_SPACE_WARP_PROPERTIES_FB) {
             XrSystemSpaceWarpPropertiesFB* w = (XrSystemSpaceWarpPropertiesFB*)n;
@@ -318,6 +319,19 @@ static XrResult XRAPI_CALL mCreateRefSpace(XrSession s, const XrReferenceSpaceCr
 }
 // MOCK_XR_HANDS: which hand each action space belongs to (-1: none).
 static int gSpaceHand[256];
+// Eye gaze (XR_EXT_eye_gaze_interaction): the action suggested for /user/eyes_ext/input/gaze_ext/pose and its
+// spaces. MOCK_XR_GAZE=<yaw deg>,<pitch deg> (yaw + left, pitch + up, relative to the head) makes the gaze
+// active, valid and tracked; unset, the action is inactive and the system reports no eye tracking.
+static XrAction gGazeAction = XR_NULL_HANDLE;
+static int gSpaceGaze[256];
+static int mockGaze(float* yaw_deg, float* pitch_deg) {
+    const char* gaze = getenv("MOCK_XR_GAZE");
+    float y = 0.0f, p = 0.0f;
+    if (!gaze || sscanf(gaze, "%f,%f", &y, &p) != 2) return 0;
+    if (yaw_deg) *yaw_deg = y;
+    if (pitch_deg) *pitch_deg = p;
+    return 1;
+}
 static int gHands = 0;
 static const char* pathString(XrPath p);
 static XrResult XRAPI_CALL mCreateActionSpace(XrSession s, const XrActionSpaceCreateInfo* ci, XrSpace* out) {
@@ -326,6 +340,7 @@ static XrResult XRAPI_CALL mCreateActionSpace(XrSession s, const XrActionSpaceCr
     if (id < 256) {
         const char* sub = pathString(ci->subactionPath);
         gSpaceHand[id] = !sub ? -1 : strstr(sub, "/left") ? 0 : strstr(sub, "/right") ? 1 : -1;
+        gSpaceGaze[id] = gGazeAction != XR_NULL_HANDLE && ci->action == gGazeAction;
     }
     *out = (XrSpace)(uintptr_t)(100 + id);
     return XR_SUCCESS;
@@ -363,6 +378,26 @@ static XrResult XRAPI_CALL mLocateSpace(XrSpace sp, XrSpace base, XrTime t, XrSp
         // The head: the eyes' midpoint and orientation at that time (KARTFRAME_EYE_OFFSETS=fixed composes the eyes from it).
         float yaw;
         headPose(t, &yaw, &loc->pose);
+        return XR_SUCCESS;
+    }
+    if (id >= 0 && id < 256 && id < gSpaces && gSpaceGaze[id]) {
+        // The gaze: from the head, turned by MOCK_XR_GAZE; no gaze (nothing valid) without it.
+        float yaw_deg = 0.0f, pitch_deg = 0.0f;
+        if (!mockGaze(&yaw_deg, &pitch_deg)) {
+            loc->locationFlags = 0;
+            return XR_SUCCESS;
+        }
+        float yaw;
+        headPose(t, &yaw, &loc->pose);
+        // ,<sweep deg>,<period s>: the gaze also swings that far left and right over that period.
+        float sweep = 0.0f, period = 0.0f, a = 0.0f, b = 0.0f;
+        if (sscanf(getenv("MOCK_XR_GAZE"), "%f,%f,%f,%f", &a, &b, &sweep, &period) == 4 && period > 0.0f) {
+            const double secs = (double)(t - gTimeOffset - gT0) / 1e9;
+            yaw_deg += sweep * (float)sin(secs * 2.0 * 3.14159265 / period);
+        }
+        const float y = yaw * 0.5f + yaw_deg * 3.14159265f / 360.0f, p = pitch_deg * 3.14159265f / 360.0f;
+        // yaw about +Y (the head's sway plus the gaze's), then pitch about the turned +X
+        loc->pose.orientation = (XrQuaternionf){cosf(y) * sinf(p), sinf(y) * cosf(p), -sinf(y) * sinf(p), cosf(y) * cosf(p)};
         return XR_SUCCESS;
     }
     if (gHands && id >= 0 && id < 256 && id < gSpaces && gSpaceHand[id] >= 0) {
@@ -1906,6 +1941,18 @@ static XrResult XRAPI_CALL mSuggest(XrInstance i, const XrInteractionProfileSugg
     (void)i;
     char profile[128] = "";
     uint32_t len = 0;
+    if (mPathToString(i, b->interactionProfile, sizeof(profile), &len, profile) == XR_SUCCESS &&
+        !strcmp(profile, "/interaction_profiles/ext/eye_gaze_interaction")) {
+        for (uint32_t k = 0; k < b->countSuggestedBindings; k++) {
+            char path[128] = "";
+            if (mPathToString(i, b->suggestedBindings[k].binding, sizeof(path), &len, path) == XR_SUCCESS &&
+                !strcmp(path, "/user/eyes_ext/input/gaze_ext/pose")) {
+                gGazeAction = b->suggestedBindings[k].action;
+                trace("suggestBindings %s: the eye gaze pose", profile);
+            }
+        }
+        return XR_SUCCESS;
+    }
     if (gProfile && mPathToString(i, b->interactionProfile, sizeof(profile), &len, profile) == XR_SUCCESS && !strcmp(profile, gProfile)) {
         trace("suggestBindings %s: %u bindings accepted", profile, b->countSuggestedBindings);
         gBindingCount = 0;
@@ -1959,8 +2006,11 @@ static XrResult XRAPI_CALL mGetVec2(XrSession s, const XrActionStateGetInfo* g, 
 }
 static XrResult XRAPI_CALL mGetPose(XrSession s, const XrActionStateGetInfo* g, XrActionStatePose* o) {
     (void)s;
-    (void)g;
-    // A pose is active whenever the mock's controller profile is bound.
+    // The eye gaze is active with MOCK_XR_GAZE; a hand pose whenever the mock's controller profile is bound.
+    if (gGazeAction != XR_NULL_HANDLE && g && g->action == gGazeAction) {
+        o->isActive = mockGaze(NULL, NULL) ? XR_TRUE : XR_FALSE;
+        return XR_SUCCESS;
+    }
     o->isActive = gProfile && gProfileSent ? XR_TRUE : XR_FALSE;
     return XR_SUCCESS;
 }
