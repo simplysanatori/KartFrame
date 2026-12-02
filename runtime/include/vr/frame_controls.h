@@ -4,14 +4,25 @@
 // Steam Frame controller layout as pure functions, so the table test can check it without OpenXR.
 //
 // Edit controls (frame_bindings.h) says which Frame inputs press each control of the game's
-// controller; by default:
-//   right trigger, A      GameCube A (accelerate)    left trigger    GameCube B (reverse)
-//   B                     GameCube B (brake / back)  X, left bumper  GameCube L (use item)
-//   Y                     GameCube X (look back)     right bumper    GameCube R (drift)
-//   left D-pad            GameCube D-pad (tricks)    right Menu      Start
+// controller. By default (Baiji VR's Steam Frame profiles), with Face buttons By position (By label
+// in brackets):
+//   Gamepad (GameCube)                      Wii Remote + Nunchuk
+//   B (A)          A (accelerate)           B (A)                  Wii A (accelerate)
+//   A (B)          B (brake / back)         A (B), right trigger   Wii B (drift)
+//   Y (X)          X (look back)            Y (X)                  Wii 1
+//   X (Y)          Y                        X (Y)                  Wii 2
+//   right bumper   Z                        right bumper           a shake (trick)
+//   left trigger   L (use item, analog)     left bumper            Nunchuk C (look back)
+//   right trigger  R (drift, analog)        left trigger           Nunchuk Z (use item)
+//   Menu           Start (pause)            Menu                   Plus (pause)
+//   D-pad          D-pad (tricks)           D-pad                  D-pad
 // The grips (drift, or holding the wheel), the sticks and View keep their jobs:
-//   left stick            Control Stick (steer)      right stick     D-pad (tricks)
-//   left View             tap: back (B), hold 0.5 s: VR settings, press while open: close
+//   left stick     Control Stick (steer)    left stick             Nunchuk stick
+//   right stick    D-pad (tricks)           right stick up/down    Wii 1 / Wii 2
+//   View           tap: B (back)            View                   tap: Wii Minus
+//   View           hold 0.5 s: VR settings, press while open: close (both modes)
+// Face buttons swaps game input only: the menus' own pointing and selecting read the buttons as
+// printed.
 
 #include "vr/frame_bindings.h"
 #include "vr/openxr_wii_remote.h"
@@ -19,7 +30,9 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdint>
+#include <utility>
 
 namespace mkw::vr::frame {
 
@@ -66,7 +79,17 @@ inline Sources PressedMask(const Inputs& in) noexcept {
     }
     return mask;
 }
-// How far the sources of `target` press it (the most of them).
+// The inputs as the table's face slots see them (Face buttons): By position the Frame's B is in
+// slot A, A in slot B, Y in slot X and X in slot Y.
+inline Inputs SlotView(Inputs in, Face face) noexcept {
+    if (face == Face::Position) {
+        std::swap(in.a, in.b);
+        std::swap(in.x, in.y);
+    }
+    return in;
+}
+
+// How far the sources of `target` press it (the most of them). `in` as SlotView gives it.
 inline float TargetLevel(const Inputs& in, const Table& table, Target target, Sources only = 0xFFFF) noexcept {
     float level = 0;
     const Sources s = table[static_cast<size_t>(target)] & only;
@@ -77,7 +100,8 @@ inline float TargetLevel(const Inputs& in, const Table& table, Target target, So
 }
 
 // The Wii Remote + Nunchuk buttons the table's sources press (WPAD_BUTTON_* bits).
-inline uint32_t RemoteButtons(const Inputs& in, const Table& table) noexcept {
+inline uint32_t RemoteButtons(const Inputs& physical, const Table& table, Face face = Face::Position) noexcept {
+    const Inputs in = SlotView(physical, face);
     using namespace wii_remote;
     static constexpr std::array<std::pair<Target, uint32_t>, 12> kBits{{
         {Target::A, kButtonA}, {Target::B, kButtonB}, {Target::One, kButtonOne}, {Target::Two, kButtonTwo},
@@ -90,6 +114,21 @@ inline uint32_t RemoteButtons(const Inputs& in, const Table& table) noexcept {
     }
     return hold;
 }
+// The Wii Remote's Shake target is held (it shakes the remote, ShakeAcceleration).
+inline bool ShakeHeld(const Inputs& physical, const Table& table, Face face = Face::Position) noexcept {
+    return TargetLevel(SlotView(physical, face), table, Target::Shake) > kTriggerOn;
+}
+
+// The remote's accelerometer while a button shakes it, `seconds` after it started, in g on each KPAD
+// axis: Dolphin's default Wii Remote shake (10 cm of travel, 6 times a second; peak (0.05 m) *
+// (2 pi 6 Hz)^2, about 7 g), cut to the remote's real range (about 3.4 g), as Dolphin's reading is.
+inline std::array<float, 3> ShakeAcceleration(double seconds) noexcept {
+    constexpr double kPi = 3.14159265358979323846, kHz = 6.0, kTravelM = 0.10, kG = 9.80665, kMaxG = 3.4;
+    constexpr double kPeakG = kTravelM / 2.0 * (2.0 * kPi * kHz) * (2.0 * kPi * kHz) / kG;
+    const double a = std::clamp(kPeakG * std::sin(2.0 * kPi * kHz * seconds), -kMaxG, kMaxG);
+    const float f = static_cast<float>(a);
+    return {f, f, f};
+}
 
 struct Context {
     bool grips_hold_wheel = false; // cockpit with hand steering on
@@ -99,8 +138,10 @@ struct Context {
 // Fills the gameplay fields of a QuestInput (everything but poses and wheel state) for the GameCube
 // controller of Gamepad mode. MapQuestInput turns it into the pad: accelerate A, brake B, item L,
 // drift R, look back X, pause Start, the tricks axes the D-pad, pad_extra Y and Z.
-inline QuestInput Map(const Inputs& in, const Context& ctx, QuestInput base = {},
-                      const Table& table = kGamepadDefaults) noexcept {
+// `physical` is the Frame's buttons as printed; `face` (Face buttons) puts them in the face slots.
+inline QuestInput Map(const Inputs& physical, const Context& ctx, QuestInput base = {},
+                      const Table& table = kGamepadDefaults, Face face = Face::Position) noexcept {
+    const Inputs in = SlotView(physical, face);
     const auto on = [&](Target t, Sources only = 0xFFFF) { return TargetLevel(in, table, t, only) > kTriggerOn; };
     const Sources buttons = static_cast<Sources>(~kTriggers);
     QuestInput q = base;
@@ -118,9 +159,11 @@ inline QuestInput Map(const Inputs& in, const Context& ctx, QuestInput base = {}
     // A trigger on B reverses: B, with A and R let go, so it works with the accelerator held.
     q.reverse = on(Target::B, kTriggers);
     q.brake = on(Target::B, buttons) || ctx.view_back_pulse;
-    q.item = on(Target::L) ? 1.0f : 0.0f;
+    // L and R as far as their sources press them (a trigger: in between), clicked past half.
+    q.item = TargetLevel(in, table, Target::L);
     q.look_back = on(Target::X);
-    q.drift = (on(Target::R) || (!ctx.grips_hold_wheel && std::max(in.left_squeeze, in.right_squeeze) > 0.5f)) ? 1.0f : 0.0f;
+    q.drift = TargetLevel(in, table, Target::R);
+    if (!ctx.grips_hold_wheel && std::max(in.left_squeeze, in.right_squeeze) > 0.5f) q.drift = 1.0f;
     q.trick = false;
     // The D-pad goes through the tricks axes, not `trick`, which MapQuestInput reads with the item
     // as the VR settings chord.

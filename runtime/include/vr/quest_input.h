@@ -102,6 +102,12 @@ inline PADStatus MapQuestInput(QuestInput input, const QuestStickCalibration& ca
     if (input.cockpit_controls ? input.confirm : QuestAxis(input.drift) > 0.5f) {
         pad.button |= PAD_TRIGGER_R; pad.triggerR = 255;
     }
+    if (input.frame_layout) {
+        // Steam Frame triggers on L and R: the analog follows the trigger, clicked past half.
+        pad.triggerL = static_cast<uint8_t>(std::lround(std::clamp(QuestAxis(input.item), 0.0f, 1.0f) * 255.0f));
+        if (!input.cockpit_controls)
+            pad.triggerR = static_cast<uint8_t>(std::lround(std::clamp(QuestAxis(input.drift), 0.0f, 1.0f) * 255.0f));
+    }
     if (input.look_back) pad.button |= PAD_BUTTON_X;
     if (input.pause) pad.button |= PAD_BUTTON_START;
     pad.button |= input.pad_extra & (PAD_BUTTON_Y | PAD_TRIGGER_Z);
@@ -127,6 +133,8 @@ public:
         if (blocked) {
             suppressed_ = pad.button;
             suppress_stick_ = pad.stickX != 0 || pad.stickY != 0;
+            suppress_l_ = pad.triggerL != 0;
+            suppress_r_ = pad.triggerR != 0;
             pad = {};
             pad.err = PAD_ERR_NONE;
             return pad;
@@ -135,8 +143,12 @@ public:
         pad.button &= ~suppressed_;
         if (!(pad.button & PAD_BUTTON_A)) pad.analogA = 0;
         if (!(pad.button & PAD_BUTTON_B)) pad.analogB = 0;
-        if (!(pad.button & PAD_TRIGGER_L)) pad.triggerL = 0;
-        if (!(pad.button & PAD_TRIGGER_R)) pad.triggerR = 0;
+        // L and R may be pressed part way with no click (Steam Frame triggers): their analog is
+        // kept, unless it was held when F10 closed, until it is let go.
+        suppress_l_ = suppress_l_ && pad.triggerL != 0;
+        suppress_r_ = suppress_r_ && pad.triggerR != 0;
+        if (suppress_l_) pad.triggerL = 0;
+        if (suppress_r_) pad.triggerR = 0;
         if (suppress_stick_) {
             suppress_stick_ = pad.stickX != 0 || pad.stickY != 0;
             pad.stickX = pad.stickY = 0;
@@ -145,7 +157,7 @@ public:
     }
 private:
     uint16_t suppressed_ = 0;
-    bool suppress_stick_ = false;
+    bool suppress_stick_ = false, suppress_l_ = false, suppress_r_ = false;
 };
 
 // XR thread publishes; guest PADRead consumes. No OpenXR calls on the guest thread.

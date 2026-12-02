@@ -9,8 +9,12 @@
 // (runtime_config.h includes it); frame_controls.h maps the controllers through it.
 //
 // Saved in Config.toml, one key per target, all of a mode's targets at once:
-//   [vr_frame_gamepad]     gc_a = ["a", "right_trigger"]
-//   [vr_frame_wii_remote]  wii_plus = ["menu"]
+//   [vr_frame_gamepad]     gc_a = ["a"]
+//   [vr_frame_wii_remote]  wii_b = ["b", "right_trigger"]
+// A, B, X and Y in the table are face slots, as Azahar VR's Control::A..Y: the Face buttons setting
+// ([vr] face_buttons) says which Frame button is in each (By position, the default: the one in the
+// game controller's place, so slot A is the Frame's B; By label: the one printed so). Flipping it
+// never rewrites the table. Physical() and Slots() turn one into the other.
 // Older builds (2026-12-01) saved the other way round, one key per Frame button naming its action
 // (`a = "accelerate"`, only changed buttons); ReadTable converts those.
 
@@ -19,6 +23,7 @@
 #include <cstdint>
 #include <initializer_list>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -27,8 +32,8 @@
 namespace mkw::vr::frame {
 
 // What can be pressed on the Frame's controllers and given to a target (Baiji VR's PadInput set).
-// The grips (drift, or holding the wheel), the stick clicks (camera), View (tap: back, hold:
-// settings) and the sticks keep their own jobs.
+// The grips (drift, or holding the wheel), the stick clicks (camera), View (tap: back, or Wii Minus;
+// hold: settings) and the sticks keep their own jobs. In a table A, B, X and Y are face slots (above).
 enum class Button : uint8_t {
     A, B, X, Y, Menu, LeftBumper, RightBumper, DpadUp, DpadDown, DpadLeft, DpadRight, LeftTrigger, RightTrigger, Count
 };
@@ -47,7 +52,7 @@ inline constexpr Sources kTriggers = Bit(Button::LeftTrigger) | Bit(Button::Righ
 // The game controller's controls that can be given a source.
 enum class Target : uint8_t {
     A, B, X, Y, Z, L, R, Start, DpadUp, DpadDown, DpadLeft, DpadRight, // GameCube (A, B, D-pad: Wii Remote too)
-    One, Two, Plus, Minus, C, NunchukZ,                                 // Wii Remote + Nunchuk
+    One, Two, Plus, Minus, C, NunchukZ, Shake,                          // Wii Remote + Nunchuk
     Count
 };
 inline constexpr size_t kTargets = static_cast<size_t>(Target::Count);
@@ -58,11 +63,12 @@ enum class Mode : uint8_t { WiiRemote, Gamepad }; // as the VR controllers row (
 inline constexpr std::array<Target, 12> kGamepadTargets{
     Target::A, Target::B, Target::X, Target::Y, Target::Z, Target::L, Target::R, Target::Start,
     Target::DpadUp, Target::DpadDown, Target::DpadLeft, Target::DpadRight};
-inline constexpr std::array<Target, 12> kRemoteTargets{
+inline constexpr std::array<Target, 13> kRemoteTargets{
     Target::A, Target::B, Target::One, Target::Two, Target::Plus, Target::Minus,
-    Target::DpadUp, Target::DpadDown, Target::DpadLeft, Target::DpadRight, Target::C, Target::NunchukZ};
-inline constexpr const std::array<Target, 12>& TargetsOf(Mode mode) noexcept {
-    return mode == Mode::Gamepad ? kGamepadTargets : kRemoteTargets;
+    Target::DpadUp, Target::DpadDown, Target::DpadLeft, Target::DpadRight, Target::C, Target::NunchukZ, Target::Shake};
+inline constexpr std::span<const Target> TargetsOf(Mode mode) noexcept {
+    if (mode == Mode::Gamepad) return kGamepadTargets;
+    return kRemoteTargets;
 }
 inline constexpr bool HasTarget(Mode mode, Target target) noexcept {
     for (Target t : TargetsOf(mode)) {
@@ -75,18 +81,47 @@ inline constexpr bool HasTarget(Mode mode, Target target) noexcept {
 inline constexpr std::string_view TargetName(Target t) noexcept {
     constexpr std::array<std::string_view, kTargets> names{
         "A", "B", "X", "Y", "Z", "L", "R", "Start", "D-pad up", "D-pad down", "D-pad left", "D-pad right",
-        "1", "2", "Plus", "Minus", "C", "Z"};
+        "1", "2", "Plus", "Minus", "C", "Z", "Shake"};
     return names[static_cast<size_t>(t)];
 }
 // Its key in Config.toml.
 inline constexpr std::string_view TargetKey(Mode mode, Target t) noexcept {
     constexpr std::array<std::string_view, kTargets> gamecube{
         "gc_a", "gc_b", "gc_x", "gc_y", "gc_z", "gc_l", "gc_r", "gc_start", "gc_dpad_up", "gc_dpad_down",
-        "gc_dpad_left", "gc_dpad_right", "", "", "", "", "", ""};
+        "gc_dpad_left", "gc_dpad_right", "", "", "", "", "", "", ""};
     constexpr std::array<std::string_view, kTargets> wii{
         "wii_a", "wii_b", "", "", "", "", "", "", "wii_dpad_up", "wii_dpad_down", "wii_dpad_left", "wii_dpad_right",
-        "wii_1", "wii_2", "wii_plus", "wii_minus", "nunchuk_c", "nunchuk_z"};
+        "wii_1", "wii_2", "wii_plus", "wii_minus", "nunchuk_c", "nunchuk_z", "wii_shake"};
     return (mode == Mode::Gamepad ? gamecube : wii)[static_cast<size_t>(t)];
+}
+
+// Face buttons ([vr] face_buttons): how the Frame's A, B, X and Y fill the table's face slots.
+// By position (the default) the Frame's B (right) is slot A, A (bottom) slot B, Y (top) slot X and
+// X (left) slot Y, the places of a Nintendo controller's A, B, X and Y; by label each is its own.
+enum class Face : uint8_t { Position, Label };
+inline constexpr std::array<std::string_view, 2> kFaceKeys{"position", "label"};
+// The Frame buttons that press `slots` (and back: the swap is its own inverse).
+constexpr Sources Physical(Sources slots, Face face) noexcept {
+    if (face == Face::Label) return slots;
+    constexpr Sources kA = Bit(Button::A), kB = Bit(Button::B), kX = Bit(Button::X), kY = Bit(Button::Y);
+    Sources out = static_cast<Sources>(slots & ~(kA | kB | kX | kY));
+    if (slots & kA) out |= kB;
+    if (slots & kB) out |= kA;
+    if (slots & kX) out |= kY;
+    if (slots & kY) out |= kX;
+    return out;
+}
+// The face slots the Frame buttons `physical` are in.
+constexpr Sources Slots(Sources physical, Face face) noexcept { return Physical(physical, face); }
+constexpr Button SlotOf(Button physical, Face face) noexcept {
+    if (face == Face::Label) return physical;
+    switch (physical) {
+    case Button::A: return Button::B;
+    case Button::B: return Button::A;
+    case Button::X: return Button::Y;
+    case Button::Y: return Button::X;
+    default: return physical;
+    }
 }
 
 constexpr Table MakeTable(std::initializer_list<std::pair<Target, Sources>> entries) {
@@ -94,16 +129,23 @@ constexpr Table MakeTable(std::initializer_list<std::pair<Target, Sources>> entr
     for (const auto& [target, sources] : entries) t[static_cast<size_t>(target)] = sources;
     return t;
 }
-// Today's layout. Gamepad: the right trigger and A accelerate, B and the left trigger brake and
-// reverse, X and the left bumper use items (L), Y looks back (X), the right bumper drifts (R), Menu
-// is Start, the D-pad does tricks. Wii Remote + Nunchuk: A is Wii A, the right trigger Wii B, B
-// Nunchuk C, the left trigger Nunchuk Z, Menu Plus (pause).
+// Baiji VR's Steam Frame profiles (Data/Sys/Profiles/GCPad/Steam Frame GameCube.ini and
+// Wiimote/Steam Frame Wii Remote + Nunchuk.ini, branch steam-frame), in face slots: By position
+// they press the game controller's buttons in the same places, By label the ones printed the same.
+// Gamepad (GameCube): slot A is A (accelerate), slot B is B (brake), slots X and Y are X (look back)
+// and Y, the right bumper Z, the left trigger L (use item), the right trigger R (drift), Menu Start,
+// the D-pad the D-pad (tricks). Wii Remote + Nunchuk: slot A is Wii A, slot B and the right trigger
+// Wii B, slot X Wii 1, slot Y Wii 2, Menu Plus, the D-pad the D-pad, the left bumper Nunchuk C, the
+// left trigger Nunchuk Z, the right bumper a shake. View taps Wii Minus (a fixed job), so Minus has
+// no source here.
 inline constexpr Table kGamepadDefaults = MakeTable({
-    {Target::A, Bit(Button::A) | Bit(Button::RightTrigger)},
-    {Target::B, Bit(Button::B) | Bit(Button::LeftTrigger)},
-    {Target::X, Bit(Button::Y)},
-    {Target::L, Bit(Button::X) | Bit(Button::LeftBumper)},
-    {Target::R, Bit(Button::RightBumper)},
+    {Target::A, Bit(Button::A)},
+    {Target::B, Bit(Button::B)},
+    {Target::X, Bit(Button::X)},
+    {Target::Y, Bit(Button::Y)},
+    {Target::Z, Bit(Button::RightBumper)},
+    {Target::L, Bit(Button::LeftTrigger)},
+    {Target::R, Bit(Button::RightTrigger)},
     {Target::Start, Bit(Button::Menu)},
     {Target::DpadUp, Bit(Button::DpadUp)},
     {Target::DpadDown, Bit(Button::DpadDown)},
@@ -112,10 +154,17 @@ inline constexpr Table kGamepadDefaults = MakeTable({
 });
 inline constexpr Table kRemoteDefaults = MakeTable({
     {Target::A, Bit(Button::A)},
-    {Target::B, Bit(Button::RightTrigger)},
-    {Target::C, Bit(Button::B)},
-    {Target::NunchukZ, Bit(Button::LeftTrigger)},
+    {Target::B, Bit(Button::B) | Bit(Button::RightTrigger)},
+    {Target::One, Bit(Button::X)},
+    {Target::Two, Bit(Button::Y)},
     {Target::Plus, Bit(Button::Menu)},
+    {Target::DpadUp, Bit(Button::DpadUp)},
+    {Target::DpadDown, Bit(Button::DpadDown)},
+    {Target::DpadLeft, Bit(Button::DpadLeft)},
+    {Target::DpadRight, Bit(Button::DpadRight)},
+    {Target::C, Bit(Button::LeftBumper)},
+    {Target::NunchukZ, Bit(Button::LeftTrigger)},
+    {Target::Shake, Bit(Button::RightBumper)},
 });
 inline constexpr const Table& DefaultsOf(Mode mode) noexcept {
     return mode == Mode::Gamepad ? kGamepadDefaults : kRemoteDefaults;
@@ -169,7 +218,7 @@ inline std::string DescribeSources(Sources s) {
     return out.empty() ? "None" : out;
 }
 
-// Config.toml: a target's value, ["a", "right_trigger"].
+// Config.toml: a target's value, ["b", "right_trigger"] (face slots).
 inline Sources SourcesFromKeys(const std::vector<std::string>& keys) noexcept {
     Sources s = 0;
     for (const auto& key : keys) {
@@ -191,7 +240,7 @@ inline std::string SourcesToToml(Sources s) {
     return out + "]";
 }
 
-// ---- The layout of 2026-12-01: a Frame button names its action ----
+// ---- The layout of 2026-12-01: a Frame button (as printed) names its action ----
 namespace legacy {
 // The buttons it had (Button's first eleven), and their actions.
 inline constexpr size_t kButtons = 11;
@@ -209,9 +258,10 @@ inline constexpr std::array<int, 11> kRemoteDefaults{1, 2, 0, 0, 0, 0, 0, 0, 0, 
 
 // A mode's table from Config.toml. `list(key)` reads a target's sources (std::optional of a vector
 // of strings), `text(key)` an old button's action (std::optional<std::string>). When the section has
-// none of the target keys, the old layout is converted: each button keeps its job, the triggers keep
-// what they did (they had fixed jobs), and in Wii Remote mode Menu becomes Plus unless the file gave
-// Menu a job of its own.
+// none of the target keys, the old layout is read: unchanged (or no section at all) it gives today's
+// defaults; changed, each button keeps its job (in the face slot it is in By position, the default),
+// the triggers keep what they did (they had fixed jobs), and in Wii Remote mode Menu becomes Plus
+// unless the file gave Menu a job of its own.
 template <typename List, typename Text> Table ReadTable(Mode mode, List&& list, Text&& text) {
     Table table = DefaultsOf(mode);
     std::array<bool, kTargets> given{};
@@ -250,12 +300,17 @@ template <typename List, typename Text> Table ReadTable(Mode mode, List&& list, 
         };
         if (gamepad) parse(legacy::kGamepadActions); else parse(legacy::kRemoteActions);
     }
+    // Never changed (or no section): today's defaults. In Wii Remote mode an old Menu = "none" was a
+    // change (Menu pressed Plus unless told otherwise).
+    if (action == (gamepad ? legacy::kGamepadDefaults : legacy::kRemoteDefaults) && (gamepad || !menu_given))
+        return DefaultsOf(mode);
     table = {};
     for (size_t i = 0; i < legacy::kButtons; ++i) {
         const Target t = gamepad ? legacy::kGamepadTargetOf[static_cast<size_t>(action[i])]
                                  : legacy::kRemoteTargetOf[static_cast<size_t>(action[i])];
         if (t != Target::Count) table[static_cast<size_t>(t)] |= static_cast<Sources>(1u << i);
     }
+    for (Sources& s : table) s = Slots(s, Face::Position); // the old file named the printed buttons
     if (gamepad) {
         table[static_cast<size_t>(Target::A)] |= Bit(Button::RightTrigger); // accelerate
         table[static_cast<size_t>(Target::B)] |= Bit(Button::LeftTrigger);  // reverse

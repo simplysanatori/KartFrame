@@ -63,9 +63,10 @@ public:
     Event Cancel() {
         return IsListening() ? Stop(Event::Cancelled) : Event::None;
     }
-    // One frame: `held` the Frame buttons down now (frame::PressedMask), `on_cancel` the pointer is
-    // on Cancel (a trigger or A there cancels instead of answering).
-    Event Update(Sources held, float seconds, bool on_cancel) {
+    // One frame: `held` the Frame buttons down now (frame::PressedMask, as printed), `on_cancel` the
+    // pointer is on Cancel (a trigger or A there cancels instead of answering). The button pressed
+    // goes into the table as the face slot it is in under `face` (Face buttons).
+    Event Update(Sources held, float seconds, bool on_cancel, Face face = Face::Position) {
         if (!IsListening()) return Event::None;
         if (!std::exchange(started_, true)) {
             held_ = held; // down when it started: not an answer
@@ -75,13 +76,14 @@ public:
         held_ = held;
         if (on_cancel && (pressed & (kTriggers | Bit(Button::A)))) return Cancel();
         for (size_t i = 0; i < kButtons; ++i) {
-            if (pressed & (1u << i)) return Press(static_cast<Button>(i));
+            if (pressed & (1u << i)) return Press(SlotOf(static_cast<Button>(i), face));
         }
         seconds_ += seconds;
         if (seconds_ >= kListenSeconds) return Cancel();
         view_.countdown = seconds_ >= kQuietSeconds ? static_cast<int>(std::ceil(kListenSeconds - seconds_)) : 0;
         return Event::None;
     }
+    // `source` as the table has it (a face slot for A, B, X and Y).
     Event Press(Button source) {
         if (!IsListening()) return Event::None;
         std::vector<Target> changed = Assign(view_.table, mode_, view_.listening, source);

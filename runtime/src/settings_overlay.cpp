@@ -1612,15 +1612,19 @@ void DrawVrSettings() {
         // The Steam Frame controllers' buttons (Edit controls in the new menu changes them).
         if(ImGui::TreeNodeEx("Steam Frame controller buttons",ImGuiTreeNodeFlags_DefaultOpen)) {
             ImGui::TextDisabled("What presses each control of the game's controller. Change them in Edit controls.");
+            int face=static_cast<int>(portConfig.vrFaceButtons);
+            if(ImGui::Combo("Face buttons",&face,"By position\0By label\0"))
+                RuntimeConfigFile::SetVrFaceButtons(static_cast<mkw::vr::frame::Face>(face));
             for(const auto mode:{mkw::vr::frame::Mode::Gamepad,mkw::vr::frame::Mode::WiiRemote}) {
                 const bool gamepad=mode==mkw::vr::frame::Mode::Gamepad;
                 const auto& table=gamepad?portConfig.vrFrameGamepad:portConfig.vrFrameRemote;
                 ImGui::TextUnformatted(gamepad?"Gamepad (GameCube controller)":"Wii Remote + Nunchuk");
                 for(const auto target:mkw::vr::frame::TargetsOf(mode)) {
                     const bool nunchuk=target==mkw::vr::frame::Target::C || target==mkw::vr::frame::Target::NunchukZ;
-                    ImGui::Text("  %s%s: %s",gamepad?"":nunchuk?"Nunchuk ":"Wii ",
+                    const bool plain=gamepad || target==mkw::vr::frame::Target::Shake;
+                    ImGui::Text("  %s%s: %s",plain?"":nunchuk?"Nunchuk ":"Wii ",
                                 std::string(mkw::vr::frame::TargetName(target)).c_str(),
-                                mkw::vr::frame::DescribeSources(table[static_cast<size_t>(target)]).c_str());
+                                mkw::vr::frame::DescribeSources(mkw::vr::frame::Physical(table[static_cast<size_t>(target)],portConfig.vrFaceButtons)).c_str());
                 }
             }
             ImGui::TreePop();

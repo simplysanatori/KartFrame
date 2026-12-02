@@ -3,11 +3,17 @@
 // Gamepad mode, the Wii Remote and Nunchuk in Wii Remote + Nunchuk mode) with what presses each
 // control. Edit controls works as in Azahar VR and Baiji VR: choose one of the controller's controls,
 // then press the Steam Frame button for it (frame_edit.h). The table is frame_bindings.h's, saved in
-// Config.toml ([vr_frame_gamepad], [vr_frame_wii_remote]); openxr_input.cpp maps through it.
+// Config.toml ([vr_frame_gamepad], [vr_frame_wii_remote]); openxr_input.cpp maps through it. Its A,
+// B, X and Y are face slots: what the page shows is always the Frame button as printed that presses
+// the control under the Face buttons setting (Md3Shown).
 
 namespace frame = mkw::vr::frame;
 namespace pad = kf::md3::pad;
 using pad::PadControl;
+
+frame::Face Md3Face() { return RuntimeConfigFile::Get().vrFaceButtons; }
+// "Right trigger or A": the Frame buttons that press a target's sources now.
+std::string Md3Shown(frame::Sources slots) { return frame::DescribeSources(frame::Physical(slots, Md3Face())); }
 
 // The guide draws the game's controller unless VR runs with other controllers (those keep the 3D
 // guide).
@@ -58,6 +64,7 @@ PadControl Md3ControlOf(frame::Target t) {
     case frame::Target::Minus: return PadControl::Minus;
     case frame::Target::C: return PadControl::C;
     case frame::Target::NunchukZ: return PadControl::NunchukZ;
+    case frame::Target::Shake: return PadControl::Shake;
     default: return PadControl::DPad;
     }
 }
@@ -73,7 +80,7 @@ std::string Md3DpadSources(const frame::Table& t) {
     }
     const frame::Sources all =
         static_cast<frame::Sources>(at(Target::DpadUp) | at(Target::DpadDown) | at(Target::DpadLeft) | at(Target::DpadRight));
-    return all ? frame::DescribeSources(all) : std::string();
+    return all ? Md3Shown(all) : std::string();
 }
 
 // The guide's callouts: what presses each control now, and what it does in the game.
@@ -83,7 +90,7 @@ void Md3PadLabels(frame::Mode mode, bool cockpit, pad::PadLabels& keys, pad::Pad
     const frame::Table& t = gc ? c.vrFrameGamepad : c.vrFrameRemote;
     const auto sources = [&t](frame::Target x) {
         const frame::Sources s = t[static_cast<size_t>(x)];
-        return s ? frame::DescribeSources(s) : std::string();
+        return s ? Md3Shown(s) : std::string();
     };
     // "A or right stick", or "Right stick" alone.
     const auto join = [](std::string a, std::string b) {
@@ -104,7 +111,8 @@ void Md3PadLabels(frame::Mode mode, bool cockpit, pad::PadLabels& keys, pad::Pad
         keys[PadControl::NunchukStick] = "Left stick";
         keys[PadControl::One] = join(keys[PadControl::One], "right stick up");
         keys[PadControl::Two] = join(keys[PadControl::Two], "right stick down");
-        keys[PadControl::Shake] = "Shake the right controller";
+        keys[PadControl::Shake] = join(keys[PadControl::Shake], "shake the right controller");
+        keys[PadControl::Minus] = join(keys[PadControl::Minus], "View tap");
         keys[PadControl::Pointer] = "Point the right controller";
     }
     for (size_t i = 0; i < static_cast<size_t>(PadControl::Count); ++i) {
@@ -170,10 +178,10 @@ const Md3ChipSides& Md3Chips(frame::Mode mode) {
         {{PadControl::B, Target::B},
          {PadControl::A, Target::A},
          {PadControl::Plus, Target::Plus},
-         {PadControl::Minus, Target::Minus},
+         {PadControl::Minus, Target::Minus, nullptr, "A View tap is Minus too."},
          {PadControl::One, Target::One, nullptr, "Pushing the right stick up presses 1 too."},
          {PadControl::Two, Target::Two, nullptr, "Pushing the right stick down presses 2 too."},
-         {PadControl::Shake, Target::Count, "Right controller"}}};
+         {PadControl::Shake, Target::Shake, nullptr, "Shaking the right controller shakes it too."}}};
     return mode == frame::Mode::Gamepad ? gamecube : wii;
 }
 
@@ -191,7 +199,7 @@ std::string Md3ChipLabel(frame::Mode mode, const Md3Chip& chip) {
     if (chip.target != frame::Target::Count) {
         name = Md3TargetTitle(mode, chip.target);
     } else {
-        name = chip.control == PadControl::Shake ? "Shake" : chip.control == PadControl::Stick ? "Control stick" : "Nunchuk stick";
+        name = chip.control == PadControl::Stick ? "Control stick" : "Nunchuk stick";
     }
     const char* action = Md3GameAction(mode, chip.control);
     if (chip.control == PadControl::DPad && *action) action = "Trick";
@@ -264,7 +272,7 @@ void Md3EditSave() {
     RuntimeConfigFile::SetVrFrameTable(e.mode, e.edit.View().table);
     for (const frame::Target t : changes) {
         RT_LOG(RT_TAG_RUNTIME) << "edit controls: " << Md3ModeName(e.mode) << " " << frame::TargetName(t) << " <- "
-                               << frame::DescribeSources(e.edit.View().table[static_cast<size_t>(t)]) << std::endl;
+                               << Md3Shown(e.edit.View().table[static_cast<size_t>(t)]) << std::endl;
     }
 }
 
@@ -288,7 +296,7 @@ void UpdateMd3Edit(const kf::md3::Pointer& pointer, bool on_cancel) {
     const auto now = std::chrono::steady_clock::now();
     const float seconds = std::min(std::chrono::duration<float>(now - e.last).count(), 0.25f);
     e.last = now;
-    frame::Edit::Event event = e.edit.Update(held, seconds, on_cancel);
+    frame::Edit::Event event = e.edit.Update(held, seconds, on_cancel, Md3Face());
     // The mouse on Cancel (the headset's trigger there is handled by Update).
     if (event == frame::Edit::Event::None && click && on_cancel) event = e.edit.Cancel();
     if (event == frame::Edit::Event::Changed) Md3EditSave();
@@ -336,7 +344,7 @@ Md3Row Md3EditRow(float width, float height) {
         Shown s{p.rect, p.left, p.chip->target == frame::Target::Count,
                 listening && view.listening == p.chip->target, p.chip->control, p.chip->target,
                 Md3ChipLabel(mode, *p.chip), {}};
-        s.value = s.fixed ? p.chip->fixed : frame::DescribeSources(table[static_cast<size_t>(p.chip->target)]);
+        s.value = s.fixed ? p.chip->fixed : Md3Shown(table[static_cast<size_t>(p.chip->target)]);
         std::string tip = p.chip->tooltip ? p.chip->tooltip : "";
         if (!frameLayout && !s.fixed) tip = "Needs the Steam Frame controllers.";
         if (tip.empty() && s.value.size() > 18) tip = s.value; // all of it, where the chip is too small

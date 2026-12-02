@@ -156,7 +156,7 @@ private:
     // while still tracking motion so releasing it does not read as a jolt.
     void PublishWiiRemote(XrTime input_time, const OpenXRPointerScreen& screen,
                           const std::array<wii_remote::HandInputs, kHands>& hands, uint32_t injected_buttons,
-                          bool withheld);
+                          bool withheld, bool button_shake);
     void PublishSettingsPanel(XrTime input_time, const OpenXRPointerScreen& panel,
                               const settings_panel::Frame& frame);
     // Hand steering: locates the grips in the seated frame, runs the wheel and
@@ -191,9 +191,9 @@ private:
     XrAction m_aim_pose = XR_NULL_HANDLE;
     XrAction m_grip_pose = XR_NULL_HANDLE;
     XrAction m_haptic = XR_NULL_HANDLE;
-    // Steam Frame layout: hand-independent buttons that the local SteamVR binding assigns
-    // (X / left bumper item, Y look back, grips / right bumper drift, Menu start, View back,
-    // D-pad as the GameCube D-pad). Unbound, and so inactive, on other controllers.
+    // Steam Frame layout: hand-independent buttons that the local SteamVR binding assigns (named
+    // after their first jobs; Edit controls, frame_bindings.h, decides what each presses now).
+    // Unbound, and so inactive, on other controllers.
     XrAction m_frame_item = XR_NULL_HANDLE;         // X (Edit controls decides what it does)
     XrAction m_frame_left_bumper = XR_NULL_HANDLE;  // left bumper
     XrAction m_frame_look_back = XR_NULL_HANDLE;
@@ -220,6 +220,7 @@ private:
     // when the runtime offers them; the input time falls back to display time.
     PFN_xrVoidFunction m_convert_now_to_xr_time = nullptr;
     wii_remote::MotionTracker m_motion[kHands];
+    XrTime m_button_shake_since = 0; // a button on Shake held since (Edit controls), 0: not held
     wii_remote::PointerFilter m_pointer;
     settings_panel::Controls m_panel_controls;
     XrTime m_last_input_time = 0;

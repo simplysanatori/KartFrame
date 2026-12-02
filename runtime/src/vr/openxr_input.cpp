@@ -1098,7 +1098,8 @@ void OpenXRInput::Sync(XrTime predicted_display_time, const OpenXRPointerScreen&
         frame::Context ctx;
         ctx.grips_hold_wheel=port.cockpit_controls && RuntimeConfigFile::VrHandSteering();
         ctx.view_back_pulse=frame_back_pulse;
-        port=frame::Map(in,ctx,port,RuntimeConfigFile::Get().vrFrameGamepad);
+        // Face buttons swaps A/B and X/Y for the game only (frame_bindings.h).
+        port=frame::Map(in,ctx,port,RuntimeConfigFile::Get().vrFrameGamepad,RuntimeConfigFile::Get().vrFaceButtons);
         frame_in=in;
     }
     // Edit controls and the guide read the buttons even while the panel has the controllers.
@@ -1141,14 +1142,21 @@ void OpenXRInput::Sync(XrTime predicted_display_time, const OpenXRPointerScreen&
 
     uint32_t remote_extra = panel.withheld ? 0u : InjectedWiiRemoteButtons();
     std::array<wii_remote::HandInputs, kHands> remote_hands = game_hands;
+    bool button_shake = false;
     if (m_frame_layout) {
         // Steam Frame controllers: the buttons and triggers press what Edit controls gives them
-        // (frame_bindings.h); the right stick stays Wii 1 / Wii 2 and the left the Nunchuk stick.
+        // (frame_bindings.h); the right stick stays Wii 1 / Wii 2 and the left the Nunchuk stick. A
+        // View tap is Wii Minus (in this mode nothing else reads it; the hold opens the settings).
         remote_hands[1].primary = remote_hands[1].secondary = false;
         remote_hands[0].trigger = remote_hands[1].trigger = 0.0f;
-        if (!panel.withheld) remote_extra |= frame::RemoteButtons(frame_in, RuntimeConfigFile::Get().vrFrameRemote);
+        if (!panel.withheld) {
+            const auto& config = RuntimeConfigFile::Get();
+            remote_extra |= frame::RemoteButtons(frame_in, config.vrFrameRemote, config.vrFaceButtons);
+            if (frame_back_pulse) remote_extra |= wii_remote::kButtonMinus;
+            button_shake = frame::ShakeHeld(frame_in, config.vrFrameRemote, config.vrFaceButtons);
+        }
     }
-    PublishWiiRemote(input_time, screen, remote_hands, remote_extra, panel.withheld);
+    PublishWiiRemote(input_time, screen, remote_hands, remote_extra, panel.withheld, button_shake);
     UpdateRumble();
 }
 
@@ -1192,7 +1200,7 @@ void OpenXRInput::PublishSettingsPanel(XrTime input_time, const OpenXRPointerScr
 
 void OpenXRInput::PublishWiiRemote(XrTime input_time, const OpenXRPointerScreen& screen,
                                    const std::array<wii_remote::HandInputs, kHands>& hands,
-                                   uint32_t injected_buttons, bool withheld) {
+                                   uint32_t injected_buttons, bool withheld, bool button_shake) {
     constexpr XrSpaceLocationFlags kPoseValid =
         XR_SPACE_LOCATION_POSITION_VALID_BIT | XR_SPACE_LOCATION_ORIENTATION_VALID_BIT;
 
@@ -1232,6 +1240,15 @@ void OpenXRInput::PublishWiiRemote(XrTime input_time, const OpenXRPointerScreen&
                                   position_valid ? &grip_position : nullptr,
                                   velocity_valid ? &grip_velocity : nullptr, input_time);
         (hand == 0 ? sample.nunchuk_acc : sample.acc) = acc;
+    }
+
+    // A button on Shake (Edit controls) shakes the remote on top of its own motion.
+    if (button_shake && !withheld) {
+        if (m_button_shake_since == 0) m_button_shake_since = input_time;
+        const auto shake = frame::ShakeAcceleration(static_cast<double>(input_time - m_button_shake_since) * 1.0e-9);
+        for (size_t i = 0; i < 3; ++i) sample.acc[i] = std::clamp(sample.acc[i] + shake[i], -3.4f, 3.4f);
+    } else {
+        m_button_shake_since = 0;
     }
 
     if (withheld) {

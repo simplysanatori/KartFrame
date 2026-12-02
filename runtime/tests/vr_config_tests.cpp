@@ -73,25 +73,44 @@ int main() {
         using namespace mkw::vr::frame;
         const auto none = Parse("[vr]\n");
         Require(none.vrFrameGamepad == kGamepadDefaults && none.vrFrameRemote == kRemoteDefaults);
-        // An old file (one key per button, its action) is converted: Y drifts, the right bumper does
-        // nothing, the triggers keep their jobs; Wii Remote X is Wii 1 and Menu, left alone, is Plus.
+        // An old file (one key per button, its action, the buttons as printed) is converted into face
+        // slots as By position has them: Y drifts (slot X), the right bumper does nothing, the triggers
+        // keep their jobs, A (slot B) brakes; Wii Remote X (slot Y) is Wii 1 and Menu, left alone, Plus.
         const auto old = Parse("[vr_frame_gamepad]\ny = \"drift\"\nright_bumper = \"none\"\n"
                                "[vr_frame_wii_remote]\nx = \"1\"\n");
-        Require(old.vrFrameGamepad[static_cast<size_t>(Target::R)] == Bit(Button::Y));
+        Require(old.vrFrameGamepad[static_cast<size_t>(Target::R)] == Bit(Button::X));
         Require(old.vrFrameGamepad[static_cast<size_t>(Target::X)] == 0);
-        Require(old.vrFrameGamepad[static_cast<size_t>(Target::A)] == (Bit(Button::A) | Bit(Button::RightTrigger)));
-        Require(old.vrFrameRemote[static_cast<size_t>(Target::One)] == Bit(Button::X));
+        Require(old.vrFrameGamepad[static_cast<size_t>(Target::A)] == (Bit(Button::B) | Bit(Button::RightTrigger)));
+        Require(old.vrFrameGamepad[static_cast<size_t>(Target::B)] == (Bit(Button::A) | Bit(Button::LeftTrigger)));
+        Require(old.vrFrameRemote[static_cast<size_t>(Target::One)] == Bit(Button::Y));
         Require(old.vrFrameRemote[static_cast<size_t>(Target::Plus)] == Bit(Button::Menu));
         Require(old.vrFrameRemote[static_cast<size_t>(Target::B)] == Bit(Button::RightTrigger));
+        // An old file that changed nothing: today's defaults.
+        const auto same = Parse("[vr_frame_gamepad]\na = \"accelerate\"\nmenu = \"pause\"\n"
+                                "[vr_frame_wii_remote]\na = \"a\"\nb = \"c\"\n");
+        Require(same.vrFrameGamepad == kGamepadDefaults && same.vrFrameRemote == kRemoteDefaults);
         // The new layout, as SetVrFrameTable writes it; old keys next to it are ignored.
         const auto now = Parse("[vr_frame_gamepad]\ny = \"drift\"\ngc_a = [\"x\"]\ngc_r = []\n"
                                "[vr_frame_wii_remote]\nwii_plus = []\nnunchuk_c = [\"menu\", \"b\"]\n");
         Require(now.vrFrameGamepad[static_cast<size_t>(Target::A)] == Bit(Button::X));
         Require(now.vrFrameGamepad[static_cast<size_t>(Target::R)] == 0);
-        Require(now.vrFrameGamepad[static_cast<size_t>(Target::L)] == Bit(Button::LeftBumper));
+        Require(now.vrFrameGamepad[static_cast<size_t>(Target::X)] == 0);
+        Require(now.vrFrameGamepad[static_cast<size_t>(Target::L)] == Bit(Button::LeftTrigger));
         Require(now.vrFrameRemote[static_cast<size_t>(Target::Plus)] == 0);
         Require(now.vrFrameRemote[static_cast<size_t>(Target::C)] == (Bit(Button::Menu) | Bit(Button::B)));
+        Require(now.vrFrameRemote[static_cast<size_t>(Target::B)] == Bit(Button::RightTrigger));
+        Require(now.vrFrameRemote[static_cast<size_t>(Target::Shake)] == Bit(Button::RightBumper));
         Require(SourcesToToml(now.vrFrameRemote[static_cast<size_t>(Target::C)]) == "[\"b\", \"menu\"]");
+        // Face buttons: By position unless the file says by label; the tables are read the same either way.
+        Require(none.vrFaceButtons == Face::Position);
+        Require(Parse("[vr]\nface_buttons = \"bogus\"\n").vrFaceButtons == Face::Position);
+        const auto label = Parse("[vr]\nface_buttons = \"label\"\n"
+                                 "[vr_frame_gamepad]\ny = \"drift\"\ngc_a = [\"x\"]\ngc_r = []\n"
+                                 "[vr_frame_wii_remote]\nwii_plus = []\nnunchuk_c = [\"menu\", \"b\"]\n");
+        Require(label.vrFaceButtons == Face::Label);
+        Require(label.vrFrameGamepad == now.vrFrameGamepad && label.vrFrameRemote == now.vrFrameRemote);
+        const auto labelOld = Parse("[vr]\nface_buttons = \"label\"\n[vr_frame_gamepad]\ny = \"drift\"\n");
+        Require(labelOld.vrFrameGamepad == Parse("[vr_frame_gamepad]\ny = \"drift\"\n").vrFrameGamepad);
     }
     return 0;
 }

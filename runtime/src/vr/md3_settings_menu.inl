@@ -554,6 +554,13 @@ Md3Tab Md3ControlsTab(Md3Surface& surface) {
             mkw::vr::OpenXRSetControllerMode(static_cast<mkw::vr::OpenXRControllerMode>(i));
             RuntimeConfigFile::SetVrControllerMode(kVrControllerModeNames[static_cast<size_t>(i)]);
         }));
+    // As Azahar VR's Face Buttons: game input only, the stored tables stay as they are.
+    if (Md3UseFrameDiagram()) {
+        rows.push_back(Md3Segmented("Face buttons", "How the Steam Frame's A, B, X and Y map to the game's controller.",
+                                    {"By position", "By label"},
+                                    [] { return static_cast<int>(RuntimeConfigFile::Get().vrFaceButtons); },
+                                    [](int i) { RuntimeConfigFile::SetVrFaceButtons(static_cast<mkw::vr::frame::Face>(i)); }));
+    }
     rows.push_back(Md3Button("Edit controls", Md3Icon::kChevronRight, [] { Md3OpenEdit(); }, kf::md3::ButtonStyle::Tonal,
                              "Which Steam Frame button presses each control of the game's controller."));
     // The swaps are for other VR controllers; Steam Frame controllers have Edit controls.
@@ -1430,10 +1437,12 @@ void RunMd3RowTest(const char* path) {
         fr::Edit edit;
         edit.Begin(mode, Md3EditTable(mode));
         edit.Choose(target);
-        edit.Update(0, 0.011f, false);
-        const bool pressed = edit.Update(fr::Bit(button), 0.011f, false) == fr::Edit::Event::Changed;
+        const fr::Face face = RuntimeConfigFile::Get().vrFaceButtons;
+        edit.Update(0, 0.011f, false, face);
+        const bool pressed = edit.Update(fr::Bit(button), 0.011f, false, face) == fr::Edit::Event::Changed;
         if (pressed) RuntimeConfigFile::SetVrFrameTable(mode, edit.View().table);
-        const bool readBack = pressed && Md3EditTable(mode)[static_cast<size_t>(target)] == fr::Bit(button);
+        const bool readBack =
+            pressed && Md3EditTable(mode)[static_cast<size_t>(target)] == fr::Bit(fr::SlotOf(button, face));
         const auto after = Md3ReadConfigKeys();
         std::vector<std::string> changed;
         for (const auto& [key, value] : after) {

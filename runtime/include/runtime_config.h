@@ -58,6 +58,8 @@ struct RuntimeUserConfig {
     // Steam Frame controllers' Edit controls ([vr_frame_gamepad], [vr_frame_wii_remote]).
     mkw::vr::frame::Table vrFrameGamepad = mkw::vr::frame::kGamepadDefaults;
     mkw::vr::frame::Table vrFrameRemote = mkw::vr::frame::kRemoteDefaults;
+    // Face buttons ([vr] face_buttons = "position" | "label"): which Frame button is in each face slot.
+    mkw::vr::frame::Face vrFaceButtons = mkw::vr::frame::Face::Position;
     bool vrHandHud = true;
     int vrMenuShaderQuality = kDefaultMenuShaderQuality;
     std::optional<bool> widescreen;
@@ -861,6 +863,11 @@ inline RuntimeUserConfig ParseConfigDocument(const toml::value& document) {
             [&](std::string_view key) { return FindConfigValue<std::vector<std::string>>(document, section, key); },
             [&](std::string_view key) { return FindConfigValue<std::string>(document, section, key); });
     }
+    if (auto value = FindConfigValue<std::string>(document, "vr", "face_buttons")) {
+        for (size_t i = 0; i < mkw::vr::frame::kFaceKeys.size(); ++i) {
+            if (*value == mkw::vr::frame::kFaceKeys[i]) config.vrFaceButtons = static_cast<mkw::vr::frame::Face>(i);
+        }
+    }
     config.vrHandHud = FindConfigValue<bool>(document, "vr", "hand_hud").value_or(true);
     config.vrMenuShaderQuality = std::clamp(FindConfigValue<int>(document, "vr", "menu_shader_quality").value_or(RuntimeUserConfig::kDefaultMenuShaderQuality), 0, 3);
     config.vrFirstPerson = FindConfigValue<bool>(document, "vr", "first_person");
@@ -1288,6 +1295,12 @@ inline bool SetVrFrameTable(mkw::vr::frame::Mode mode, const mkw::vr::frame::Tab
                           mkw::vr::frame::SourcesToToml(table[static_cast<size_t>(target)])) && ok;
     }
     return ok;
+}
+
+// Face buttons: the stored tables stay as they are.
+inline bool SetVrFaceButtons(mkw::vr::frame::Face face) {
+    Mutable().vrFaceButtons = face;
+    return WriteSetting("vr", "face_buttons", FormatString(mkw::vr::frame::kFaceKeys[static_cast<size_t>(face)]));
 }
 
 inline bool SetVrLeanBackDegrees(float value) {
