@@ -31,8 +31,11 @@
 #                           fixed spot of the moved map, and at 1728 per eye that spot is half a tile off the gaze,
 #                           so where I look always got 2x2 (mock dump 2026-12-02, frame/DEV.md)
 #   KARTFRAME_SYSMEM        1 sets TU_DEBUG=sysmem (measured: the race holds 120 Hz at 1728 only with it), 0 leaves
-#                           Turnip in tiled mode. Unset: sysmem only while [vr] foveated_rendering is off, because
-#                           Turnip applies the fragment density maps only when it renders in tiles
+#                           Turnip in tiled mode. Unset: sysmem, unless KARTFRAME_FOVEATION_PATH=fdm with
+#                           [vr] foveated_rendering on (Turnip applies density maps only when it renders in tiles;
+#                           the shading rate attachment works in both)
+#   KARTFRAME_FOVEATION_PATH vrs: foveate only with the shading rate attachment, fdm: only with density maps;
+#                           unset: the attachment (the Frame's Turnip has it)
 #   KARTFRAME_PACING        passed through to the game (auto | inline | pipelined)
 #   KARTFRAME_END_PHASE     when in the refresh each frame is handed to SteamVR (default "after": just
 #                           after the compositor's update, timed from the grid tools/vrtiming.py
@@ -187,16 +190,18 @@ if [ ! -f "$STATE/Config.toml" ] && [ -f "$HERE/Config.frame.toml" ]; then
         log "seeded $STATE/Config.toml"
 fi
 
-# TU_DEBUG=sysmem: Turnip then renders every pass straight to memory, and it applies fragment density maps
-# only in tiled (GMEM) rendering (tu_cmd_render_sysmem never looks at them), so sysmem quietly turns
-# eye-tracked foveation off. Unless KARTFRAME_SYSMEM says otherwise, sysmem only while foveation is off.
+# TU_DEBUG=sysmem: Turnip then renders every pass straight to memory. Fragment density maps work only in
+# tiled (GMEM) rendering (tu_cmd_render_sysmem never looks at them); the shading rate attachment, the
+# game's foveation on the Frame, works in both, and the race is faster in sysmem (mock races 2026-12-02,
+# 2160 per eye: Off 5.8 ms sysmem against 9.0 ms tiled, High 5.3 against 6.4). So sysmem unless density maps
+# were asked for (KARTFRAME_FOVEATION_PATH=fdm) with foveation on, or KARTFRAME_SYSMEM says otherwise.
 FOVEATION=$(awk -F= '/^[ \t]*\[/ { vr = ($0 ~ /^[ \t]*\[vr\][ \t]*$/) } vr && $1 ~ /^[ \t]*foveated_rendering[ \t]*$/ {
     v = $2; sub(/#.*/, "", v); gsub(/[ \t"]/, "", v); print v; exit }' "$STATE/Config.toml" 2> /dev/null)
 case "${KARTFRAME_SYSMEM:-}" in
     1) export TU_DEBUG=sysmem; log "TU_DEBUG=sysmem (KARTFRAME_SYSMEM=1)" ;;
     0) log "TU_DEBUG=sysmem not set (KARTFRAME_SYSMEM=0)" ;;
-    *) if [ "${FOVEATION:-low}" = off ]; then export TU_DEBUG=sysmem; log "TU_DEBUG=sysmem ([vr] foveated_rendering is off; KARTFRAME_SYSMEM=0 turns it off)"
-       else log "TU_DEBUG=sysmem not set: [vr] foveated_rendering is ${FOVEATION:-low (default)}, and Turnip applies density maps only in tiled rendering (KARTFRAME_SYSMEM=1 forces sysmem)"; fi ;;
+    *) if [ "${KARTFRAME_FOVEATION_PATH:-}" != fdm ] || [ "${FOVEATION:-low}" = off ]; then export TU_DEBUG=sysmem; log "TU_DEBUG=sysmem (foveation ${FOVEATION:-low (default)} through the shading rate attachment, which works in sysmem; KARTFRAME_SYSMEM=0 turns it off)"
+       else log "TU_DEBUG=sysmem not set: KARTFRAME_FOVEATION_PATH=fdm with [vr] foveated_rendering ${FOVEATION:-low (default)}, and Turnip applies density maps only in tiled rendering (KARTFRAME_SYSMEM=1 forces sysmem)"; fi ;;
 esac
 
 # SteamVR's per-app settings, every launch. SteamAppId is set by Steam for a library launch.

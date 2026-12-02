@@ -138,9 +138,10 @@ Switches for testing go in `~/.local/share/KartFrame/session.env`, one `NAME=val
 | `KARTFRAME_WORKER_LOCK` | `narrow` (default) or `full`: how long the frame worker holds the renderer lock per refresh set. `narrow` holds it for the set's setup only and encodes the eyes outside it, so the graphics thread blocks less: its lock wait fell from 5.0 to 1.7-2.6 ms a frame and Grand Prix went from 53.9 to 60.0 frames a second, with no fault or late set. `full` holds it for the whole set, as before, to compare |
 | `KARTFRAME_EYE_PX` | Exact pixels per eye for this launch, 1024 to 4096; asked of SteamVR and given to the game. Wins over everything else |
 | `KARTFRAME_RENDER_SCALE` | `eye_resolution_scale` for this launch, e.g. 1.0 for 2160 per eye (pixels = 2160 x it). Used when `KARTFRAME_EYE_PX` is not set |
-| `KARTFRAME_SYSMEM` | 1 turns on the GPU's direct memory rendering mode (`TU_DEBUG=sysmem`), 0 turns it off; by default it is on only while foveated rendering is off (it stops foveation working) |
+| `KARTFRAME_SYSMEM` | 1 turns on the GPU's direct memory rendering mode (`TU_DEBUG=sysmem`), 0 turns it off; by default it is on, except with `KARTFRAME_FOVEATION_PATH=fdm` and foveated rendering on (density maps need tiled rendering) |
 | `KARTFRAME_FDM_LAYER` | 0 disables Valve's foveation layer in the Vulkan chain, to compare |
 | `KARTFRAME_FDM` | `0` keeps the game's own fragment density maps (eye-tracked foveation) off for this launch, and their flag on every pipeline with them; `1` asks for them even without eye tracking |
+| `KARTFRAME_FOVEATION_PATH` | `vrs` foveates only with a shading rate attachment (a rate per 8 x 8 pixels on the Frame), `fdm` only with fragment density maps; unset, the attachment where the GPU has it, else density maps |
 | `KARTFRAME_FDM_OFFSET` | `1` moves one density map per eye under your gaze instead of making a map for each place you look (only on a GPU with `VK_EXT_fragment_density_map_offset`). Off by default for now: on the Frame the spot you look at then always gets the middle ring's resolution |
 | `KARTFRAME_EYE_GAZE` | `0` does not ask SteamVR for eye gaze: no eye-tracked foveation, and no density maps |
 | `KARTFRAME_GAZE` | `x,y` forces where you look for foveation tests, as tangents of the head's view (`0,0` straight ahead, `0.5,0.4` up and right) |

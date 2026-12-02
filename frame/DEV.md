@@ -69,9 +69,9 @@ the session; KARTFRAME_PACING_DEBUG=1 per-set timelines;
 KARTFRAME_NO_GPU_WAIT=1 negative test only. KARTFRAME_RELEASE=idle (lane U, headset A/B) drains Dawn's
 queue (vkQueueWaitIdle under the queue guard) right before each set's releases and its xrEndFrame, so
 SteamVR's client submissions there never wait behind our next set's GPU work; logs `release idle
-drain` every 10 s (frame/perf/LANE_U.md). The wrapper sets TU_DEBUG=sysmem only while
-[vr] foveated_rendering is off (the race holds 120 Hz at 1728 only with it, but Turnip drops the density
-maps in sysmem); KARTFRAME_SYSMEM=1/0 forces it. Log line per second:
+drain` every 10 s (frame/perf/LANE_U.md). The wrapper sets TU_DEBUG=sysmem (the race holds 120 Hz at
+1728 only with it; the shading rate attachment works in sysmem) unless KARTFRAME_FOVEATION_PATH=fdm with
+[vr] foveated_rendering on (Turnip drops density maps in sysmem); KARTFRAME_SYSMEM=1/0 forces it. Log line per second:
 `vr pacing: t= hz= mode= ticks= rendered= interpolated= late= missed= repeats= gpu_ms=p50/p99 encode_ms=p50/p99`
 (format in runtime/include/vr/openxr_diagnostics.h); session-report.py reads it with vrtiming.log.
 Mock: MOCK_XR_BUSY_MS (exact released-unfinished check; lane U: plus the strict check, bytes at the
@@ -331,7 +331,8 @@ frame/perf/LANE_AK.md. Headset comparison: frame/perf/session-h25/README.md.
 gaze as tangents of the head's view (0,0 straight ahead, x right, y up; 0.6,0.6 is the upper right), for an orientation
 check or a run without eye tracking; KARTFRAME_FDM=0|1 launches without density maps or asks for them without eye gaze
 (also turns their pipeline flag off/on); KARTFRAME_EYE_GAZE=0 does not ask for XR_EXT_eye_gaze_interaction (no maps
-either); KARTFRAME_FDM_DRYRUN=1 builds and caches maps without a device that has them (desktop, mock: never bound, ready
+either); KARTFRAME_FOVEATION_PATH=vrs|fdm asks only for the shading rate attachment or only for density maps (default
+both, the attachment wins; Android: debug.wiicompiled.foveation_path 0 both, 1 vrs, 2 fdm, default 2); KARTFRAME_FDM_DRYRUN=1 builds and caches maps without a device that has them (desktop, mock: never bound, ready
 counted after one frame; =2 does the same with the moved maps below); KARTFRAME_FDM_OFFSET=0 keeps the cached maps on a
 GPU that can move maps; KARTFRAME_FDM_LAYER=0 turns Valve's FDM injection layer off for an A/B. xrmock:
 MOCK_XR_GAZE=<yaw>,<pitch>[,<sweep deg>,<period s>] gives a tracked gaze pose (sweeping left and right) and reports eye
@@ -340,7 +341,10 @@ looked for while Off too). Log lines: "OpenXR eye gaze interaction enabled; the 
 eye gaze enabled, so fragment density maps are asked for", "Fragment density maps: ...", "Foveation <level>: ..." on each
 change, and every 10 s "OpenXR foveation gaze valid ..." and Aurora's "Foveation: gaze in ..." (maps made/reused/evicted,
 ready delay, eyes foveated vs split, left eye gaze texel). Tests: `foveation_tests` (aurora, presets, maps, the cache),
-`mkw_foveation_gaze_tests` (gaze to tangents, KARTFRAME_GAZE, the filter), `mkw_vr_config_tests` (keys, migration).
+`mkw_foveation_gaze_tests` (gaze to tangents, KARTFRAME_GAZE, the filter), `mkw_vr_config_tests` (keys, migration),
+`foveation_tests` FoveationRates (the rate bytes per gaze, size and level, on the Frame's asymmetric eye too) and
+`mkw_vrs_attachment_tests` (GPU: Dawn's attachment on a real device, each rate band read back from a hash-coloured
+draw, High's rings, two rate sets in a row without a CPU wait, unbinding; skips without the feature).
 Mock run: `MOCK_XR_GAZE=5,5,15,4 KARTFRAME_FDM_DRYRUN=1` with a race started; the cache settles at 0 made, all reused.
 The desktop's NVIDIA has no VK_EXT_fragment_density_map, so binding, the image and GPU time are headset only.
 Map memory: Turnip reads a map on the CPU when the eye pass ends, through the pointer it took when the map's memory was

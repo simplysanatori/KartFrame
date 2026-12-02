@@ -755,7 +755,22 @@ lost gaze keeps the last one for 100 ms, then the eyes go to full rate until a g
 asked for: the runtime's maps would only shape passes that draw into its swapchain, and the eyes reach
 it as a copy.
 
-**Maps.** Each eye's render pass runs under a fragment density map (`VK_EXT_fragment_density_map`,
+**Shading rates.** Where the device has `VK_KHR_fragment_shading_rate` with attachment rates on dynamic
+rendering (the Frame's Turnip, desktop GPUs), each eye's render pass takes a shading rate attachment:
+an `R8_UINT` image with a rate per small texel, its size the device's smallest attachment texel (8 x 8
+pixels on the Frame, 16 x 16 on an NVIDIA RTX 3080), a byte each of log2 width << 2 | log2 height
+(`build_rates`, `aurora-main/lib/gfx/foveation.hpp`). The pipelines keep their own rate at 1x1 and
+take the attachment's (combiners keep, replace). The rings use the same maths as the density maps, at
+the rate texel, and the gaze is quantised to the rate texel it falls in. A new gaze texel rebuilds the
+eye's bytes on the CPU (about 73 KB for a 2160-pixel eye at 8 px) and Aurora's Dawn patch writes them
+into the eye's one rate image in the command stream ahead of the next submit (`aurora_vrs.inc`): no
+cache, no map waiting to be ready, no CPU wait on the GPU. Unlike a density map it is not tied to
+Turnip's GMEM tiles: the full-rate ring is where I look, at the rate texel's grain. Vulkan does not
+allow both features on one device, so with the attachment the density maps stay off.
+`KARTFRAME_FOVEATION_PATH=fdm` asks for density maps instead, `=vrs` only for the attachment.
+
+**Maps.** Where the device has no shading rate attachment (the Quest's driver), each eye's render pass
+runs under a fragment density map (`VK_EXT_fragment_density_map`,
 attached through dynamic rendering by Aurora's Dawn patch, `aurora-main/patches/dawn`). The map has
 one texel per 32 x 32 pixels (54 across a 1728-pixel eye) and takes the two directions apart, so 1x2 and
 2x4 keep their shapes (density 255, 127 and 63 across and down). The gaze is quantised to the map
@@ -790,13 +805,16 @@ full rate. The HUD is drawn in the same pass as the world and is foveated with i
 panel, the window's eyes and every other virtual screen are never foveated. MSAA turns it off.
 
 **Log.** At startup "OpenXR eye gaze interaction enabled; the system reports eye gaze supported" (or
-not supported), "OpenXR foveation: eye gaze enabled, so fragment density maps are asked for" and
-"Fragment density maps: enabled" or why not. On each change "Foveation low: inner ring 55%, middle ring
+not supported), "OpenXR foveation: eye gaze enabled, so foveation (a shading rate attachment, else fragment density
+maps) is asked for", then "Shading rate attachment: enabled, 8x8 pixels per rate texel, fragments up
+to 4x4" or "Fragment density maps: enabled", or why not. On each change "Foveation low: inner ring 55%, middle ring
 85% at 1x2, beyond at 2x2". Every 10 s while a level is on: "OpenXR foveation gaze valid N% of M sets,
 lost (full rate) K times" with the left and right eyes' tangents, and Aurora's "Foveation: gaze in N of
 M eye frames ...; maps N made, N reused, N evicted, N failed; ready after X ms on average, Y ms at most;
 N eye frames on the previous texel's map; eyes foveated in one pass N, split (full rate) N; left eye
-gaze texel X,Y of WxH". Test switches: `frame/DEV.md`.
+gaze texel X,Y of WxH"; with the attachment instead "Foveation (shading rate attachment, 8 px per
+rate): gaze in N of M eye frames; rates built N, uploaded N, passes with the rates N; ... left eye gaze
+texel X,Y of WxH". Test switches: `frame/DEV.md`.
 
 On the Quest, foveation was fixed (centred on each eye's forward direction) and measured on a Quest 3
 in 2026-09 (`docs/quest-port.md`): nothing at `render_scale` 0.8, 8 to 22 % off the eyes at 1.3. The
