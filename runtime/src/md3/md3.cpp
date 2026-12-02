@@ -212,7 +212,10 @@ ButtonInk InkFor(ButtonStyle style) {
     case ButtonStyle::Danger:
         return {Tok::kErrorContainer, Tok::kOnErrorContainer, true};
     case ButtonStyle::Text:
+    case ButtonStyle::Outlined:
         return {0, Tok::kPrimary, false};
+    case ButtonStyle::ErrorText:
+        return {0, Tok::kError, false};
     }
     return {Tok::kSecondaryContainer, Tok::kOnSecondaryContainer, true};
 }
@@ -225,6 +228,9 @@ void Kit::Button(const Rect& r, ButtonStyle style, char32_t icon, const std::str
     const bool off = state == State::Disabled;
     if (ink.has_container) {
         Fill(r, radius, off ? Tok::kOnSurface : ink.container, off ? kDisabledContainer : 1.0f);
+    }
+    if (style == ButtonStyle::Outlined) {
+        Stroke(r, radius, 1.0f, off ? Tok::kOnSurface : Tok::kOutline, off ? kDisabledContainer : 1.0f);
     }
     StateLayer(r, radius, ink.content, state);
     const uint32_t fg = off ? Tok::kOnSurface : ink.content;

@@ -92,7 +92,8 @@ struct Rect {
     }
 };
 
-enum class ButtonStyle { Filled, Tonal, Danger, Text };
+/// Outlined: a 1 dp outline, no container. ErrorText: a text button in the error colour (Remove).
+enum class ButtonStyle { Filled, Tonal, Danger, Text, Outlined, ErrorText };
 
 /// AzaharFrame menuux: a line of text as drawn (for the overflow tests): its box from the cap
 /// height to the baseline, the clip it was drawn in, the text.

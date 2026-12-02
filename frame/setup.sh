@@ -244,7 +244,7 @@ cmd_build() {
     nice -n 5 "$tc/bin/ninja" -C "$bld" -j"$jobs" 2>&1 | tee "$bld/ninja.log" | awk -v pf="${KARTFRAME_PROGRESS:-}" '
         /^\[[0-9]+\/[0-9]+\]/ {
             n++; split(substr($1, 2), f, "/"); sub(/\]$/, "", f[2])
-            if (pf != "" && f[2] > 0) { printf "%d compile %s/%s\n", 40 + int(59 * f[1] / f[2]), f[1], f[2] > (pf ".tmp"); close(pf ".tmp"); system("mv -f \"" pf ".tmp\" \"" pf "\"") }
+            if (pf != "" && f[2] > 0) { printf "%d compile Building · %s of %s\n", 40 + int(59 * f[1] / f[2]), f[1], f[2] > (pf ".tmp"); close(pf ".tmp"); system("mv -f \"" pf ".tmp\" \"" pf "\"") }
             if (n % 10 == 0 || /LINK|PCH/) print "[setup] " $1 " " $2 " " $3; fflush() ; next }
         { print }' || fail "compile or link failed; the log is $bld/ninja.log (rerun setup.sh to resume)"
     [[ -x $bld/kartframe ]] || fail "no kartframe was produced; see $bld/ninja.log"
@@ -365,7 +365,7 @@ cmd_pack() {
     if [[ -x $bin/kartframe && $(cat "$bin/kartframe.fingerprint" 2>/dev/null) == "$fp" && $bin/kartframe -nt $out/translate.done ]]; then
         step "build: already done"
     else
-        progress 40 compile "Compiling"
+        progress 40 compile "Building"
         cmd_build --profile "$id"
     fi
     progress 100 done "Ready"

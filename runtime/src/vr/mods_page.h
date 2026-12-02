@@ -23,6 +23,7 @@ struct Pack {
     std::string version; ///< the installed version
     std::string error, link;
     std::string linkLabel; ///< the link's button ("Get from the Deluxe Discord")
+    bool update = false;   ///< the catalogue has a newer release of the installed edition
     std::vector<Edition> editions;
     bool working = false; ///< a job runs now (mods/<id>/job.json)
     int percent = 0;

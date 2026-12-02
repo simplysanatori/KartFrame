@@ -121,6 +121,17 @@ def running_job(pack_id):
     return job if job and pid_alive(job.get("pid")) else None
 
 
+def of_text(done, total):
+    """"1.2 of 5.6 GB", "40 of 940 MB": the progress line's amount, in the total's unit."""
+    if total >= 1000 ** 3:
+        return f"{done / 1e9:.1f} of {total / 1e9:.1f} GB"
+    return f"{done / 1e6:.0f} of {total / 1e6:.0f} MB"
+
+
+def download_text(done, total):
+    return f"Downloading · {of_text(done, total)}" if total else "Downloading"
+
+
 def version_key(text):
     return [int(p) if p.isdigit() else 0 for p in str(text).split(".")]
 
@@ -314,6 +325,8 @@ def parse_pack(native, entries):
             # Retro Rewind's version is the feed's; others are the entry's (version, else updated).
             "version": None if feed else (entry or {}).get("version") or (entry or {}).get("updated"),
             "entry": (entry or {}).get("id"),
+            # The entry's release: a newer one than the installed pack's shows Update.
+            "release": (entry or {}).get("version") or (entry or {}).get("updated"),
             "layout": layout,
         })
     if not out:
@@ -451,7 +464,7 @@ def get_retro_rewind(pack_id, edition, sd, work, installed_version):
     if not have:
         zip_path = work / "full.zip"
         download(install_url, zip_path, lambda d, t: progress(
-            pack_id, 1 + (30 * d // t if t else 0), "download", f"Downloading {d >> 20} of {t >> 20} MB"),
+            pack_id, 1 + (30 * d // t if t else 0), "download", download_text(d, t)),
             expect_size=edition.get("size"))
         progress(pack_id, 31, "unpack", "Unpacking")
         n = extract_zip(zip_path, sd, lambda rel: rr_relative(rel, root))
@@ -494,7 +507,7 @@ def get_archive(pack_id, edition, sd, work):
         raise ModError("This pack has no direct download. Get it from its page, then use Add from file.")
     zip_path = work / "pack.zip"
     download(url, zip_path, lambda d, t: progress(
-        pack_id, 1 + (30 * d // t if t else 0), "download", f"Downloading {d >> 20} of {t >> 20} MB"),
+        pack_id, 1 + (30 * d // t if t else 0), "download", download_text(d, t)),
         expect_size=edition.get("size"))
     if edition.get("sha256"):
         progress(pack_id, 31, "check", "Checking the download")
@@ -679,7 +692,9 @@ def run_job(action, pack_id, edition_id, source_file):
                 build(pack_id)
             else:
                 progress(pack_id, 100, "done", "Ready (no new code)")
-            state = {"id": pack_id, "name": pack["name"], "edition": edition_id, "version": version,
+            # A pack from the player's own file has no release: Update is not offered for it.
+            release = None if action == "add" or (action == "update" and not state.get("release")) else edition.get("release")
+            state = {"id": pack_id, "name": pack["name"], "edition": edition_id, "version": version, "release": release,
                      "code_pul_sha256": new_pul, "code_size": code[0], "kamek": code[2],
                      "descriptor_sha256": sha256_of(mdir / "profile.yml"),
                      "build": (mdir / "bin" / "kartframe.build.txt").read_text() if (mdir / "bin" / "kartframe.build.txt").exists() else "",
@@ -774,10 +789,13 @@ def status():
         installed = (mdir / "bin" / "kartframe").is_file() and bool(state)
         error = (mdir / "error").read_text().strip() if (mdir / "error").exists() else ""
         pack = packs.get(pack_id, {})
+        ed = next((e for e in pack.get("editions", []) if e["id"] == state.get("edition")), None)
+        update = bool(installed and ed and state.get("release") and ed.get("release")
+                      and ed["install"].get("type") != "link" and ed["release"] != state["release"])
         out["packs"].append({
             "id": pack_id, "name": pack.get("name", state.get("name", pack_id)),
             "state": "working" if job else ("failed" if error else ("installed" if installed else "none")),
-            "edition": state.get("edition"), "version": state.get("version"),
+            "edition": state.get("edition"), "version": state.get("version"), "update": update,
             "progress": {"percent": int(prog[0]) if prog and prog[0].isdigit() else 0,
                          "stage": prog[1] if len(prog) > 1 else "",
                          "text": prog[2].strip() if len(prog) > 2 else ""},
@@ -803,7 +821,7 @@ def write_status(data=None):
              f"selected = {toml_str(data['selected'])}", ""]
     for p in data["packs"]:
         lines += ["[[pack]]"] + [f"{k} = {toml_str(p.get(k))}" for k in ("id", "name", "state", "edition", "version", "error", "link", "link_label")]
-        lines.append("")
+        lines += [f"update = {'true' if p.get('update') else 'false'}", ""]
         for e in p["editions"]:
             lines += ["[[pack.editions]]"] + [f"{k} = {toml_str(e.get(k))}" for k in ("id", "name", "tooltip", "format", "version")]
             lines += [f"size = {int(e['size'] or 0)}", f"direct = {'true' if e['direct'] else 'false'}", ""]

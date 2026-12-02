@@ -57,34 +57,37 @@ void Md3ModsPlay(const std::string& id) {
     if (kf::mods::WriteSelection(id)) Md3ModsRestart();
 }
 
-// A progress row: what the job does and a bar.
-Md3Row Md3ModsProgress(const kf::mods::Pack& pack) {
+// A list item: the label and its status on the left, the buttons that apply on the right.
+Md3Row Md3ModsItem(std::string label, std::string status, std::vector<kf::md3::RowAction> actions, bool error = false) {
     Md3Row row;
-    row.kind = Md3Row::Kind::Custom;
-    row.height = 64.0f;
-    const std::string text = pack.text.empty() ? std::string("Working") : pack.text;
-    const int percent = pack.percent;
-    row.support = text + " " + std::to_string(percent); // what it shows, so a change redraws it
-    row.draw = [text, percent](kf::md3::Kit& kit, const kf::md3::Rect& r) {
-        namespace Tok = kf::md3::Tok;
-        const float x0 = r.x0, x1 = r.x1;
-        kit.TextMid(x0, r.y0 + 20.0f, kf::md3::Type::Body, Tok::kOnSurface, kit.Fit(kf::md3::Type::Body, text, x1 - x0 - 72.0f));
-        kit.TextMid(x1, r.y0 + 20.0f, kf::md3::Type::Value, Tok::kOnSurfaceVariant, std::to_string(percent) + "%", 2);
-        const kf::md3::Rect track{x0, r.y0 + 42.0f, x1, r.y0 + 46.0f};
-        kit.Fill(track, 2.0f, Tok::kSurfaceContainerHighest);
-        kit.Fill({x0, track.y0, x0 + (x1 - x0) * static_cast<float>(percent) / 100.0f, track.y1}, 2.0f, Tok::kPrimary);
-    };
+    row.kind = Md3Row::Kind::Item;
+    row.label = std::move(label);
+    row.support = std::move(status);
+    row.actions = std::move(actions);
+    row.support_error = error;
     return row;
+}
+
+kf::md3::RowAction Md3ModsAction(std::string label, kf::md3::ButtonStyle style, std::function<void()> action,
+                                 std::string tooltip = {}, char32_t icon = 0, bool enabled = true) {
+    kf::md3::RowAction a;
+    a.label = std::move(label);
+    a.style = style;
+    a.action = std::move(action);
+    a.tooltip = std::move(tooltip);
+    a.icon = icon;
+    a.enabled = enabled;
+    return a;
 }
 
 void Md3ModsPackRows(std::vector<Md3Row>& rows, const kf::mods::Pack& pack, const std::string& running) {
     using kf::md3::ButtonStyle;
-    rows.push_back(Md3Section(pack.name));
     const bool installed = pack.state == "installed" || (!pack.edition.empty() && pack.state != "none");
     const int ei = Md3ModsEditionIndex(pack);
     const kf::mods::Edition* edition = ei >= 0 ? &pack.editions[static_cast<size_t>(ei)] : nullptr;
+    const std::string id = pack.id;
 
-    if (pack.editions.size() > 1) {
+    if (pack.editions.size() > 1) { // the Edition menu: its own row, above the pack's
         std::vector<std::string> names, tips;
         for (const auto& e : pack.editions) {
             names.push_back(e.name);
@@ -92,8 +95,10 @@ void Md3ModsPackRows(std::vector<Md3Row>& rows, const kf::mods::Pack& pack, cons
             if (e.size) tip += (tip.empty() ? "" : " · ") + kf::mods::SizeText(e.size);
             tips.push_back(tip);
         }
-        const std::string id = pack.id;
-        Md3Row row = Md3Menu("Edition", "", names, [ei] { return ei; },
+        // "Deluxe Edition": the pack's short name, so the row says which pack it is for.
+        std::string shortName = pack.name;
+        if (shortName.rfind("Mario Kart Wii ", 0) == 0) shortName.erase(0, 15);
+        Md3Row row = Md3Menu(shortName + " Edition", "", names, [ei] { return ei; },
                              [id, editions = pack.editions](int i) {
                                  if (i < 0 || i >= static_cast<int>(editions.size())) return;
                                  const std::string key = Md3ModsEditionKey(id);
@@ -106,67 +111,90 @@ void Md3ModsPackRows(std::vector<Md3Row>& rows, const kf::mods::Pack& pack, cons
     }
 
     if (pack.working) {
-        rows.push_back(Md3ModsProgress(pack));
-        rows.push_back(Md3Button("Cancel", 0, [id = pack.id] { kf::mods::RunHelper({"cancel", id}); }, ButtonStyle::Text));
+        // The item says what runs; the bar under it always has its percentage (0% until the first value).
+        const std::string text = pack.text.empty() ? std::string("Starting") : pack.text;
+        rows.push_back(Md3ModsItem(pack.name, text,
+                                   {Md3ModsAction("Cancel", ButtonStyle::Text, [id] { kf::mods::RunHelper({"cancel", id}); })}));
+        rows.push_back(kf::md3::ProgressRow(pack.percent));
         return;
     }
-    if (!pack.error.empty()) rows.push_back(Md3Text(pack.error));
 
-    if (g_md3Mods.picking == pack.id) {
+    const bool playing = installed && running == pack.id;
+    std::string status;
+    if (installed) {
+        status = std::string(playing ? "Playing" : "Installed") + (pack.version.empty() ? "" : ": " + pack.version);
+        if (pack.editions.size() > 1) {
+            for (const auto& e : pack.editions) {
+                if (e.id == pack.edition) status += " · " + e.name;
+            }
+        }
+    } else {
+        status = std::string("Not installed") + (edition && edition->size ? " · " + kf::mods::SizeText(edition->size) : "");
+    }
+    const bool error = !pack.error.empty();
+    if (error) status = pack.error;
+
+    if (g_md3Mods.picking == pack.id) { // Add from file: the files, each its own item
+        rows.push_back(Md3ModsItem(pack.name, "Choose a file", {Md3ModsAction("Cancel", ButtonStyle::Text, [] { g_md3Mods.picking.clear(); })}));
         const auto files = kf::mods::FileCandidates();
         if (files.empty()) rows.push_back(Md3Text("No packs or disc images in Downloads"));
         for (const auto& f : files) {
-            const std::string label = f.name + (f.folder ? "" : "  " + kf::mods::SizeText(f.size));
-            rows.push_back(Md3Button(label, 0,
-                                     [id = pack.id, path = f.path, ed = edition ? edition->id : std::string()] {
-                                         std::vector<std::string> args{"add", id, path};
-                                         if (!ed.empty()) args.insert(args.end(), {"--edition", ed});
-                                         kf::mods::RunHelper(args);
-                                         g_md3Mods.picking.clear();
-                                     },
-                                     ButtonStyle::Tonal));
+            rows.push_back(Md3ModsItem(f.name, f.folder ? std::string("Folder") : kf::mods::SizeText(f.size),
+                                       {Md3ModsAction("Add", ButtonStyle::Tonal,
+                                                      [id, path = f.path, ed = edition ? edition->id : std::string()] {
+                                                          std::vector<std::string> args{"add", id, path};
+                                                          if (!ed.empty()) args.insert(args.end(), {"--edition", ed});
+                                                          kf::mods::RunHelper(args);
+                                                          g_md3Mods.picking.clear();
+                                                      })}));
         }
-        rows.push_back(Md3Button("Cancel", 0, [] { g_md3Mods.picking.clear(); }, ButtonStyle::Text));
+        return;
+    }
+    if (g_md3Mods.removing == pack.id) {
+        rows.push_back(Md3ModsItem(pack.name, status,
+                                   {Md3ModsAction("Cancel", ButtonStyle::Text, [] { g_md3Mods.removing.clear(); }),
+                                    Md3ModsAction("Remove now", ButtonStyle::ErrorText,
+                                                  [id] { kf::mods::RunHelper({"remove", id}); g_md3Mods.removing.clear(); },
+                                                  "Saves are kept.")},
+                                   error));
         return;
     }
 
+    std::vector<kf::md3::RowAction> actions;
     const bool sameEdition = installed && edition && edition->id == pack.edition;
-    if (installed) {
-        const bool playing = running == pack.id;
-        rows.push_back(Md3Text(std::string(playing ? "Playing" : "Installed") + (pack.version.empty() ? "" : ": " + pack.version)));
-        if (!playing) rows.push_back(Md3Button("Play", Md3Icon::kPlayArrow, [id = pack.id] { Md3ModsPlay(id); }, ButtonStyle::Filled,
-                                               "Restarts the game."));
-    }
     const bool direct = edition && edition->direct;
-    if (!installed || !sameEdition) {
+    const auto addFromFile = [&] {
+        actions.push_back(Md3ModsAction("Add from file", ButtonStyle::Outlined, [id] { g_md3Mods.picking = id; },
+                                        "A Riivolution zip or folder, or your own disc image, from Downloads."));
+    };
+    const auto getIt = [&](bool switching) {
         if (direct) {
-            const std::string label = std::string(installed ? "Switch to " + edition->name : "Install") +
-                                      (edition->size ? "  " + kf::mods::SizeText(edition->size) : "");
-            rows.push_back(Md3Button(label, 0,
-                                     [id = pack.id, ed = edition->id] { kf::mods::RunHelper({"install", id, "--edition", ed}); },
-                                     installed ? ButtonStyle::Tonal : ButtonStyle::Filled, "Downloads and builds it."));
+            actions.push_back(Md3ModsAction(switching ? "Switch to " + edition->name : std::string("Install"), ButtonStyle::Filled,
+                                            [id, ed = edition->id] { kf::mods::RunHelper({"install", id, "--edition", ed}); },
+                                            "Downloads and builds it."));
         } else if (!pack.link.empty()) {
-            rows.push_back(Md3Button(pack.linkLabel.empty() ? std::string("Get the pack") : pack.linkLabel, Md3Icon::kOpenInNew,
-                                     [link = pack.link] { kf::mods::OpenLink(link); }, ButtonStyle::Tonal,
-                                     "Opens the page in the browser."));
+            actions.push_back(Md3ModsAction(pack.linkLabel.empty() ? std::string("Get the pack") : pack.linkLabel, ButtonStyle::Tonal,
+                                            [link = pack.link] { kf::mods::OpenLink(link); }, "Opens the page in the browser.",
+                                            Md3Icon::kOpenInNew));
         }
-        rows.push_back(Md3Button("Add from file", 0, [id = pack.id] { g_md3Mods.picking = id; }, ButtonStyle::Tonal,
-                                 "A Riivolution zip or folder, or your own disc image, from Downloads."));
+        addFromFile();
+    };
+    if (!installed) {
+        getIt(false);
+    } else if (!sameEdition) {
+        getIt(true);
     } else {
-        rows.push_back(Md3Button("Update", 0, [id = pack.id] { kf::mods::RunHelper({"update", id}); }, ButtonStyle::Tonal,
-                                 "Newer pack files; new code is built again."));
-    }
-    if (installed) {
-        if (g_md3Mods.removing == pack.id) {
-            rows.push_back(Md3Button("Remove now", 0, [id = pack.id] { kf::mods::RunHelper({"remove", id}); g_md3Mods.removing.clear(); },
-                                     ButtonStyle::Danger));
-            rows.push_back(Md3Button("Cancel", 0, [] { g_md3Mods.removing.clear(); }, ButtonStyle::Text));
-        } else {
-            const bool playing = running == pack.id;
-            rows.push_back(Md3Button("Remove", 0, [id = pack.id] { g_md3Mods.removing = id; }, ButtonStyle::Danger,
-                                     playing ? "Play another game first." : "Saves are kept.", !playing));
+        if (!playing) {
+            actions.push_back(Md3ModsAction("Play", ButtonStyle::Filled, [id] { Md3ModsPlay(id); }, "Restarts the game.", Md3Icon::kPlayArrow));
         }
+        if (pack.update) {
+            actions.push_back(Md3ModsAction("Update", ButtonStyle::Outlined, [id] { kf::mods::RunHelper({"update", id}); },
+                                            "Newer pack files; new code is built again."));
+        }
+        actions.push_back(Md3ModsAction("Remove", ButtonStyle::ErrorText, [id] { g_md3Mods.removing = id; },
+                                        playing ? "Play another game first." : "Saves are kept.", 0, !playing));
     }
+    rows.push_back(Md3ModsItem(pack.name, status, std::move(actions), error));
 }
 
 Md3Tab Md3ModsTab() {
@@ -197,12 +225,13 @@ Md3Tab Md3ModsTab() {
     rows.push_back(Md3Menu("Game", "Switching restarts the game.", games, [shown] { return shown; },
                            [current](int i) { g_md3Mods.pendingGame = i == current ? -1 : i; }));
     if (g_md3Mods.pendingGame >= 0) {
-        rows.push_back(Md3Button("Restart now", Md3Icon::kRestartAlt,
-                                 [id = ids[static_cast<size_t>(g_md3Mods.pendingGame)]] { Md3ModsPlay(id); },
-                                 kf::md3::ButtonStyle::Filled));
-        rows.push_back(Md3Button("Cancel", 0, [] { g_md3Mods.pendingGame = -1; }, kf::md3::ButtonStyle::Text));
+        rows.push_back(Md3ModsItem("Restart to play " + games[static_cast<size_t>(g_md3Mods.pendingGame)], "",
+                                   {Md3ModsAction("Cancel", kf::md3::ButtonStyle::Text, [] { g_md3Mods.pendingGame = -1; }),
+                                    Md3ModsAction("Restart now", kf::md3::ButtonStyle::Filled,
+                                                  [id = ids[static_cast<size_t>(g_md3Mods.pendingGame)]] { Md3ModsPlay(id); }, "",
+                                                  Md3Icon::kRestartAlt)}));
     }
-
+    if (!status.packs.empty()) rows.push_back(Md3Section("Packs"));
     for (const auto& pack : status.packs) Md3ModsPackRows(rows, pack, running);
     return tab;
 }
@@ -247,7 +276,7 @@ void RunMd3ModsRender(const std::string& dir, const std::vector<Md3Row>& header)
     }
     const auto& rows = tabs[static_cast<size_t>(modsTab)].rows;
     for (int i = 0; i < static_cast<int>(rows.size()); ++i) {
-        if (rows[static_cast<size_t>(i)].label != "Edition") continue;
+        if (rows[static_cast<size_t>(i)].kind != Md3Row::Kind::Menu || rows[static_cast<size_t>(i)].label == "Game") continue;
         kf::md3::SettingsMenu menu(kWidth, kTall, kPx);
         menu.SetActiveTab(modsTab);
         menu.Update(tabs, header, {});

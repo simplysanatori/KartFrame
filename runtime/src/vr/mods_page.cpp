@@ -84,6 +84,7 @@ void Load(Status& out, const fs::path& file) {
                 pack.error = toml::find_or<std::string>(p, "error", "");
                 pack.link = toml::find_or<std::string>(p, "link", "");
                 pack.linkLabel = toml::find_or<std::string>(p, "link_label", "");
+                pack.update = toml::find_or<bool>(p, "update", false);
                 if (p.contains("editions") && p.at("editions").is_array()) {
                     for (const auto& e : p.at("editions").as_array()) {
                         Edition ed;

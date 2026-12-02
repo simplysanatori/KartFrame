@@ -11,11 +11,14 @@
 #include <cstdio>
 #include <iostream>
 #include <string>
+#include <utility>
+#include <vector>
 
 using kf::md3::Pointer;
 using kf::md3::Row;
 using kf::md3::SettingsMenu;
 using kf::md3::Tab;
+using kf::md3::Rect;
 
 namespace {
 int g_failures = 0;
@@ -246,6 +249,79 @@ int main(int argc, char** argv) {
             page.Update(build(), {}, p);
         }
         Check(answered == 1, "a single page's button clicks");
+    }
+
+    {   // A list item with trailing buttons (the Mods tab's packs): right-aligned, 40 dp, 8 dp apart.
+        SettingsMenu page(1440, 1080, 1.8f);
+        int play = 0, update = 0, removed = 0;
+        const auto build = [&](bool remove_enabled) {
+            Row item;
+            item.kind = Row::Kind::Item;
+            item.label = "Retro Rewind";
+            item.support = "Installed: 6.13.5";
+            kf::md3::RowAction a;
+            a.label = "Play";
+            a.style = kf::md3::ButtonStyle::Filled;
+            a.action = [&] { ++play; };
+            a.tooltip = "Restarts the game.";
+            item.actions.push_back(a);
+            a.label = "Update";
+            a.style = kf::md3::ButtonStyle::Outlined;
+            a.action = [&] { ++update; };
+            item.actions.push_back(a);
+            a.label = "Remove";
+            a.style = kf::md3::ButtonStyle::ErrorText;
+            a.action = [&] { ++removed; };
+            a.enabled = remove_enabled;
+            item.actions.push_back(a);
+            return std::vector<Tab>{Tab{"Mods", 0, "Mods", {item}}};
+        };
+        page.Update(build(true), {}, none);
+        std::vector<SettingsMenu::Item> hits;
+        for (const auto& it : page.Layout(build(true), {})) {
+            if (it.part == SettingsMenu::Item::Part::Row && it.index == 0) hits.push_back(it);
+        }
+        const Rect box = page.RowBoxOf(build(true), 0);
+        bool order = hits.size() == 3;
+        for (std::size_t i = 0; order && i < hits.size(); i++) order = hits[i].segment == static_cast<int>(i);
+        Check(order, "list item: one target per button, in order");
+        if (hits.size() == 3) {
+            Check(box.H() == 72.0f && std::fabs(hits[0].rect.H() - 48.0f) < 0.01f, "list item: 72 dp, 48 dp targets");
+            Check(std::fabs(hits[1].rect.x0 - hits[0].rect.x1 - 8.0f) < 0.01f && std::fabs(hits[2].rect.x0 - hits[1].rect.x1 - 8.0f) < 0.01f,
+                  "list item: 8 dp between buttons");
+            Check(std::fabs(hits[2].rect.x1 - (box.x1 + 12.0f)) < 0.01f, "list item: a text button at the end lines its label up with the edge");
+            const float px = page.Px();
+            const auto click = [&](const Rect& r, bool enabled) {
+                Pointer p{true, r.Cx() * px, r.Cy() * px, true, 0.0f};
+                page.Update(build(enabled), {}, p);
+                p.down = false;
+                page.Update(build(enabled), {}, p);
+            };
+            click(hits[0].rect, true);
+            click(hits[1].rect, true);
+            Check(play == 1 && update == 1 && removed == 0, "list item: each button runs its own action");
+            click(hits[2].rect, false);
+            Check(removed == 0, "list item: a disabled button ignores clicks");
+            click(hits[2].rect, true);
+            Check(removed == 1, "list item: an enabled one clicks");
+        }
+    }
+
+    {   // A progress bar always has its percentage, after the bar; none yet reads 0%.
+        bool ok = true;
+        for (const auto& [in, want] : std::vector<std::pair<int, std::string>>{{42, "42%"}, {-1, "0%"}, {150, "100%"}}) {
+            const Row row = kf::md3::ProgressRow(in);
+            kf::ui::Canvas cv;
+            cv.Init(800, 100);
+            kf::md3::Kit kit(1.0f);
+            kit.Begin(cv);
+            std::vector<kf::md3::DrawnText> drawn;
+            kit.RecordText(&drawn);
+            const Rect r{24.0f, 10.0f, 600.0f, 10.0f + row.height};
+            if (row.draw) row.draw(kit, r);
+            ok = ok && drawn.size() == 1 && drawn[0].text == want && drawn[0].box.x1 <= r.x1 + 0.5f && drawn[0].box.x0 > r.x1 - 48.0f;
+        }
+        Check(ok, "progress bar: its percentage as text after the bar, 0% before the first value");
     }
 
     {   // The Steam Frame controller drawing: every part each hand has, inside the drawing.

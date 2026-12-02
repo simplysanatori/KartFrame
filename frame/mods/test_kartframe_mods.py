@@ -71,6 +71,15 @@ check("no pack for an entry without PAL, nor for another disc", "ntsc-pack" not 
 check("a newer native schema is ignored", {"retro-rewind", "deluxe-x"} <= set(km.load_catalog(live=True)))
 packs = km.load_catalog(live=False)
 
+# The progress line: "<percent> <stage> <text>", always a number first
+check("download text in the total's unit", km.download_text(1_200_000_000, 5_600_000_000) == "Downloading · 1.2 of 5.6 GB"
+      and km.download_text(40_000_000, 940_000_000) == "Downloading · 40 of 940 MB")
+_progress = km.progress
+km.MODS.mkdir(parents=True, exist_ok=True)
+(km.MODS / "p").mkdir(exist_ok=True)
+_progress("p", 21, "download", km.download_text(1_200_000_000, 5_600_000_000))
+check("the progress file starts with the percentage", (km.MODS / "p" / "progress").read_text().split(" ", 2)[:2] == ["21", "download"])
+
 # Code.pul checks
 p = TMP / "Code.pul"
 p.write_bytes(pul())
@@ -121,6 +130,7 @@ rc = km.run_job("add", "deluxe-x", "blue", str(disc))
 st = km.read_json(km.MODS / "deluxe-x" / "state.json", {})
 check("add from file: a disc edition installs", rc == 0 and st.get("edition") == "blue" and st.get("version") == "local")
 rc = km.run_job("update", "deluxe-x", None, None)
+check("a pack from the player's file offers no Update", not any(x["update"] for x in km.status()["packs"]))
 check("update leaves a pack from the player's file as it is", rc == 0 and not (km.MODS / "deluxe-x" / "error").exists()
       and km.read_json(km.MODS / "deluxe-x" / "state.json", {}).get("installed") == st.get("installed"))
 rrf = TMP / "rr-files"
@@ -132,6 +142,12 @@ rrf = TMP / "rr-files"
 (rrf / "riivolution").mkdir()
 rc = km.run_job("add", "retro-rewind", None, str(rrf))
 check("Retro Rewind from a folder keeps its own version", rc == 0 and km.read_json(km.MODS / "retro-rewind" / "state.json", {}).get("version") == "6.13.5")
+st = km.read_json(km.MODS / "retro-rewind" / "state.json", {})
+km.write_atomic(km.MODS / "retro-rewind" / "state.json", json.dumps(dict(st, release="2026-01-01")))
+rr_status = next(x for x in km.status()["packs"] if x["id"] == "retro-rewind")
+check("an older release than the entry's offers Update", rr_status["update"] is True)
+km.write_atomic(km.MODS / "retro-rewind" / "state.json", json.dumps(dict(st, release="2026-11-06")))
+check("the entry's release offers no Update", next(x for x in km.status()["packs"] if x["id"] == "retro-rewind")["update"] is False)
 km.remove("retro-rewind")
 import shutil  # noqa: E402
 shutil.rmtree(km.MODS / "deluxe-x")
