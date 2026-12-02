@@ -27,8 +27,13 @@ What is left:
 - Two and four player races (heavier; measured in the mock only: 2p 113 sets/s at 120 Hz, 6 % late).
 - 120 Hz as an option (`KARTFRAME_REFRESH_HZ=120`): known to overrun the GPU at 1728 per eye.
 
-- Eye-tracked foveated rendering (`[vr] foveated_rendering`, default Low): mock and dry run only (the desktop GPU has no
-  density maps). In the headset: the log says "the system reports eye gaze supported", "Fragment density maps: enabled",
+- Eye-tracked foveated rendering through the shading rate attachment (the Frame's default path since lane/vrs): the GPU
+  test passes on the Frame in sysmem and tiled (2x4 is clamped to 2x2 there), and mock dumps show full rate under the gaze,
+  following it down and up; GPU time is not measured in a like-for-like race (the mock's demo race changes course every
+  run). In the headset: "Shading rate attachment: enabled, 8x8", "passes with the rates" counting up; GPU time per level at
+  0.80x and 1.00x eye resolution; no shimmer at the ring edges.
+- Eye-tracked foveated rendering with density maps (`KARTFRAME_FOVEATION_PATH=fdm`, the Quest's path): mock and dry run
+  only. In the headset: the log says "the system reports eye gaze supported", "Fragment density maps: enabled",
   and "gaze valid" near 100 %; the sharp area follows the eyes with no visible lag (watch the ready delay in the
   "Foveation: gaze in" line); no shimmer at the ring edges; HUD readable at each level; GPU time A/B Off, Low, Medium and
   High at `render_scale` 1.0 and 1.3, also with `KARTFRAME_FDM_LAYER=0` and with `KARTFRAME_FDM=0` (does Off cost anything

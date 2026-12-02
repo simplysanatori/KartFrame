@@ -150,8 +150,8 @@ check "portable.txt made" test -f "$KARTFRAME_HOME/portable.txt"
 check "wrapper never uses WiiCompiled/XDG" test ! -e "$XDG_DATA_HOME/WiiCompiled"
 check "Config.toml seeded with the game path" has "$KARTFRAME_HOME/UserData/Config.toml" "dvd_root = \"$KARTFRAME_HOME/game/DATA\""
 check "vrtiming logger stopped at exit" test -z "$(pgrep -f "$W/app/tools/vrtiming.py")"
-check "defaults: foveation on, so no sysmem, no other switches" has "$S/game.log" "env FDM= TU= PACING="
-check "no sysmem logged with the reason" has "$S/launch.log" "TU_DEBUG=sysmem not set: \\[vr\\] foveated_rendering is low"
+check "defaults: sysmem (foveation through the shading rate attachment), no other switches" has "$S/game.log" "env FDM= TU=sysmem PACING="
+check "sysmem logged with the reason" has "$S/launch.log" "TU_DEBUG=sysmem (foveation low through the shading rate attachment"
 check "defaults: 90 Hz handed to the game, no render_scale override" has "$S/game.log" "PACING= HZ=90 SCALE= "
 check "defaults: the game gets the same 1728" has "$S/game.log" "^eye px: 1728\$"
 check "and logged with where it came from" has "$S/launch.log" "eye size 1728 per eye (Config.toml eye_resolution_scale 0.800000)"
@@ -197,8 +197,12 @@ run KARTFRAME_SYSMEM=0
 check "foveated_rendering off, KARTFRAME_SYSMEM=0: no sysmem" has "$S/game.log" "env FDM= TU= PACING="
 sed -i 's/^foveated_rendering = .*/foveated_rendering = "low"/' "$KARTFRAME_HOME/UserData/Config.toml"
 sleep 1
-run KARTFRAME_SYSMEM=1
-check "KARTFRAME_SYSMEM=1 forces sysmem with foveation on" has "$S/game.log" "env FDM= TU=sysmem PACING="
+run KARTFRAME_FOVEATION_PATH=fdm
+check "density maps asked for with foveation on: no sysmem" has "$S/game.log" "env FDM= TU= PACING="
+check "no sysmem logged with the reason" has "$S/launch.log" "TU_DEBUG=sysmem not set: KARTFRAME_FOVEATION_PATH=fdm with \\[vr\\] foveated_rendering low"
+sleep 1
+run KARTFRAME_FOVEATION_PATH=fdm KARTFRAME_SYSMEM=1
+check "KARTFRAME_SYSMEM=1 forces sysmem with density maps and foveation on" has "$S/game.log" "env FDM= TU=sysmem PACING="
 sleep 1
 # mismatch logged
 echo '{"steam.app.4242": {"preferredRefreshRate": 72, "framesToThrottle": 0}}' > "$KARTFRAME_VRSETTINGS"; run FAKE_VRCMD_NOWRITE=1

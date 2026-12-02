@@ -261,7 +261,24 @@ int run() {
     static const char* kBands[] = {"band 1x1", "band 1x2", "band 2x2", "band 2x4", "band 4x4"};
     for (uint32_t b = 0; b < 5; ++b) {
         const uint8_t r = fov::rate_byte(b);
-        expect_rate(t, bound, b * band, 0, (b + 1) * band, t.height, fov::rate_width(r), fov::rate_height(r), kBands[b]);
+        // A size the device does not have is clamped to a smaller one it has (Vulkan's rule); the Frame's
+        // Turnip has no 2x4 and shades that band 2x2.
+        const bool clamped24 = b == 3 && flat(t, bound, b * band, 0, (b + 1) * band, t.height, 2, 4) < 0.999 &&
+                               flat(t, bound, b * band, 0, (b + 1) * band, t.height, 2, 2) > 0.999;
+        if (clamped24) {
+            expect_rate(t, bound, b * band, 0, (b + 1) * band, t.height, 2, 2, "band 2x4, clamped to 2x2 (no 2x4 here)");
+        } else {
+            expect_rate(t, bound, b * band, 0, (b + 1) * band, t.height, fov::rate_width(r), fov::rate_height(r), kBands[b]);
+        }
+        // What the band shades as: the largest fragment whose aligned blocks are all one colour (a size the
+        // device does not have is clamped to one it has).
+        static const uint32_t kSizes[][2] = {{4, 4}, {4, 2}, {2, 4}, {2, 2}, {2, 1}, {1, 2}, {1, 1}};
+        for (const auto& size : kSizes) {
+            if (flat(t, bound, b * band, 0, (b + 1) * band, t.height, size[0], size[1]) == 1.0) {
+                std::printf("  %s shades as %ux%u\n", kBands[b], size[0], size[1]);
+                break;
+            }
+        }
     }
     expect_rate(t, plain, 0, 0, t.width, t.height, 1, 1, "the plain view (no attachment) is full rate");
 
