@@ -141,7 +141,7 @@ Switches for testing go in `~/.local/share/KartFrame/session.env`, one `NAME=val
 | `KARTFRAME_SYSMEM` | 1 turns on the GPU's direct memory rendering mode (`TU_DEBUG=sysmem`), 0 turns it off; by default it is on only while foveated rendering is off (it stops foveation working) |
 | `KARTFRAME_FDM_LAYER` | 0 disables Valve's foveation layer in the Vulkan chain, to compare |
 | `KARTFRAME_FDM` | `0` keeps the game's own fragment density maps (eye-tracked foveation) off for this launch, and their flag on every pipeline with them; `1` asks for them even without eye tracking |
-| `KARTFRAME_FDM_OFFSET` | `0` makes a new density map for each place you look, the old way, instead of one map per eye that the GPU moves under your gaze (only on a GPU with `VK_EXT_fragment_density_map_offset`) |
+| `KARTFRAME_FDM_OFFSET` | `1` moves one density map per eye under your gaze instead of making a map for each place you look (only on a GPU with `VK_EXT_fragment_density_map_offset`). Off by default for now: on the Frame the spot you look at then always gets the middle ring's resolution |
 | `KARTFRAME_EYE_GAZE` | `0` does not ask SteamVR for eye gaze: no eye-tracked foveation, and no density maps |
 | `KARTFRAME_GAZE` | `x,y` forces where you look for foveation tests, as tangents of the head's view (`0,0` straight ahead, `0.5,0.4` up and right) |
 | `KARTFRAME_END_PHASE` | `after` (default), `before`, or `off`: when in the refresh each frame is handed to SteamVR, against the compositor grid the wrapper's helper publishes. `off` hands over at the wake-up |

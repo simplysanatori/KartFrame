@@ -26,6 +26,10 @@
 #                           Neither set: Config.toml [vr] eye_resolution_scale (default 0.8). An older config with
 #                           only render_scale (a fraction of 1728) counts as render_scale x 0.8, the same pixels
 #   KARTFRAME_FDM_LAYER=0   sets DISABLE_VULKAN_FDM_INJECTION_LAYER=1 (A/B: Valve's FDM layer off)
+#   KARTFRAME_FDM_OFFSET    1 lets the game move one density map per eye under the gaze (the GPU's offset extension);
+#                           unset or 0: a map per gaze position. Off for now: Turnip reads one density per tile at a
+#                           fixed spot of the moved map, and at 1728 per eye that spot is half a tile off the gaze,
+#                           so where I look always got 2x2 (mock dump 2026-12-02, frame/DEV.md)
 #   KARTFRAME_SYSMEM        1 sets TU_DEBUG=sysmem (measured: the race holds 120 Hz at 1728 only with it), 0 leaves
 #                           Turnip in tiled mode. Unset: sysmem only while [vr] foveated_rendering is off, because
 #                           Turnip applies the fragment density maps only when it renders in tiles
@@ -76,6 +80,7 @@ if [ -f "$KFHOME/session.env" ]; then
 fi
 [ "$KARTFRAME_SENTRY_TEST_CRASH" = 1 ] && { export KARTFRAME_SENTRY_TEST_CRASH; log "KARTFRAME_SENTRY_TEST_CRASH=1: the game crashes 5 s after start (test)"; }
 [ "$KARTFRAME_FDM_LAYER" = 0 ] && { export DISABLE_VULKAN_FDM_INJECTION_LAYER=1; log "A/B: Valve FDM layer disabled"; }
+export KARTFRAME_FDM_OFFSET=${KARTFRAME_FDM_OFFSET:-0}; [ "$KARTFRAME_FDM_OFFSET" = 0 ] || log "KARTFRAME_FDM_OFFSET=$KARTFRAME_FDM_OFFSET: moved density maps"
 [ -n "$KARTFRAME_PACING" ] && { export KARTFRAME_PACING; log "KARTFRAME_PACING=$KARTFRAME_PACING"; }
 EP=${KARTFRAME_END_PHASE:-after}
 if [ "$EP" = off ] || [ "$EP" = 0 ]; then unset KARTFRAME_END_PHASE; log "KARTFRAME_END_PHASE=off: frames handed over at the wake-up"; else export KARTFRAME_END_PHASE=$EP; log "KARTFRAME_END_PHASE=$EP"; fi

@@ -354,6 +354,14 @@ with the rings in its middle, and the eye pass ends with vkCmdEndRendering2EXT a
 the gaze (multiples of 8 px). A new gaze is a new offset, not a new map: no upload, no ready delay. The colour and depth
 attachments are made with the offset flag too (Turnip's depth needs it). Log: "one moved map per eye, left eye offset
 x,y px" in the 10 s line. Without the extension the cached maps are the fallback.
+Tiles: Turnip reads one density per GMEM tile, at the tile's centre. On the Frame a 1728 eye gets 576 x 448 tiles
+(mock dump 2026-12-02 with the gaze at 1160,528: one 576 x 448 tile pair at 2x2 around it, everything else 4x4). With
+moved maps Turnip slides the tiles with the offset, so every tile samples the same map spots, tile/2 + k x tile; the
+rings sit at 1728, which is a tile edge across, so the tile under the gaze always samples 288,160 px off it: 2x2 where
+I look, every time, on High (inner ring 173 px). Cached maps: full rate where I look for about 38 % of gaze positions,
+2x2 for the rest. So the wrapper keeps KARTFRAME_FDM_OFFSET at 0 (the game's own default is on). The fix is to put the
+rings on a tile centre (tile size from VK_QCOM_tile_properties, if the Frame's Turnip exposes it: its library names it) or to size the inner ring to cover
+half a tile's diagonal.
 
 ## Settings menu
 One Material 3 menu (`runtime/src/md3`, ported from Azahar VR) on the headset panel (left X + Y, or hold View) and in the
