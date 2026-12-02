@@ -175,16 +175,20 @@ inline Centre centre_texel(float u, float v, uint32_t eyeWidth, uint32_t eyeHeig
 
 // What a map is built from: the eye target's size, the texel size, the ring parameters and the centre.
 // Two equal keys build the same map (the density cache's key, aurora.cpp densityKey).
+// An offset map (offset == true, centre unused) is the one map of an eye target and ring setting when
+// the device moves maps per render pass (VK_EXT_fragment_density_map_offset): twice the eye's size,
+// its rings round its middle, moved under the gaze by offset_for (build_offset_map).
 struct MapKey {
   uint32_t width = 0;
   uint32_t height = 0;
   uint32_t texel = 0;
   Params params{};
   Centre centre{};
+  bool offset = false;
   bool operator==(const MapKey&) const = default;
   // The same eye target and texel size, so a map of the one can be bound to the other's view.
   bool same_target(const MapKey& other) const noexcept {
-    return width == other.width && height == other.height && texel == other.texel;
+    return width == other.width && height == other.height && texel == other.texel && offset == other.offset;
   }
 };
 
@@ -195,10 +199,16 @@ struct Map {
   std::vector<uint8_t> rg8;
 };
 
+inline void build_offset_map(const MapKey& key, Map& map);
+
 // The map for an eye of key.width by key.height pixels, key.texel pixels per map texel, with the rings
 // of key.params around the centre of texel key.centre. The map covers the whole eye, its last row and
-// column possibly overhanging it.
+// column possibly overhanging it. An offset key builds the offset map instead.
 inline void build(const MapKey& key, Map& map) {
+  if (key.offset) {
+    build_offset_map(key, map);
+    return;
+  }
   map.width = map_size(key.width, key.texel);
   map.height = map_size(key.height, key.texel);
   map.rg8.assign(static_cast<size_t>(map.width) * map.height * 2, kFullDensity);
@@ -223,6 +233,59 @@ inline void build(const MapKey& key, Map& map) {
       texelBytes[1] = value.y;
     }
   }
+}
+
+// The offset map: twice the eye's map in each direction, rings round its middle point (offset_centre),
+// whose distances are measured in the eye's own half width and height as in build. The framebuffer
+// pixel p reads the map at p - offset; with offset_for's offset the middle point lands under the gaze,
+// and every pixel of the eye reads inside the map for any gaze up to half an eye past an edge.
+inline uint32_t offset_map_size(uint32_t pixels, uint32_t texel) noexcept { return 2 * map_size(pixels, texel); }
+inline float offset_centre(uint32_t pixels, uint32_t texel) noexcept {
+  return static_cast<float>(map_size(pixels, texel) * texel);
+}
+
+inline void build_offset_map(const MapKey& key, Map& map) {
+  map.width = offset_map_size(key.width, key.texel);
+  map.height = offset_map_size(key.height, key.texel);
+  map.rg8.assign(static_cast<size_t>(map.width) * map.height * 2, kFullDensity);
+  if (key.params.level == 0 || key.width == 0 || key.height == 0 || key.texel == 0) {
+    return;
+  }
+  const float t = static_cast<float>(key.texel);
+  const float halfW = 0.5f * static_cast<float>(key.width);
+  const float halfH = 0.5f * static_cast<float>(key.height);
+  const float cx = offset_centre(key.width, key.texel);
+  const float cy = offset_centre(key.height, key.texel);
+  for (uint32_t y = 0; y < map.height; ++y) {
+    const float dy = ((static_cast<float>(y) + 0.5f) * t - cy) / halfH;
+    for (uint32_t x = 0; x < map.width; ++x) {
+      const float dx = ((static_cast<float>(x) + 0.5f) * t - cx) / halfW;
+      const Density value = density_at(key.params, std::sqrt(dx * dx + dy * dy));
+      uint8_t* texelBytes = &map.rg8[(static_cast<size_t>(y) * map.width + x) * 2];
+      texelBytes[0] = value.x;
+      texelBytes[1] = value.y;
+    }
+  }
+}
+
+// The per-pass offset, in pixels, that puts the offset map's middle under the gaze (u, v): the gaze
+// pixel minus the middle, to the nearest multiple of the device's granularity. The gaze is clamped to
+// half an eye past each edge, as centre_texel does.
+struct Offset {
+  int32_t x = 0;
+  int32_t y = 0;
+  bool operator==(const Offset&) const = default;
+};
+inline int32_t round_to_multiple(float value, uint32_t step) noexcept {
+  const float s = static_cast<float>(std::max(step, 1u));
+  return static_cast<int32_t>(std::lround(value / s)) * static_cast<int32_t>(std::max(step, 1u));
+}
+inline Offset offset_for(float u, float v, uint32_t eyeWidth, uint32_t eyeHeight, uint32_t texel, uint32_t granularityX,
+                         uint32_t granularityY) noexcept {
+  const float px = std::clamp(u, -0.5f, 1.5f) * static_cast<float>(eyeWidth);
+  const float py = std::clamp(v, -0.5f, 1.5f) * static_cast<float>(eyeHeight);
+  return {round_to_multiple(px - offset_centre(eyeWidth, texel), granularityX),
+          round_to_multiple(py - offset_centre(eyeHeight, texel), granularityY)};
 }
 
 } // namespace aurora::gfx::foveation

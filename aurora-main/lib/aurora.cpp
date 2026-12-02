@@ -673,6 +673,8 @@ struct StereoEyeTarget {
   uint64_t densityMap = 0;
   gfx::foveation::MapKey densityKey{};
   gfx::foveation::MapCache densityCache;
+  // With moved maps (webgpu::fdm::offsets_available) the eye has one map, and this is where it sits.
+  gfx::foveation::Offset densityOffset{};
 
   const webgpu::TextureWithSampler& output() const noexcept { return resolvedColor.texture ? resolvedColor : color; }
 };
@@ -754,6 +756,8 @@ void ensure_stereo_eye_target(uint32_t eyeIndex, uint32_t width, uint32_t height
 
   release_eye_density_map(target);
   target = {};
+  // Every attachment of an eye pass whose map is moved needs the offset flag (webgpu/fdm.hpp).
+  const webgpu::fdm::OffsetImages offsetImages(samples == 1);
   target.color = webgpu::create_render_texture(width, height, samples > 1);
   if (samples > 1) {
     target.resolvedColor = webgpu::create_render_texture(target.color.size.width, target.color.size.height, false);
@@ -783,7 +787,8 @@ void ensure_stereo_eye_target(uint32_t eyeIndex, uint32_t width, uint32_t height
 
 // KARTFRAME_FDM_DRYRUN=1 (test only, a device without density maps): the maps are built on the CPU and
 // keyed and cached as on the headset, each "ready" at the next frame, but never uploaded or bound, so a
-// desktop or mock run exercises the gaze-to-map path and its log line.
+// desktop or mock run exercises the gaze-to-map path and its log line. KARTFRAME_FDM_DRYRUN=2 does the
+// same for moved maps (one offset map per eye, offsets in steps of 8 pixels like Turnip's).
 struct DryRunMaps {
   uint64_t next = 1;
   uint64_t create(const gfx::foveation::MapKey& key) {
@@ -794,13 +799,15 @@ struct DryRunMaps {
   bool ready(uint64_t) { return true; }
   void release(uint64_t) {}
 };
-bool fdm_dry_run() noexcept {
-  static const bool dry = [] {
+int fdm_dry_run_mode() noexcept {
+  static const int mode = [] {
     const char* env = std::getenv("KARTFRAME_FDM_DRYRUN");
-    return env != nullptr && env[0] == '1';
+    return env != nullptr && (env[0] == '1' || env[0] == '2') ? env[0] - '0' : 0;
   }();
-  return dry;
+  return mode;
 }
+bool fdm_dry_run() noexcept { return fdm_dry_run_mode() != 0; }
+constexpr uint32_t kDryRunOffsetGranularity = 8;
 
 // Eye-tracked foveation's log: every 10 s what the eyes did
 // (frames with and without a gaze, the density maps made, reused and evicted, how long an upload took
@@ -813,6 +820,8 @@ struct FoveationLog {
   uint64_t outsideFrames = 0;
   uint64_t bindFailures = 0;
   gfx::foveation::Centre leftCentre{};
+  gfx::foveation::Offset leftOffset{};
+  bool offsets = false;
   gfx::foveation::MapCache::Stats maps{};
 
   void add(const gfx::foveation::MapCache::Stats& s) {
@@ -844,13 +853,15 @@ struct FoveationLog {
       Log.info("Foveation: gaze in {} of {} eye frames ({} outside the eye, {} without a gaze); maps {} made, "
                "{} reused, {} evicted, {} failed; ready after {:.1f} ms on average, {:.1f} ms at most; {} eye "
                "frames on the previous texel's map; eyes foveated in one pass {}, split (full rate) {}; left eye "
-               "gaze texel {},{} of {}x{}{}{}",
+               "gaze texel {},{} of {}x{}{}{}{}",
                gazeFrames, gazeFrames + noGazeFrames + outsideFrames, outsideFrames, noGazeFrames, maps.created,
                maps.reused, maps.evicted, maps.failed,
                maps.readyCount > 0 ? maps.readyTotalMs / static_cast<double>(maps.readyCount) : 0.0,
                maps.readyMaxMs, maps.trailing, foveated, split, leftCentre.x, leftCentre.y,
                gfx::foveation::map_size(g_stereoEyeTargets[0].densityKey.width, g_stereoEyeTargets[0].densityKey.texel),
                gfx::foveation::map_size(g_stereoEyeTargets[0].densityKey.height, g_stereoEyeTargets[0].densityKey.texel),
+               offsets ? fmt::format("; one moved map per eye, left eye offset {},{} px", leftOffset.x, leftOffset.y)
+                       : std::string{},
                bindFailures > 0 ? fmt::format("; {} binds refused", bindFailures) : std::string{},
                fdm_dry_run() && !webgpu::fdm::available() ? " (KARTFRAME_FDM_DRYRUN: built, never bound)" : "");
     }
@@ -892,19 +903,32 @@ wgpu::TextureView foveated_eye_view(uint32_t eyeIndex, const AuroraStereoFrame& 
   const uint32_t texel = dryRun ? 32u : webgpu::fdm::texel_size();
   const uint32_t width = target.color.size.width;
   const uint32_t height = target.color.size.height;
+  // Moved maps: one map per eye and ring setting, which the gaze moves per render pass, so a new gaze
+  // shows in the very pass it was sampled for, with no upload to wait for.
+  const bool offsets = dryRun ? fdm_dry_run_mode() == 2 : webgpu::fdm::offsets_available();
+  const gfx::foveation::Centre gazeTexel = gfx::foveation::centre_texel(u, v, width, height, texel);
   target.densityKey = gfx::foveation::MapKey{
       .width = width,
       .height = height,
       .texel = texel,
       .params = params,
-      .centre = gfx::foveation::centre_texel(u, v, width, height, texel),
+      .centre = offsets ? gfx::foveation::Centre{} : gazeTexel,
+      .offset = offsets,
   };
+  const gfx::foveation::Offset offset =
+      offsets ? gfx::foveation::offset_for(u, v, width, height, texel,
+                                           dryRun ? kDryRunOffsetGranularity : webgpu::fdm::offset_granularity_x(),
+                                           dryRun ? kDryRunOffsetGranularity : webgpu::fdm::offset_granularity_y())
+              : gfx::foveation::Offset{};
   if (eyeIndex == 0) {
-    g_foveationLog.leftCentre = target.densityKey.centre;
+    g_foveationLog.leftCentre = gazeTexel;
+    g_foveationLog.leftOffset = offset;
+    g_foveationLog.offsets = offsets;
   }
   if (dryRun) {
     static DryRunMaps dry;
     target.densityCache.select(target.densityKey, std::chrono::steady_clock::now(), dry);
+    target.densityOffset = offset;
     return {};
   }
   if (!target.foveatedView) {
@@ -918,6 +942,20 @@ wgpu::TextureView foveated_eye_view(uint32_t eyeIndex, const AuroraStereoFrame& 
   const uint64_t map = target.densityCache.select(target.densityKey, std::chrono::steady_clock::now(), maps);
   if (map == 0) {
     return {};
+  }
+  if (offsets) {
+    if (map != target.densityMap || offset != target.densityOffset) {
+      if (!webgpu::fdm::bind_offset(target.foveatedView, map, offset.x, offset.y)) {
+        if (g_foveationLog.bindFailures++ == 0) {
+          Log.warn("{} eye foveation: the {}x{} eye's moved density map could not be bound at {},{}",
+                   eyeIndex == 0 ? "Left" : "Right", width, height, offset.x, offset.y);
+        }
+        return {};
+      }
+      target.densityMap = map;
+      target.densityOffset = offset;
+    }
+    return target.foveatedView;
   }
   if (map != target.densityMap) {
     if (!webgpu::fdm::bind(target.foveatedView, map)) {

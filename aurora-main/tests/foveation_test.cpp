@@ -207,6 +207,132 @@ TEST(Foveation, ReadsTheFieldOfViewBackFromTheEyeProjection) {
   EXPECT_EQ(fallback.tanUp, 1.0f);
 }
 
+// The Frame's left eye as SteamVR reported it in the 2026-12-02 crash session (degrees left, right, up,
+// down: -59.08 50.39 49.47 -60.00): far more room below than above, so straight ahead is well above
+// the image's middle row.
+EyeFov frame_left_eye() {
+  return EyeFov{.tanLeft = std::tan(-59.08f * kDegrees),
+                .tanRight = std::tan(50.39f * kDegrees),
+                .tanDown = std::tan(-60.00f * kDegrees),
+                .tanUp = std::tan(49.47f * kDegrees)};
+}
+
+// Looking up moves the rings up the image (row 0 is the top, as the eye's projection rasterises it:
+// tanUp lands on NDC +1, which WebGPU puts on framebuffer row 0), looking down moves them down.
+TEST(Foveation, LookingUpPutsTheRingsHigherOnTheFramesEye) {
+  const EyeFov fov = frame_left_eye();
+  const uint32_t eye = 1728;
+  float u = 0.f, v = 0.f;
+  ASSERT_TRUE(gaze_uv(fov, 0.f, 0.f, u, v));
+  const int ahead = centre_texel(u, v, eye, eye, kTexel).y;
+  EXPECT_EQ(ahead, 21); // tanUp / (tanUp - tanDown) = 0.403 of 54 rows
+  ASSERT_TRUE(gaze_uv(fov, 0.f, std::tan(20.f * kDegrees), u, v));
+  const int up = centre_texel(u, v, eye, eye, kTexel).y;
+  ASSERT_TRUE(gaze_uv(fov, 0.f, std::tan(-20.f * kDegrees), u, v));
+  const int down = centre_texel(u, v, eye, eye, kTexel).y;
+  EXPECT_LT(up, ahead);
+  EXPECT_GT(down, ahead);
+  EXPECT_EQ(up, 14);
+  EXPECT_EQ(down, 28);
+  // The headset log's pairing: rows 23 to 27 of 54 are gazes 4 to 16 degrees below straight ahead
+  // (vertical tangents -0.07 to -0.30), which is what the logged tangents (-0.04 to -0.53) said.
+  ASSERT_TRUE(gaze_uv(fov, 0.f, -0.07f, u, v));
+  EXPECT_EQ(centre_texel(u, v, eye, eye, kTexel).y, 23);
+  ASSERT_TRUE(gaze_uv(fov, 0.f, -0.30f, u, v));
+  EXPECT_EQ(centre_texel(u, v, eye, eye, kTexel).y, 27);
+  // And right is right.
+  ASSERT_TRUE(gaze_uv(fov, std::tan(20.f * kDegrees), 0.f, u, v));
+  const int right = centre_texel(u, v, eye, eye, kTexel).x;
+  ASSERT_TRUE(gaze_uv(fov, 0.f, 0.f, u, v));
+  EXPECT_GT(right, centre_texel(u, v, eye, eye, kTexel).x);
+}
+
+// Turnip's reading of a map (tu_fragment_density_map_sample, tu_calc_frag_area): one sample per bin at
+// the bin's centre minus the offset, texels of 2^clamp(log2ceil(framebuffer / map), 5, 10) pixels,
+// clamped to the map's edge.
+Density turnip_sample(const Map& map, uint32_t fbWidth, uint32_t fbHeight, int32_t x, int32_t y, Offset offset) {
+  const auto shift = [](uint32_t fb, uint32_t texels) {
+    const uint32_t ratio = std::max(fb / std::max(texels, 1u), 1u);
+    uint32_t log = 0;
+    while ((1u << log) < ratio) ++log;
+    return std::clamp(log, 5u, 10u);
+  };
+  const int32_t i = std::clamp((x - offset.x) >> shift(fbWidth, map.width), 0, int32_t(map.width) - 1);
+  const int32_t j = std::clamp((y - offset.y) >> shift(fbHeight, map.height), 0, int32_t(map.height) - 1);
+  return at(map, uint32_t(i), uint32_t(j));
+}
+
+TEST(FoveationOffset, MapIsTwiceTheEyeWithItsRingsInTheMiddle) {
+  const MapKey key{.width = kWidth, .height = kHeight, .texel = kTexel, .params = preset(3), .offset = true};
+  const Map map = build_map(key);
+  EXPECT_EQ(map.width, 2 * map_size(kWidth, kTexel));
+  EXPECT_EQ(map.height, 2 * map_size(kHeight, kTexel));
+  // Full rate round the middle, the outer rate at the edges.
+  EXPECT_EQ(at(map, map.width / 2, map.height / 2), Density{});
+  EXPECT_EQ(at(map, map.width / 2 - 1, map.height / 2 - 1), Density{});
+  EXPECT_EQ(at(map, 0, 0), rate_density(4));
+  EXPECT_EQ(at(map, map.width - 1, map.height - 1), rate_density(4));
+  // Turnip still reads it at 32 pixels a texel, not at the 16 that would fit the eye.
+  EXPECT_EQ(kWidth / map.width, 16u);
+}
+
+// For gazes all over the eye and past its edges, the pixel under the gaze is shaded fully and a pixel
+// beyond the middle ring coarsely, as the per-gaze maps do, and offsets are multiples of 8.
+TEST(FoveationOffset, MovedMapPutsFullRateUnderTheGaze) {
+  const Params params = preset(3);
+  const MapKey key{.width = kWidth, .height = kHeight, .texel = kTexel, .params = params, .offset = true};
+  const Map map = build_map(key);
+  for (const float u : {-0.4f, 0.0f, 0.13f, 0.5f, 0.77f, 1.0f, 1.4f}) {
+    for (const float v : {-0.4f, 0.0f, 0.31f, 0.5f, 0.9f, 1.0f, 1.4f}) {
+      const Offset offset = offset_for(u, v, kWidth, kHeight, kTexel, 8, 8);
+      EXPECT_EQ(offset.x % 8, 0);
+      EXPECT_EQ(offset.y % 8, 0);
+      const int32_t gx = static_cast<int32_t>(std::lround(u * kWidth));
+      const int32_t gy = static_cast<int32_t>(std::lround(v * kHeight));
+      // Under the gaze (when it is on the eye): full rate.
+      if (gx >= 0 && gx < int32_t(kWidth) && gy >= 0 && gy < int32_t(kHeight)) {
+        EXPECT_EQ(turnip_sample(map, kWidth, kHeight, gx, gy, offset), Density{}) << u << "," << v;
+      }
+      // Every pixel of the eye: the density the per-gaze map gives it, give or take one texel at a
+      // ring's edge (the moved map's rings are not snapped to the eye's texel grid).
+      const Map reference = build_map(key_at(params, u, v));
+      int differ = 0;
+      for (uint32_t y = 16; y < kHeight; y += 32) {
+        for (uint32_t x = 16; x < kWidth; x += 32) {
+          const Density moved = turnip_sample(map, kWidth, kHeight, int32_t(x), int32_t(y), offset);
+          if (!(moved == at(reference, x / kTexel, y / kTexel))) ++differ;
+        }
+      }
+      // Ring boundaries only: a few percent of the eye's texels.
+      EXPECT_LT(differ, int(map_size(kWidth, kTexel) * map_size(kHeight, kTexel) / 12)) << u << "," << v;
+    }
+  }
+}
+
+TEST(FoveationOffset, OffsetFollowsTheGazePixelBySmallSteps) {
+  // A gaze moving 3 pixels at a time moves the map by 8-pixel steps, never by a 32-pixel texel.
+  Offset previous = offset_for(0.5f, 0.5f, kWidth, kHeight, kTexel, 8, 8);
+  for (int step = 1; step < 100; ++step) {
+    const float u = 0.5f + 3.f * step / kWidth;
+    const Offset now = offset_for(u, 0.5f, kWidth, kHeight, kTexel, 8, 8);
+    EXPECT_LE(std::abs(now.x - previous.x), 8);
+    EXPECT_EQ(now.y, previous.y);
+    previous = now;
+  }
+  // Straight down the middle of a 1728 eye: the gaze pixel 864 minus the map's middle 1728.
+  EXPECT_EQ(offset_for(0.5f, 0.5f, 1728, 1728, kTexel, 8, 8), (Offset{-864, -864}));
+}
+
+TEST(FoveationOffset, OneMapPerTargetAndRings) {
+  const MapKey a{.width = kWidth, .height = kHeight, .texel = kTexel, .params = preset(3), .offset = true};
+  MapKey b = a;
+  b.params = preset(2);
+  EXPECT_FALSE(a == b);
+  EXPECT_TRUE(a.same_target(b));
+  // A per-gaze map of the same eye is another target: never bound in its place.
+  EXPECT_FALSE(a.same_target(key_at(preset(3), 0.5f, 0.5f)));
+}
+
 // A device stand-in: maps become ready `latency` polls after they were made.
 struct FakeMaps {
   int latency = 1;

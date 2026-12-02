@@ -469,6 +469,24 @@ add_executable(mkw_foveation_gaze_tests tests/foveation_gaze_tests.cpp)
 target_include_directories(mkw_foveation_gaze_tests PRIVATE "${CMAKE_CURRENT_LIST_DIR}/include")
 target_compile_features(mkw_foveation_gaze_tests PRIVATE cxx_std_20)
 add_test(NAME mkw_foveation_gaze_tests COMMAND mkw_foveation_gaze_tests)
+# The density maps' memory (aurora-main/patches/dawn/aurora_fdm.inc, the 2026-12-02 headset crash),
+# through the patched Dawn's test mode on this machine's Vulkan device; exit 77 = skipped.
+if(MKW_PLATFORM_LINUX AND EXISTS "${MKW_DAWN_PACKAGE_DIR}/aurora-dawn.json")
+  file(READ "${MKW_DAWN_PACKAGE_DIR}/aurora-dawn.json" _mkw_dawn_manifest)
+  string(JSON _mkw_dawn_fdm_abi ERROR_VARIABLE _mkw_dawn_manifest_error GET "${_mkw_dawn_manifest}" AuroraFdmAbi)
+  if(NOT _mkw_dawn_manifest_error AND _mkw_dawn_fdm_abi GREATER_EQUAL 2)
+    if(NOT TARGET dawn::webgpu_dawn)
+      find_package(Dawn REQUIRED CONFIG PATHS "${MKW_DAWN_PACKAGE_DIR}/lib/cmake/Dawn" NO_DEFAULT_PATH
+                   NO_CMAKE_FIND_ROOT_PATH)
+    endif()
+    add_executable(mkw_fdm_allocation_tests tests/fdm_allocation_tests.cpp)
+    target_include_directories(mkw_fdm_allocation_tests PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../aurora-main/include")
+    target_link_libraries(mkw_fdm_allocation_tests PRIVATE dawn::webgpu_dawn)
+    target_compile_features(mkw_fdm_allocation_tests PRIVATE cxx_std_20)
+    add_test(NAME mkw_fdm_allocation_tests COMMAND mkw_fdm_allocation_tests)
+    set_tests_properties(mkw_fdm_allocation_tests PROPERTIES SKIP_RETURN_CODE 77)
+  endif()
+endif()
 # Resident geometry (lane AC): aurora's geometry cache is self-contained, so its validation and block
 # bookkeeping are checked here without a GPU.
 add_executable(mkw_geometry_cache_tests tests/geometry_cache_tests.cpp

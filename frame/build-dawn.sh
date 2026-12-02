@@ -122,7 +122,7 @@ cat > "$PACKAGE/aurora-dawn.json" <<JSON
   "SourceSha256": "$ARCHIVE_SHA256",
   "PatchSha256": "$PATCH_HASH",
   "AuroraVulkanAbi": 1,
-  "AuroraFdmAbi": 1,
+  "AuroraFdmAbi": 2,
   "Target": "linux-aarch64",
   "Compiler": "$CC_ID",
   "Flags": "${FLAGS[*]}",

@@ -3,7 +3,8 @@
 - The versioned native Vulkan ABI (aurora_vulkan_interop.inc): the OpenXR runtime creates Dawn's
   Vulkan instance and device, used by the Windows Vulkan OpenXR binding.
 - Fragment density maps (aurora_fdm.inc): VK_EXT_fragment_density_map on Aurora's immersive eye
-  render passes, used by the Quest build.
+  render passes, and VK_EXT_fragment_density_map_offset to move a bound map per pass (Quest and
+  Steam Frame builds).
 
 Every edit is anchored on Dawn source text, asserts that the anchor exists, and is skipped when it
 is already applied, so the script can run again on a patched tree.
@@ -78,21 +79,27 @@ if '#include "aurora_fdm.inc"' not in s:
     write(p, s + '#include "aurora_fdm.inc"\n')
 
 insert(vulkan / "VulkanExtensions.h", "    RasterizationOrderAttachmentAccess,\n",
-       "    FragmentDensityMap,\n")
+       "    FragmentDensityMap,\n    FragmentDensityMapOffset,\n")
 insert(vulkan / "VulkanExtensions.cpp",
        '    {DeviceExt::RasterizationOrderAttachmentAccess, "VK_EXT_rasterization_order_attachment_access"},\n',
-       '    {DeviceExt::FragmentDensityMap, "VK_EXT_fragment_density_map"},\n')
+       '    {DeviceExt::FragmentDensityMap, "VK_EXT_fragment_density_map"},\n'
+       '    {DeviceExt::FragmentDensityMapOffset, "VK_EXT_fragment_density_map_offset"},\n')
 insert(vulkan / "VulkanExtensions.cpp", "            case DeviceExt::EnumCount:\n",
        "            // Aurora only attaches maps to dynamic rendering passes (aurora_fdm.inc).\n"
        "            case DeviceExt::FragmentDensityMap:\n"
        "                hasDependencies = HasDep(DeviceExt::DynamicRendering);\n"
+       "                break;\n"
+       "            case DeviceExt::FragmentDensityMapOffset:\n"
+       "                hasDependencies = HasDep(DeviceExt::FragmentDensityMap);\n"
        "                break;\n\n",
        after=False)
 
 insert(vulkan / "VulkanInfo.h", "    VkPhysicalDeviceExtendedDynamicStateFeaturesEXT extendedDynamicStateFeatures;\n",
-       "    VkPhysicalDeviceFragmentDensityMapFeaturesEXT fragmentDensityMapFeatures;\n")
+       "    VkPhysicalDeviceFragmentDensityMapFeaturesEXT fragmentDensityMapFeatures;\n"
+       "    VkPhysicalDeviceFragmentDensityMapOffsetFeaturesEXT fragmentDensityMapOffsetFeatures;\n")
 insert(vulkan / "VulkanInfo.h", "    VkPhysicalDeviceDrmPropertiesEXT drmProperties;\n",
-       "    VkPhysicalDeviceFragmentDensityMapPropertiesEXT fragmentDensityMapProperties;\n")
+       "    VkPhysicalDeviceFragmentDensityMapPropertiesEXT fragmentDensityMapProperties;\n"
+       "    VkPhysicalDeviceFragmentDensityMapOffsetPropertiesEXT fragmentDensityMapOffsetProperties;\n")
 insert(vulkan / "VulkanInfo.cpp",
        "    // Use vkGetPhysicalDevice{Features,Properties}2 if required to gather information about\n",
        "    if (info.extensions[DeviceExt::FragmentDensityMap]) {\n"
@@ -100,6 +107,12 @@ insert(vulkan / "VulkanInfo.cpp",
        "                          VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FRAGMENT_DENSITY_MAP_FEATURES_EXT);\n"
        "        propertiesChain.Add(&info.fragmentDensityMapProperties,\n"
        "                            VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FRAGMENT_DENSITY_MAP_PROPERTIES_EXT);\n"
+       "    }\n"
+       "    if (info.extensions[DeviceExt::FragmentDensityMapOffset]) {\n"
+       "        featuresChain.Add(&info.fragmentDensityMapOffsetFeatures,\n"
+       "                          VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FRAGMENT_DENSITY_MAP_OFFSET_FEATURES_EXT);\n"
+       "        propertiesChain.Add(&info.fragmentDensityMapOffsetProperties,\n"
+       "                            VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FRAGMENT_DENSITY_MAP_OFFSET_PROPERTIES_EXT);\n"
        "    }\n\n",
        after=False)
 
@@ -111,6 +124,9 @@ insert(vulkan / "DeviceVk.cpp", "    usedKnobs.extensions = mDeviceInfo.extensio
        "    if (!AuroraFdmWanted(mDeviceInfo, IsToggleEnabled(Toggle::VulkanUseDynamicRendering) &&\n"
        "                                          !HasFeature(Feature::DawnLoadResolveTexture))) {\n"
        "        usedKnobs.extensions.set(DeviceExt::FragmentDensityMap, false);\n"
+       "    }\n"
+       "    if (!usedKnobs.extensions[DeviceExt::FragmentDensityMap] || !AuroraFdmOffsetWanted(mDeviceInfo)) {\n"
+       "        usedKnobs.extensions.set(DeviceExt::FragmentDensityMapOffset, false);\n"
        "    }\n")
 insert(vulkan / "DeviceVk.cpp",
        "        usedKnobs.extendedDynamicStateFeatures = mDeviceInfo.extendedDynamicStateFeatures;\n"
@@ -122,6 +138,10 @@ insert(vulkan / "DeviceVk.cpp",
        "        // Aurora's maps are immutable, read when a render pass is recorded.\n"
        "        usedKnobs.fragmentDensityMapFeatures.fragmentDensityMapDynamic = VK_FALSE;\n"
        "        featuresChain.Add(&usedKnobs.fragmentDensityMapFeatures);\n"
+       "    }\n"
+       "    if (usedKnobs.HasExt(DeviceExt::FragmentDensityMapOffset)) {\n"
+       "        usedKnobs.fragmentDensityMapOffsetFeatures = mDeviceInfo.fragmentDensityMapOffsetFeatures;\n"
+       "        featuresChain.Add(&usedKnobs.fragmentDensityMapOffsetFeatures);\n"
        "    }\n")
 insert(vulkan / "DeviceVk.cpp", "    mStaticSamplerCache.clear();\n",
        "\n    AuroraFdmDestroy(this);\n")
@@ -140,16 +160,35 @@ insert(vulkan / "CommandBufferVk.cpp", "    // TODO(crbug.com/463893794): Handle
        "    // Aurora: the fragment density map bound to the first color attachment's view\n"
        "    // (aurora_fdm.inc).\n"
        "    VkRenderingFragmentDensityMapAttachmentInfoEXT fragmentDensityMap;\n"
-       "    if (attachmentMask[ColorAttachmentIndex(uint8_t(0))]) {\n"
-       "        const ::VkImageView densityMap = AuroraFdmViewFor(\n"
-       "            device, renderPass->colorAttachments[ColorAttachmentIndex(uint8_t(0))].view.Get());\n"
-       "        if (densityMap != VK_NULL_HANDLE) {\n"
-       "            fragmentDensityMap.sType =\n"
-       "                VK_STRUCTURE_TYPE_RENDERING_FRAGMENT_DENSITY_MAP_ATTACHMENT_INFO_EXT;\n"
-       "            fragmentDensityMap.pNext = renderInfo.pNext;\n"
-       "            fragmentDensityMap.imageView = densityMap;\n"
-       "            fragmentDensityMap.imageLayout = VK_IMAGE_LAYOUT_FRAGMENT_DENSITY_MAP_OPTIMAL_EXT;\n"
-       "            renderInfo.pNext = &fragmentDensityMap;\n"
-       "        }\n"
+       "    const ::VkImageView densityMap = AuroraFdmViewFor(\n"
+       "        device, attachmentMask[ColorAttachmentIndex(uint8_t(0))]\n"
+       "                    ? renderPass->colorAttachments[ColorAttachmentIndex(uint8_t(0))].view.Get()\n"
+       "                    : nullptr);\n"
+       "    if (densityMap != VK_NULL_HANDLE) {\n"
+       "        fragmentDensityMap.sType = VK_STRUCTURE_TYPE_RENDERING_FRAGMENT_DENSITY_MAP_ATTACHMENT_INFO_EXT;\n"
+       "        fragmentDensityMap.pNext = renderInfo.pNext;\n"
+       "        fragmentDensityMap.imageView = densityMap;\n"
+       "        fragmentDensityMap.imageLayout = VK_IMAGE_LAYOUT_FRAGMENT_DENSITY_MAP_OPTIMAL_EXT;\n"
+       "        renderInfo.pNext = &fragmentDensityMap;\n"
        "    }\n\n",
        after=False)
+# Aurora: a pass whose map has an offset ends with vkCmdEndRendering2EXT (aurora_fdm.inc).
+s = read(vulkan / "CommandBufferVk.cpp")
+old = "        device->fn.CmdEndRenderingKHR(commands);\n"
+new = ("        if (!AuroraFdmEndRendering(device, commands)) {\n"
+       "            device->fn.CmdEndRenderingKHR(commands);\n"
+       "        }\n")
+if new not in s:
+    assert s.count(old) == 1, "CommandBufferVk.cpp: expected one CmdEndRenderingKHR"
+    write(vulkan / "CommandBufferVk.cpp", s.replace(old, new, 1))
+
+# Aurora: its eye attachments get the offset flag while it asks for it (aurora_fdm.inc).
+insert(vulkan / "TextureVk.cpp", '#include "src/dawn/native/vulkan/TextureVk.h"\n', '#include "aurora_fdm.h"\n')
+insert(vulkan / "TextureVk.cpp",
+       "        vkCreateFlags |= VK_IMAGE_CREATE_MULTISAMPLED_RENDER_TO_SINGLE_SAMPLED_BIT_EXT;\n    }\n",
+       "    vkCreateFlags |= AuroraFdmImageCreateFlags(device, usage);\n")
+
+# Aurora's allocation test (AuroraDawnFdmTestMode) counts unmaps of a map's memory.
+insert(vulkan / "BufferVk.cpp", '#include "src/dawn/native/vulkan/BufferVk.h"\n', '#include "aurora_fdm.h"\n')
+insert(vulkan / "BufferVk.cpp", "        device->fn.UnmapMemory(device->GetVkDevice(), deviceMemory);\n",
+       "        AuroraFdmNoteUnmap(device, deviceMemory);\n", after=False)
