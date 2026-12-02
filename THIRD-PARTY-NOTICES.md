@@ -98,7 +98,8 @@ Source and license: <https://github.com/zeux/pugixml>
 ### Crypto++ 8.9.0 - Boost Software License 1.0 / public domain
 
 Copyright (c) 1995-2019 Wei Dai and contributors.
-The runtime uses Crypto++ for SHA-1 and sect233r1 ECDSA key derivation and signing. Its portable
+The runtime uses Crypto++ for SHA-1 and sect233r1 ECDSA key derivation and signing, and the Mods
+page's helper (`runtime/tools/mods`) for SHA-256. Its portable
 sources are vendored in `runtime/third_party/cryptopp`; assembly implementations are disabled.
 Source: <https://github.com/weidai11/cryptopp/tree/CRYPTOPP_8_9_0>. Full license text:
 `runtime/third_party/cryptopp/License.txt`.
@@ -276,7 +277,8 @@ on, used only to compile and link the user's game against, with their license te
 | GCC runtime: libstdc++ headers and library, `libgcc`, `libgcc_eh`, `libgcc_s`, `crtbegin` and `crtend` objects | GPL-3.0-or-later WITH GCC-exception (Runtime Library Exception) | <https://gcc.gnu.org/> |
 | Linux kernel API headers | GPL-2.0 WITH Linux-syscall-note | <https://www.kernel.org/> |
 
-The built game links the user's own glibc, libstdc++ and libgcc_s dynamically. Complete corresponding
+The kit's `bin/kartframe-mods` (the Mods page's helper) links the Frame's own libcurl and zlib
+dynamically; neither is shipped. The built game links the user's own glibc, libstdc++ and libgcc_s dynamically. Complete corresponding
 source for the glibc and GCC parts is available from the upstream projects at the versions recorded
 in `sysroot/LICENSES`, and this project will supply it on request for the exact version shipped.
 

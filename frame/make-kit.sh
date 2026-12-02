@@ -39,5 +39,6 @@ if [[ ! -f $build/build.ninja ]]; then
 fi
 exec 9>"$HOME/Games/KartFrame/.build.lock"
 echo "make-kit: waiting for the build lock"; flock 9
-"$tc/bin/ninja" -C "$build" -j"${JOBS:-4}" kartframe_kit_probe
+# kartframe-mods is the Mods page's helper (runtime/tools/mods); it needs libcurl's headers here.
+"$tc/bin/ninja" -C "$build" -j"${JOBS:-4}" kartframe_kit_probe kartframe_mods
 "$here/export-kit.py" --build "$build" --sysroot "$sysroot" --out "$out"

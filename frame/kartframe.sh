@@ -159,13 +159,17 @@ fi
 if ! why=$(kit_check); then log "REFUSING TO START: $why"; exit 78; fi
 [ -n "$why" ] && echo "$why"
 
-# The Mods page: the game reads $KARTFRAME_HOME/mods/status.toml and runs the helper for installs. The
-# status (with this run's one catalogue fetch) is refreshed in the background, never holding up the start.
-export KARTFRAME_HOME=$KFHOME
-if [ -f "$HERE/mods/kartframe_mods.py" ]; then
-    export KARTFRAME_MODS_TOOL=$HERE/mods/kartframe_mods.py
-    (python3 -I "$KARTFRAME_MODS_TOOL" status --write > /dev/null 2>&1 &)
-fi
+# The Mods page: the game reads $KARTFRAME_HOME/mods/status.toml and runs the kit's kartframe-mods for
+# installs (a development install has it in bin/). The status (with this run's one catalogue fetch) is
+# refreshed in the background, never holding up the start. The helper needs only the system's libraries,
+# so it runs without the Steam runtime's library paths (the game starts it the same way).
+export KARTFRAME_HOME=$KFHOME KARTFRAME_APP=$HERE
+for t in "$HERE/kit/bin/kartframe-mods" "$KFHOME/bin/kartframe-mods"; do
+    [ -x "$t" ] || continue
+    export KARTFRAME_MODS_TOOL=$t
+    (env -u LD_LIBRARY_PATH -u LD_PRELOAD "$t" status --write > /dev/null 2>&1 &)
+    break
+done
 
 # Portable mode: portable.txt in KFHOME (a parent of bin/) makes the game's root $KFHOME/UserData.
 STATE=$KFHOME/UserData

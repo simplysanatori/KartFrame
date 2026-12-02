@@ -685,6 +685,45 @@ if(MKW_PLATFORM_MACOS)
 endif()
 endif() # MKW_BUILD_TESTS
 
+# The Mods page's helper, kartframe-mods (tools/mods/): the catalogue, downloads, unpacking and pack
+# builds, as its own small program the game starts, so a job outlives the game's restart (exit 75) and the
+# game's link stays free of libcurl. It links the system's libcurl and zlib (the Frame has both) and the
+# tree's Crypto++; make-kit.sh builds it and export-kit.py puts it in the kit as bin/kartframe-mods.
+if(MKW_PLATFORM_LINUX)
+    find_package(CURL QUIET)
+    if(CURL_FOUND)
+        add_library(kf_mods_core STATIC
+            tools/mods/mods_json.cpp tools/mods/mods_zip.cpp tools/mods/mods_net.cpp tools/mods/mods_tool.cpp)
+        target_include_directories(kf_mods_core PUBLIC "${CMAKE_CURRENT_LIST_DIR}/tools/mods")
+        target_compile_features(kf_mods_core PUBLIC cxx_std_17)
+        target_link_libraries(kf_mods_core PUBLIC CURL::libcurl z mkw::cryptopp)
+        set_target_properties(kf_mods_core PROPERTIES UNITY_BUILD OFF)
+        add_executable(kartframe_mods tools/mods/main.cpp)
+        set_target_properties(kartframe_mods PROPERTIES OUTPUT_NAME kartframe-mods UNITY_BUILD OFF)
+        target_link_libraries(kartframe_mods PRIVATE kf_mods_core)
+        if(MKW_BUILD_TESTS)
+            add_executable(mkw_mods_tool_tests tests/mods_tool_tests.cpp)
+            target_link_libraries(mkw_mods_tool_tests PRIVATE kf_mods_core)
+            target_compile_definitions(mkw_mods_tool_tests PRIVATE
+                KF_MODS_CATALOG="${CMAKE_CURRENT_LIST_DIR}/../frame/mods/catalog.json")
+            set_target_properties(mkw_mods_tool_tests PROPERTIES UNITY_BUILD OFF)
+            add_test(NAME mkw_mods_tool_tests COMMAND mkw_mods_tool_tests)
+            # The game's side: status.toml, the progress line and a helper that does not start.
+            add_executable(mkw_mods_page_tests tests/mods_page_tests.cpp src/vr/mods_page.cpp)
+            target_include_directories(mkw_mods_page_tests PRIVATE "${CMAKE_CURRENT_LIST_DIR}/include" "${CMAKE_CURRENT_LIST_DIR}/src")
+            target_link_libraries(mkw_mods_page_tests PRIVATE mkw::toml11 Threads::Threads)
+            target_compile_features(mkw_mods_page_tests PRIVATE cxx_std_17)
+            target_compile_definitions(mkw_mods_page_tests PRIVATE KF_MODS_TOOL="$<TARGET_FILE:kartframe_mods>"
+                KF_MODS_CATALOG="${CMAKE_CURRENT_LIST_DIR}/../frame/mods/catalog.json")
+            add_dependencies(mkw_mods_page_tests kartframe_mods)
+            set_target_properties(mkw_mods_page_tests PROPERTIES UNITY_BUILD OFF)
+            add_test(NAME mkw_mods_page_tests COMMAND mkw_mods_page_tests)
+        endif()
+    else()
+        message(STATUS "No libcurl: the Mods helper (kartframe-mods) is not built")
+    endif()
+endif()
+
 # The translator emits the complete, content-addressed source graph. Consuming
 # this one manifest keeps configure independent of the 28k generated function
 # files and of optional Retro Rewind artifacts such as code.map.

@@ -110,3 +110,12 @@ What is left:
   (the question and its answer file) and `frame/test-wrapper-crash-report.sh` (crash, question, Send report and
   Don't send through kartframe.sh, to a Sentry stand-in on 127.0.0.1) pass, and a desktop mock run shows the question.
 - Sentry naming the functions from `frame/upload-symbols.sh` for a player's build (same build id as the owner's?).
+
+## Mods page
+
+- The Mods page's helper is C++ now (`kit/bin/kartframe-mods`, `runtime/tools/mods`) and nothing of it has run on
+  the Frame yet. On the desktop: `mkw_mods_tool_tests` and `mkw_mods_page_tests`, an install from a local server
+  through the real Mods tab in a mock run (stand-in `setup.sh`), the arm64 build under qemu fetching the live
+  catalogue with the Frame's own libcurl, and a sparse 4.4 GB zip64 file. Not run yet: a real Google Drive download
+  (the confirm page), Retro Rewind's feed and updates, a real `setup.sh --profile` build, a disc image through nodtool,
+  and the helper under Steam (the Steam runtime's library paths are dropped for it; is libcurl the Frame's?).
