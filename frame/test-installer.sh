@@ -213,6 +213,33 @@ check "a bad eye size falls back to 1728" has "$W/vrcmd.log" "resolutionOverride
 check "a bad rate falls back to 90 (env wins over the config)" has "$S/game.log" "HZ=90"
 sed -i 's/^refresh_rate = .*/refresh_rate = 90/' "$KARTFRAME_HOME/UserData/Config.toml"
 sleep 1
+# game choice (the Mods page): mods/selected starts an installed pack; exit 75 restarts with the new choice
+mkdir -p "$W/home/mods/deluxe-x/bin"
+cat > "$W/home/mods/deluxe-x/bin/kartframe" << 'SH'
+#!/bin/bash
+D=$KARTFRAME_HOME/UserData/Logs/run1; mkdir -p "$D"; echo "pack deluxe-x args: $*" > "$D/console.log"
+if [ -f "$KARTFRAME_HOME/restart-once" ]; then rm -f "$KARTFRAME_HOME/restart-once"; echo base > "$KARTFRAME_HOME/mods/selected"; exit 75; fi
+sleep 1
+SH
+chmod +x "$W/home/mods/deluxe-x/bin/kartframe"
+echo deluxe-x > "$W/home/mods/selected"; run
+check "mods/selected starts the chosen pack" has "$KARTFRAME_HOME/sessions/latest/game.log" "pack deluxe-x args: --steamarg"
+check "game choice logged" has "$KARTFRAME_HOME/sessions/latest/launch.log" "game choice: deluxe-x"
+sleep 1
+echo 'nope/../x' > "$W/home/mods/selected"; run
+check "a choice that is not installed starts the base game" has "$KARTFRAME_HOME/sessions/latest/game.log" "args: --steamarg"
+check "and says so" has "$KARTFRAME_HOME/sessions/latest/launch.log" "is not installed; starting the base game"
+sleep 1
+echo deluxe-x > "$W/home/mods/selected"; touch "$W/home/restart-once"; run
+check "exit 75 restarts the wrapper" bash -c "grep -qs 'the game asked to restart' '$KARTFRAME_HOME'/sessions/2*/launch.log"
+check "the restart starts the new choice (base)" bash -c "! grep -q 'pack deluxe-x' '$KARTFRAME_HOME/sessions/latest/game.log'"
+check "restart ends with the game's status" test "$(cat "$W/rc")" = 0
+mkdir -p "$W/app/kit"; echo '{"fingerprint":"kitA"}' > "$W/app/kit/kit.json"; echo kitA > "$W/home/bin/kartframe.fingerprint"
+echo kitB > "$W/home/mods/deluxe-x/bin/kartframe.fingerprint"; echo deluxe-x > "$W/home/mods/selected"; sleep 1; run
+check "a pack built for another kit gives way to the base game" has "$KARTFRAME_HOME/sessions/latest/launch.log" "game choice deluxe-x: the game was built for another kit"
+check "and the base game starts" test "$(cat "$W/rc")" = 0
+rm -rf "$W/app/kit" "$W/home/bin/kartframe.fingerprint" "$W/home/mods"
+sleep 1
 # kit check
 mkdir -p "$W/app/kit"; echo '{"fingerprint":"kitA"}' > "$W/app/kit/kit.json"; echo kitB > "$W/home/bin/kartframe.fingerprint"
 run

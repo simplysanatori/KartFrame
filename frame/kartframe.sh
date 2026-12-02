@@ -44,9 +44,13 @@
 #   KARTFRAME_SENTRY_TEST_CRASH=1  (test) the game crashes 5 s after start, to try the crash report
 # Test hooks: KARTFRAME_VRCMD, KARTFRAME_STEAMVR_DIR, KARTFRAME_VRSETTINGS, KARTFRAME_VRTIMING_PY,
 # KARTFRAME_REPORT_PY, KARTFRAME_CRASH_PY, KARTFRAME_EXE.
+# Game choice (the Mods page): $KARTFRAME_HOME/mods/selected names an installed pack (mods/<id>/bin/kartframe)
+# that starts in place of the base game; "base" or no file starts Mario Kart Wii. A game that exits with
+# status 75 asked for a restart (the choice changed): the wrapper starts again, with the new choice.
+ORIG_ARGS=("$@")
 HERE=$(dirname "$(readlink -f "$0")")
 KFHOME=${KARTFRAME_HOME:-$HOME/.local/share/KartFrame}
-STAMP=$(date +%Y%m%d-%H%M%S)
+STAMP=$(date +%Y%m%d-%H%M%S)${KARTFRAME_RESTARTS:+-r$KARTFRAME_RESTARTS}  # a restart gets its own session
 SESSION=$KFHOME/sessions/$STAMP
 mkdir -p "$SESSION" || exit 1
 ln -sfn "$STAMP" "$KFHOME/sessions/latest"
@@ -101,6 +105,14 @@ else [ "$WL" = narrow ] || log "KARTFRAME_WORKER_LOCK=$WL is not narrow or full,
 # The game: Steam's %command% (the binary the shortcut names), else the installed one.
 EXE=${KARTFRAME_EXE:-${1:-$KFHOME/bin/kartframe}}
 [ $# -gt 0 ] && shift
+# The base binary (Steam's shortcut names it) gives way to the pack chosen on the Mods page.
+if [ -z "${KARTFRAME_EXE:-}" ] && [ "$(readlink -f "$EXE" 2> /dev/null)" = "$(readlink -f "$KFHOME/bin/kartframe" 2> /dev/null)" ]; then
+    CHOICE=$(head -n1 "$KFHOME/mods/selected" 2> /dev/null | tr -cd 'a-z0-9-')
+    if [ -n "$CHOICE" ] && [ "$CHOICE" != base ]; then
+        if [ -x "$KFHOME/mods/$CHOICE/bin/kartframe" ]; then EXE=$KFHOME/mods/$CHOICE/bin/kartframe; log "game choice: $CHOICE ($EXE)"
+        else log "game choice $CHOICE is not installed; starting the base game"; fi
+    fi
+fi
 [ -x "$EXE" ] || { log "REFUSING TO START: no game binary at $EXE (run frame/setup.sh)"; exit 1; }
 
 # Kit check: the installed binary must have been built against the kit that is installed now.
@@ -118,7 +130,7 @@ except Exception:
 kit_check() {  # prints the reason and returns 1 when the binary and the kit disagree
     local kit= built=
     [ -f "$HERE/kit/kit.json" ] && kit=$HERE/kit/kit.json
-    [ -f "$KFHOME/bin/kartframe.fingerprint" ] && built=$KFHOME/bin/kartframe.fingerprint
+    [ -f "$(dirname "$EXE")/kartframe.fingerprint" ] && built=$(dirname "$EXE")/kartframe.fingerprint
     [ -n "$kit" ] || { log "kit check: no kit fingerprint installed (development build), skipped"; return 0; }
     [ -n "$built" ] || { echo "no record of the kit this binary was built against; run frame/setup.sh again"; return 1; }
     local k b
@@ -126,6 +138,11 @@ kit_check() {  # prints the reason and returns 1 when the binary and the kit dis
     [ -n "$k" ] && [ "$k" = "$b" ] && { log "kit check: ok (${k:0:12})"; return 0; }
     echo "the game was built for another kit (${b:0:12} vs installed ${k:0:12}); run frame/setup.sh again"; return 1
 }
+# A pack built for an older kit gives way to the base game (the Mods page offers its rebuild).
+if [ -n "${CHOICE:-}" ] && [ "$EXE" = "$KFHOME/mods/$CHOICE/bin/kartframe" ] && ! why=$(kit_check); then
+    log "game choice $CHOICE: $why; starting the base game (rebuild it on the Mods page)"
+    EXE=$KFHOME/bin/kartframe
+fi
 if ! why=$(kit_check); then log "REFUSING TO START: $why"; exit 78; fi
 [ -n "$why" ] && echo "$why"
 
@@ -395,4 +412,11 @@ fi
 # Keep the newest sessions only.
 KEEP=${KARTFRAME_KEEP_SESSIONS:-30}
 ls -1d "$KFHOME"/sessions/2* 2> /dev/null | head -n -"$KEEP" | xargs -r rm -rf
+# 75: the game asked for a restart (another game was chosen on the Mods page). A fresh wrapper run,
+# with its own session, reads the new choice; KARTFRAME_RESTARTS stops a loop.
+if [ "$rc" = 75 ] && [ "${KARTFRAME_RESTARTS:-0}" -lt 5 ]; then
+    log "the game asked to restart; starting again"
+    export KARTFRAME_RESTARTS=$(( ${KARTFRAME_RESTARTS:-0} + 1 ))
+    exec bash "$HERE/$(basename "$0")" "${ORIG_ARGS[@]}"
+fi
 exit $rc
