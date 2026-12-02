@@ -118,6 +118,9 @@ Hold left View for half a second. The VR settings panel opens: tabs on the left,
 | `[vr] hud_virtual_screen` | true | Menus and the race HUD on a virtual screen |
 | `[vr] hud_distance_meters` | 2.0 | How far away that screen is |
 | `[vr] hud_width_meters` | 2.4 | How wide it is |
+| `[vr] foveated_rendering` | `"low"` | Eye-tracked foveated rendering: `off`, `low`, `medium` or `high`. Lowers the resolution outside where you look, to save GPU time. Live. Picking a level sets the four ring keys below; without them the level's own rings are used. An older `[vr] foveation` key is read as the same level when this one is absent |
+| `[vr] foveation_inner_radius`, `foveation_middle_radius` | level's | The rings around where you look, in percent of half the eye's picture (10 to 80, 20 to 100): full resolution inside the inner one |
+| `[vr] foveation_middle_rate`, `foveation_outer_rate` | level's | Resolution between the rings and beyond: 0 full, 1 half (1x2), 2 quarter (2x2), 3 eighth (2x4), 4 sixteenth (4x4) |
 | `[video] resolution_multiplier` | 1.0 | Resolution of the flat desktop mirror |
 
 I do not ship a default below 1728 per eye. Lower values of `render_scale` work, but the picture gets soft.
@@ -137,6 +140,9 @@ Switches for testing go in `~/.local/share/KartFrame/session.env`, one `NAME=val
 | `KARTFRAME_RENDER_SCALE` | `render_scale` for this launch, e.g. 1.25 for 2160 per eye |
 | `KARTFRAME_SYSMEM` | 0 turns off the GPU's direct memory rendering mode (`TU_DEBUG=sysmem`); it is on by default |
 | `KARTFRAME_FDM_LAYER` | 0 disables Valve's foveation layer in the Vulkan chain, to compare |
+| `KARTFRAME_FDM` | `0` keeps the game's own fragment density maps (eye-tracked foveation) off for this launch, and their flag on every pipeline with them; `1` asks for them even without eye tracking |
+| `KARTFRAME_EYE_GAZE` | `0` does not ask SteamVR for eye gaze: no eye-tracked foveation, and no density maps |
+| `KARTFRAME_GAZE` | `x,y` forces where you look for foveation tests, as tangents of the head's view (`0,0` straight ahead, `0.5,0.4` up and right) |
 | `KARTFRAME_END_PHASE` | `after` (default), `before`, or `off`: when in the refresh each frame is handed to SteamVR, against the compositor grid the wrapper's helper publishes. `off` hands over at the wake-up |
 | `KARTFRAME_STEREO_PACKED` | `1` (default) puts both eyes of a set in one 3456x1728 swapchain image, released once. `0` or `off` goes back to one swapchain per eye. That layout is retired: it brings the right-eye double image back, and `KARTFRAME_MENU_CONTROLLERS=eyes` needs the packed one |
 | `KARTFRAME_END_DELAY_US` | A fixed delay after the wake-up instead of the grid, in microseconds; also the fallback when the grid is missing (4000) |

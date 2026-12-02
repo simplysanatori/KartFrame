@@ -101,6 +101,11 @@ the bridge needs.
 
 ### Foveated rendering
 
+Foveation is now eye-tracked only (`[vr] foveated_rendering`, `OPENXR.md`): its rings follow
+the gaze, and without one the eyes are drawn at full rate. The Quest 3 has no eye tracking, so
+it is unavailable there, and the Android build was not rebuilt with it. What follows is the
+fixed foveation measured on the Quest in 2026-09; the density map plumbing is the same.
+
 `[vr] foveation` (`OPENXR.md`, Foveated rendering) shades the edges of the
 immersive eyes more coarsely under a `VK_EXT_fragment_density_map`. The Quest 3
 (Adreno 740, Vulkan 1.3) exposes it with non-subsampled attachments, as well as

@@ -325,6 +325,22 @@ KARTFRAME_WORKER_LOCK=full|narrow (default full) sets how much of a refresh set 
 mutex; the `cpulog:` line ends with the lock-wait and worker-hold fields. Lock map, audit, fields and mock A/B:
 frame/perf/LANE_AK.md. Headset comparison: frame/perf/session-h25/README.md.
 
+## Foveated rendering (eye-tracked)
+`[vr] foveated_rendering` and its ring keys (OPENXR.md, Foveated rendering). Switches: KARTFRAME_GAZE=<x>,<y> forces the
+gaze as tangents of the head's view (0,0 straight ahead, x right, y up; 0.6,0.6 is the upper right), for an orientation
+check or a run without eye tracking; KARTFRAME_FDM=0|1 launches without density maps or asks for them without eye gaze
+(also turns their pipeline flag off/on); KARTFRAME_EYE_GAZE=0 does not ask for XR_EXT_eye_gaze_interaction (no maps
+either); KARTFRAME_FDM_DRYRUN=1 builds and caches maps without a device that has them (desktop, mock: never bound, ready
+counted after one frame); KARTFRAME_FDM_LAYER=0 turns Valve's FDM injection layer off for an A/B. xrmock:
+MOCK_XR_GAZE=<yaw>,<pitch>[,<sweep deg>,<period s>] gives a tracked gaze pose (sweeping left and right) and reports eye
+gaze supported. Log lines: "OpenXR eye gaze interaction enabled; the system reports eye gaze ...", "OpenXR foveation:
+eye gaze enabled, so fragment density maps are asked for", "Fragment density maps: ...", "Foveation <level>: ..." on each
+change, and every 10 s "OpenXR foveation gaze valid ..." and Aurora's "Foveation: gaze in ..." (maps made/reused/evicted,
+ready delay, eyes foveated vs split, left eye gaze texel). Tests: `foveation_tests` (aurora, presets, maps, the cache),
+`mkw_foveation_gaze_tests` (gaze to tangents, KARTFRAME_GAZE, the filter), `mkw_vr_config_tests` (keys, migration).
+Mock run: `MOCK_XR_GAZE=5,5,15,4 KARTFRAME_FDM_DRYRUN=1` with a race started; the cache settles at 0 made, all reused.
+The desktop's NVIDIA has no VK_EXT_fragment_density_map, so binding, the image and GPU time are headset only.
+
 ## Settings menu
 One Material 3 menu (`runtime/src/md3`, ported from Azahar VR) on the headset panel (left X + Y, or hold View) and in the
 desktop's F10 window: eight tabs, rows built in `runtime/src/vr/md3_settings_menu.inl` on the same setters and config keys

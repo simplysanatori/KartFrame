@@ -27,6 +27,14 @@ What is left:
 - Two and four player races (heavier; measured in the mock only: 2p 113 sets/s at 120 Hz, 6 % late).
 - 120 Hz as an option (`KARTFRAME_REFRESH_HZ=120`): known to overrun the GPU at 1728 per eye.
 
+- Eye-tracked foveated rendering (`[vr] foveated_rendering`, default Low): mock and dry run only (the desktop GPU has no
+  density maps). In the headset: the log says "the system reports eye gaze supported", "Fragment density maps: enabled",
+  and "gaze valid" near 100 %; the sharp area follows the eyes with no visible lag (watch the ready delay in the
+  "Foveation: gaze in" line); no shimmer at the ring edges; HUD readable at each level; GPU time A/B Off, Low, Medium and
+  High at `render_scale` 1.0 and 1.3, also with `KARTFRAME_FDM_LAYER=0` and with `KARTFRAME_FDM=0` (does Off cost anything
+  against no density maps); `KARTFRAME_GAZE=0.6,0.6` puts the sharp area at the upper right (orientation); the first
+  launch recompiles every pipeline once.
+
 ## Screen and menus
 
 - The laser pointer's dot on the 2D menu screen (the ray shows, the dot on the screen does not yet).

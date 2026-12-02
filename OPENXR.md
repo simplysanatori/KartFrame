@@ -186,11 +186,12 @@ its CPU and GPU domains: `boost`, `sustained_high`, `sustained_low`, `power_savi
 request (see `docs/quest-port.md`); desktop runtimes rarely offer the extension, and the setting
 then does nothing. It is read at launch, and the session log records whether the runtime accepted
 it and any later performance notification (a thermal or rendering warning).
-`foveation` (Quest only, default `off`) shades the edges of the immersive race view more coarsely:
-`off`, `low`, `medium` or `high`, see [Foveated rendering](#foveated-rendering). A session launched
-with it off runs without fragment density maps, so going from `off` to a level takes a restart;
-between levels, and back to `off`, it is live from the headset panel's VR tab. The launcher's
-Settings page has it too.
+`foveated_rendering` (default `low`) shades the immersive race view more coarsely away from where you
+look, following your eyes: `off`, `low`, `medium` or `high`, with `foveation_inner_radius`,
+`foveation_middle_radius`, `foveation_middle_rate` and `foveation_outer_rate` for the rings, see
+[Foveated rendering](#foveated-rendering). It needs eye tracking (the Steam Frame); elsewhere it does
+nothing and the Display tab's row is disabled. Every change is live. The old `foveation` key is read as
+the same level when `foveated_rendering` is absent.
 
 ## Controllers
 
@@ -706,61 +707,87 @@ agreement with the HUD's placement, an eye turned away or beyond the window, a s
 
 ## Foveated rendering
 
-On the Quest, `foveation` shades the edges of the immersive race view in 2x2, then 4x4 pixel
-blocks, where the headset's lenses blur the picture anyway, and gives the GPU time back for a
-higher `render_scale` or a steadier frame rate. Each eye's render pass runs under a fragment
-density map (`VK_EXT_fragment_density_map`, attached through dynamic rendering). The map is centred
-on that eye's forward direction, which the asymmetric frustum places off the image centre, towards
-the nose. Its rings are angles from that direction (`aurora-main/lib/gfx/foveation.hpp`):
+On the Steam Frame, `foveated_rendering` shades the immersive race view fully where you look and more
+coarsely in two rings around that point, following your eyes, and gives the GPU time back for a
+higher `render_scale` or a steadier frame rate. It is eye-tracked only: there is no fixed centre, and
+without a gaze (no eye tracking, or the gaze lost for more than 100 ms) the eyes are drawn at full rate.
 
-| Level | Full rate | Half (2x2) | Quarter (4x4) |
-| --- | --- | --- | --- |
-| `low` | within 30° | beyond | never |
-| `medium` | within 25° | 25° to 40° | beyond 40° |
-| `high` | within 18° | 18° to 34° | beyond 34° |
+The ring model, presets and rates are Azahar VR's (`vk_foveation.h`, `vr_gaze.h`, v1.5.0). The rings
+are ellipses around the gaze point, their radii in percent of half the eye image's width across and
+half its height up and down:
 
-The HUD is drawn in the same render pass as the world and is foveated with it. `low` and `medium`
-keep the default HUD screen (2.4 m wide at 2 m) at half rate or better while you look straight
-ahead; `high` coarsens its corners. Menus and every other virtual screen, the settings panel, and
-anything drawn outside an immersive race are never foveated.
+| Level | Inner ring (full rate) | Middle ring | Between the rings | Beyond the middle ring |
+| --- | --- | --- | --- | --- |
+| `low` (default) | 55 % | 85 % | 1/2 (1x2) | 1/4 (2x2) |
+| `medium` | 40 % | 70 % | 1/4 (2x2) | 1/16 (4x4) |
+| `high` | 20 % | 45 % | 1/4 (2x2) | 1/16 (4x4) |
 
-`XR_FB_foveation`, the extension DolphinXR uses by default, cannot help here. The runtime's density
-maps only shape render passes that draw into its swapchain images, and on the Quest Dawn draws each
-eye on its own device and hands it to the OpenXR device, which copies it into the swapchain. So the
-map has to go into Dawn's own eye passes. The stock Dawn package has no such feature, so the Quest
-build links a Dawn built with Aurora's patches (`aurora-main/patches/dawn`, built by
-`android/Build-QuestDawn.ps1`, see `docs/quest-port.md`). The patch enables the extension only when
-Aurora asks for it at device creation, and every render pipeline then carries the density-map
-pipeline flag. That is why the launch decides.
+Choosing a level writes its four ring keys (`foveation_inner_radius` 10 to 80, `foveation_middle_radius`
+20 to 100, `foveation_middle_rate` and `foveation_outer_rate` 0 to 4 for full, 1/2, 1/4, 1/8 (2x4) and
+1/16); the Display tab shows them under the level while it is on and they can be changed there or in
+`Config.toml`. A key that is absent takes the level's value. The old `[vr] foveation` key (fixed,
+Quest only) is read as the same level when `foveated_rendering` is absent, so a file that said
+`foveation = "off"` stays off until the level is changed.
 
-A density map forces Adreno into binned rendering, where every extra render pass in an eye stores
-and reloads the whole eye. DolphinXR measured foveation as a net loss on Mario Kart Wii for exactly
-that reason (its bloom chain splits the frame about 20 times). An eye is therefore foveated only
-when it is drawn in a single render pass (`single_pass_eyes`); an eye that a partial clear still
-splits is drawn at full rate. The session log reports what happened: "Fragment density maps:
-enabled" at startup, one "eye foveation" line per eye and level with the map's size, and the "Eye
-replay plan" lines. `debug.wiicompiled.foveation <0-3>` overrides the level for A/B timing, and
-`debug.wiicompiled.fdm 0` launches without density maps at all (`docs/quest-port.md`).
+**Gaze.** On the Frame the game asks for `XR_EXT_eye_gaze_interaction` and binds a gaze pose action
+(`/user/eyes_ext/input/gaze_ext/pose`, `openxr_input.cpp`). Every frame it locates that pose at the
+frame's display time in the same space as the eye poses (`SampleGaze`, `openxr_integration.cpp`) and
+turns the gaze direction into tangents of each eye's own view, using the eye poses the frame is drawn
+and submitted with. The Frame's eye poses already move with the gaze
+(`steamvr.gazeDepEyeToHeadEnable`); taking the gaze relative to each of them puts the rings where that
+eye's image is looked at. A sample counts only with its orientation valid and tracked and pointing
+in front of the eye. Samples are smoothed half and half with the last one (Azahar VR's filter), and a
+lost gaze keeps the last one for 100 ms, then the eyes go to full rate until a gaze comes back
+(`runtime/include/vr/foveation_gaze.h`). No `XR_FB_foveation` or `XR_META_foveation*` extension is
+asked for: the runtime's maps would only shape passes that draw into its swapchain, and the eyes reach
+it as a copy.
 
-What it saves depends on how much of an eye's cost is shading pixels. The numbers below are from a
-Quest 3 at Luigi Circuit's Grand Prix start: GPU time of both eyes per frame, all settings
-interleaved within one session (`docs/quest-port.md` has the method).
+**Maps.** Each eye's render pass runs under a fragment density map (`VK_EXT_fragment_density_map`,
+attached through dynamic rendering by Aurora's Dawn patch, `aurora-main/patches/dawn`). The map has
+one texel per 32 x 32 pixels (54 across a 1728-pixel eye) and takes the two directions apart, so 1x2 and
+2x4 keep their shapes (density 255, 127 and 63 across and down). The gaze is quantised to the map
+texel it falls in (`centre_texel`), and a map is identified by the eye's size, the texel size, the
+ring values and that texel (`MapKey`). Maps are immutable on the GPU and usable only once their upload
+has completed, so each eye keeps a bounded least-recently-used cache of 64 maps
+(`aurora-main/lib/gfx/foveation_cache.hpp`, about 400 KB an eye): a gaze returning to a texel it has
+visited rebinds a ready map at once; a new texel gets a new map, at most one upload in flight per eye,
+while the previous texel's map stays bound until the new one is ready. The cache never evicts the bound
+map or the one uploading. The delay from asking for a map to seeing it ready is measured and logged.
+How far the rings trail the eyes is therefore the pose prediction's lead plus, on a texel not seen
+before, that delay; the texel itself is 32 pixels, under a degree.
 
-| `render_scale` (eye size) | One pass per recorded pass | `single_pass_eyes` | `low` | `medium` | `high` |
-| --- | --- | --- | --- | --- | --- |
-| 0.8 (1344x1408) | 5.82 ms | 5.11 ms | 5.09 ms | 5.36 ms | 5.11 ms |
-| 1.3 (2184x2288) | 6.32 ms | 5.81 ms | 5.33 ms | 5.00 ms | 4.56 ms |
+The Frame's Turnip also offers `VK_EXT_fragment_density_map_offset` and
+`VK_QCOM_fragment_density_map_offset`, which move one map by an offset at render time instead of
+needing a map per texel. That is the better path for gaze following; it is not implemented.
 
-At the Quest's default 0.8 an eye's time goes mostly to geometry and to storing its tiles at full
-resolution. The Wii's shading is cheap, so foveation saves nothing measurable there, although the
-density map verifiably applies (4x4 blocks at the view's edges on High). That is why it defaults to
-`off`. At higher render scales it takes 8 to 22% off the eyes, which is where it earns its keep,
-bought with a softer periphery. The Quest's GPU applies the density per screen tile, and inside a
-reduced-rate tile it also samples textures one level blurrier per halving. Most surfaces hide it,
-but fine animated detail does not: on Retro Rewind's swamp goo the tiles show as squares where the
-ripples give way to a smoother look. It is no fix for a heavy track: on Retro Rewind's SNES Ghost Valley
-2 at 1.0, GPU-bound at about 40 FPS, no level raised the frame rate, while merging the eye passes
-did (39 to 41.5 FPS).
+**Live, and the launch.** Density maps are a device feature: when the patched Dawn enables
+the extension, every render pipeline carries the density-map flag, and Dawn's pipeline cache keys on it,
+so the first launch with them recompiles every pipeline once. On the Frame they are asked for whenever
+the runtime enabled eye gaze, whatever the level, so every change of level or ring is live, Off
+included. With the level Off no map is bound and every render pass is recorded as without foveation;
+what remains is the extension, the flag on each pipeline and one lookup per render pass. Whether
+Turnip compiles flagged pipelines to slower shaders is not measured (`frame/UNTESTED.md`).
+`KARTFRAME_FDM=0` launches without density maps.
+
+**What is foveated.** Only an immersive eye drawn in a single render pass (`single_pass_eyes`) is
+foveated: a density map forces Adreno into binned rendering, where every extra render pass stores and
+reloads the whole eye (DolphinXR measured foveation as a net loss on Mario Kart Wii for that reason, its
+bloom chain splitting the frame about 20 times). An eye that a partial clear still splits is drawn at
+full rate. The HUD is drawn in the same pass as the world and is foveated with it. Menus, the settings
+panel, the window's eyes and every other virtual screen are never foveated. MSAA turns it off.
+
+**Log.** At startup "OpenXR eye gaze interaction enabled; the system reports eye gaze supported" (or
+not supported), "OpenXR foveation: eye gaze enabled, so fragment density maps are asked for" and
+"Fragment density maps: enabled" or why not. On each change "Foveation low: inner ring 55%, middle ring
+85% at 1x2, beyond at 2x2". Every 10 s while a level is on: "OpenXR foveation gaze valid N% of M sets,
+lost (full rate) K times" with the left and right eyes' tangents, and Aurora's "Foveation: gaze in N of
+M eye frames ...; maps N made, N reused, N evicted, N failed; ready after X ms on average, Y ms at most;
+N eye frames on the previous texel's map; eyes foveated in one pass N, split (full rate) N; left eye
+gaze texel X,Y of WxH". Test switches: `frame/DEV.md`.
+
+On the Quest, foveation was fixed (centred on each eye's forward direction) and measured on a Quest 3
+in 2026-09 (`docs/quest-port.md`): nothing at `render_scale` 0.8, 8 to 22 % off the eyes at 1.3. The
+Quest 3 has no eye tracking, so with the eye-tracked model foveation is unavailable there.
 
 ## Diagnostics
 
