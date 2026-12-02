@@ -48,6 +48,13 @@ int main() {
     settings={};settings.Update(true,true,false,0);
     check(settings.Update(true,false,true,.1),"closing while pause acknowledgement arrives still resumes");
     check(!settings.Update(false,false,true,.2)&&!settings.owned,"leaving race cancels ownership");
+    settings={};requests=0;
+    for(int i=0;i<20;++i) requests+=settings.Update(true,i<10,false,i,true);
+    check(requests==0&&!settings.owned,"online race: opening or closing the settings never presses pause");
+    settings={};
+    check(settings.Update(true,true,false,0)&&settings.requested,"offline race: opening the settings pauses");
+    check(!settings.Update(true,true,true,.1)&&settings.owned,"offline race: that pause is owned");
+    check(settings.Update(true,false,true,.2),"offline race: closing resumes it");
     std::cout<<(failures?"FAIL":"PASS")<<": onboarding\n";
     return failures?1:0;
 }

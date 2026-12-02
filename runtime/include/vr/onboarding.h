@@ -33,14 +33,15 @@ inline std::array<float,3> ControllerCalloutAnchor(const UiHandPose& hand,float 
     return p;
 }
 inline unsigned TutorialBit(bool cockpit) { return cockpit?2u:1u; }
-// Own only pauses requested by the VR settings, never an existing player pause.
+// Own only pauses requested by the VR settings, never an existing player pause. Online (the game is
+// logged in to Wi-Fi Connection) nothing is requested: the race goes on for everyone else.
 class SettingsPauseFlow {
 public:
     bool requested=false,owned=false,wasOpen=false;
     unsigned attempts=0;
     double lastRequest=-1;
-    bool Update(bool race,bool open,bool paused,double now) {
-        if(!race) { *this={};return false; }
+    bool Update(bool race,bool open,bool paused,double now,bool online=false) {
+        if(!race || online) { *this={};return false; }
         if(open && !wasOpen) { requested=false;owned=false;attempts=0;lastRequest=-1; }
         if(paused && requested) owned=true;
         if(!open && wasOpen) { attempts=0;lastRequest=-1; }

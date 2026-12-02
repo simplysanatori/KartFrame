@@ -226,6 +226,18 @@ bool MarioKartPaused() {
         return probe.gpr[3]!=0;
     } catch (const Memory::AccessViolation&) { return false; }
 }
+// Online: the game is logged in to Wi-Fi Connection (DWC_GetState is not DWC_STATE_INIT), Retro WFC
+// included. The VR settings never pause a race then.
+bool MarioKartOnline() {
+    auto* cpu=TryGetCpuContext();
+    if (!cpu) return false;
+    CpuContext probe=*cpu;
+    try {
+        CpuContextScope scope(&probe);
+        func_800D26CC(&probe);
+        return probe.gpr[3]!=0;
+    } catch (const Memory::AccessViolation&) { return false; }
+}
 void UpdateIntroduction() {
     g_introductionKind=0;
     if (!mkw::vr::OpenXRIsRunning()) {
@@ -240,9 +252,19 @@ void UpdateIntroduction() {
     const auto settingsPolicy=mkw::vr::MkwVRPolicyGetSnapshot();
     const bool settingsRace=settingsPolicy.scene.mode==mkw::vr::VRSceneMode::Race &&
         settingsPolicy.camera.valid && !mkw::vr::MkwVRRaceIntroActive();
-    if(g_settingsPause.Update(settingsRace,mkw::vr::OpenXRSettingsPanelOpen() || handCalibration,
-                             settingsRace && MarioKartPaused(),ImGui::GetTime()))
+    const bool settingsOpen=mkw::vr::OpenXRSettingsPanelOpen() || handCalibration;
+    const bool online=settingsRace && settingsOpen && MarioKartOnline();
+    const bool racePaused=settingsRace && MarioKartPaused();
+    if(g_settingsPause.Update(settingsRace,settingsOpen,racePaused,ImGui::GetTime(),online)) {
         mkw::vr::OpenXRRequestTutorialPause();
+        RT_LOG(RT_TAG_RUNTIME) << "VR settings " << (settingsOpen ? "open: pausing the race (Start)" : "closed: resuming the race (Start)")
+                               << " (attempt " << g_settingsPause.attempts << ")" << std::endl;
+    }
+    static bool s_onlineLogged=false;
+    if(online!=s_onlineLogged) {
+        s_onlineLogged=online;
+        if(online) RT_LOG(RT_TAG_RUNTIME) << "VR settings open in an online race: no pause" << std::endl;
+    }
     if(handCalibration) {
         mkw::vr::OpenXRSetIntroductionActive(false);
         mkw::vr::MkwVRPolicySetSettingsVisible(false);

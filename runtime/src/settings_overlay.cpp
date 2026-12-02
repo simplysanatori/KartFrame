@@ -29,6 +29,9 @@
 #undef USE_SDL
 #endif
 extern "C" void func_80554E14(CpuContext* context);
+// DWC_GetState (projects/mkwii/MAP.txt): the Wi-Fi Connection library's state, 0 (DWC_STATE_INIT)
+// unless the game is logged in. It only reads its control block (stpDwcCnt->state, or 0 without one).
+extern "C" void func_800D26CC(CpuContext* context);
 #include "vr/openxr_wii_remote.h"
 #include "wii_remote_input.h"
 #include "md3/settings_menu.h"
