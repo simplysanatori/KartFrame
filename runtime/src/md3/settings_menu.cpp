@@ -14,7 +14,7 @@ constexpr float kRailW = 96.0f;     ///< the navigation rail
 constexpr float kPad = 24.0f;       ///< the content's side margins
 constexpr float kHeaderH = 76.0f;   ///< the title and the header buttons
 constexpr float kSupportH = 22.0f;  ///< a supporting line
-constexpr float kValueW = 76.0f;    ///< a slider's value column
+constexpr float kValueW = 116.0f;   ///< a slider's value column
 constexpr float kMenuW = 300.0f;    ///< a drop-down menu button
 constexpr float kScrollStep = 64.0f; ///< dp per scroll step
 

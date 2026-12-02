@@ -658,6 +658,20 @@ Md3Tab Md3DisplayTab() {
                                if (IsHighFrameRateMode() && IsHighResolutionScale(scale)) return;
                                SetResolutionScale(scale);
                            }));
+#ifdef MKW_EYE_RESOLUTION_SCALE
+    rows.push_back(Md3Restart(Md3Slider("Resolution per eye", "1.00x is the panels' native 2160 per eye.", 0.5f, 1.5f, 0.05f,
+                             [] { return RuntimeConfigFile::VrEyeResolutionScale(); },
+                             [](float v) {
+                                 if (RuntimeConfigFile::WriteSetting("vr", "eye_resolution_scale", std::to_string(v)))
+                                     RuntimeConfigFile::Mutable().vrEyeResolutionScale = v;
+                             },
+                             [](float v) {
+                                 char text[48];
+                                 std::snprintf(text, sizeof(text), "%.2fx \u00b7 %d", static_cast<double>(v),
+                                               RuntimeConfigFile::VrEyePixelsForScale(v));
+                                 return std::string(text);
+                             })));
+#else
     rows.push_back(Md3Restart(Md3Slider("Resolution per eye", "", 0.25f, 2.0f, 0.05f,
                              [] { return RuntimeConfigFile::VrRenderScale(); },
                              [](float v) {
@@ -665,6 +679,7 @@ Md3Tab Md3DisplayTab() {
                                      RuntimeConfigFile::Mutable().vrRenderScale = v;
                              },
                              Md3Format("%.2fx"))));
+#endif
     rows.push_back(Md3Switch("Adaptive resolution", "Experimental. Renders at 70 to 100 percent as needed.",
                              [] { return RuntimeConfigFile::Get().vrAdaptiveResolution; },
                              Md3VrBool("adaptive_resolution", RuntimeConfigFile::Mutable().vrAdaptiveResolution)));

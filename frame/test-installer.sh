@@ -29,14 +29,15 @@ for sec, kv in cfg.items():
     for k, v in kv.items():
         if (sec, k) not in known: errs.append(f"unknown key {sec}.{k}")
 v = cfg["vr"]
-want = {("vr", "render_scale"): 1.0, ("video", "resolution_multiplier"): 1.0, ("vr", "frame_interpolation_fps"): 1,
+want = {("vr", "eye_resolution_scale"): 0.8, ("video", "resolution_multiplier"): 1.0, ("vr", "frame_interpolation_fps"): 1,
         ("vr", "menu_shader_quality"): 0, ("vr", "hand_steering"): True, ("vr", "foveated_rendering"): "low",
         ("vr", "passthrough"): False, ("vr", "adaptive_resolution"): False, ("diagnostics", "openxr_logging"): False}
 for (s, k), w in want.items():
     if cfg[s][k] != w: errs.append(f"{s}.{k} = {cfg[s][k]!r}, want {w!r}")
 if v["foveated_rendering"] not in ("off", "low", "medium", "high"): errs.append("foveated_rendering value")
 if not 0 <= v["menu_shader_quality"] <= 3: errs.append("menu_shader_quality range")
-if v["render_scale"] <= 0: errs.append("render_scale")
+if not 0.25 <= v["eye_resolution_scale"] <= 1.9: errs.append("eye_resolution_scale")
+if "render_scale" in v: errs.append("render_scale is the old key")
 for s, k in (("vr", "hud_distance_meters"), ("vr", "hud_width_meters")):
     if not isinstance(cfg[s][k], float) or cfg[s][k] <= 0: errs.append(k)
 print("\n".join(errs)); sys.exit(1 if errs else 0)
@@ -128,7 +129,7 @@ SH
 cat > "$W/home/bin/kartframe" << 'SH'
 #!/bin/bash
 D=$(dirname "$0")/../UserData/Logs/run1; mkdir -p "$D"; [ -f "$(dirname "$0")/../portable.txt" ] || echo "NO PORTABLE" > "$D/bad"
-{ echo "env FDM=$DISABLE_VULKAN_FDM_INJECTION_LAYER TU=$TU_DEBUG PACING=$KARTFRAME_PACING HZ=$KARTFRAME_REFRESH_HZ SCALE=$KARTFRAME_RENDER_SCALE GX=$KARTFRAME_GX_THREAD IM=$KARTFRAME_INTERP_MAX_MS WL=$KARTFRAME_WORKER_LOCK MC=$KARTFRAME_MENU_CONTROLLERS"; echo "args: $*"; echo "mods tool: $KARTFRAME_MODS_TOOL"; } > "$D/console.log"
+{ echo "env FDM=$DISABLE_VULKAN_FDM_INJECTION_LAYER TU=$TU_DEBUG PACING=$KARTFRAME_PACING HZ=$KARTFRAME_REFRESH_HZ SCALE=$KARTFRAME_RENDER_SCALE GX=$KARTFRAME_GX_THREAD IM=$KARTFRAME_INTERP_MAX_MS WL=$KARTFRAME_WORKER_LOCK MC=$KARTFRAME_MENU_CONTROLLERS"; echo "eye px: $KARTFRAME_EYE_PX"; echo "args: $*"; echo "mods tool: $KARTFRAME_MODS_TOOL"; } > "$D/console.log"
 echo "game stdout"; sleep 3
 SH
 chmod +x "$W/bin/vrcmd" "$W/home/bin/kartframe" "$W/app/kartframe.sh"
@@ -152,6 +153,8 @@ check "vrtiming logger stopped at exit" test -z "$(pgrep -f "$W/app/tools/vrtimi
 check "defaults: foveation on, so no sysmem, no other switches" has "$S/game.log" "env FDM= TU= PACING="
 check "no sysmem logged with the reason" has "$S/launch.log" "TU_DEBUG=sysmem not set: \\[vr\\] foveated_rendering is low"
 check "defaults: 90 Hz handed to the game, no render_scale override" has "$S/game.log" "PACING= HZ=90 SCALE= "
+check "defaults: the game gets the same 1728" has "$S/game.log" "^eye px: 1728\$"
+check "and logged with where it came from" has "$S/launch.log" "eye size 1728 per eye (Config.toml eye_resolution_scale 0.800000)"
 check "defaults: GX thread on, interpolation window 33 ms, narrow worker lock" has "$S/game.log" "GX=1 IM=33 WL=narrow MC=eyes$"
 check "worker lock default logged" has "$S/launch.log" "KARTFRAME_WORKER_LOCK=narrow"
 check "defaults logged" has "$S/launch.log" "KARTFRAME_GX_THREAD=1: GX thread on"
@@ -217,13 +220,40 @@ S=$KARTFRAME_HOME/sessions/latest
 check "Config.toml refresh_rate 120 reaches SteamVR" has "$W/vrcmd.log" "preferredRefreshRate 120"
 check "and the game" has "$S/game.log" "HZ=120 SCALE=1.25"
 check "KARTFRAME_EYE_PX sets SteamVR's size" has "$W/vrcmd.log" "resolutionOverride 2048"
+check "KARTFRAME_EYE_PX goes to the game too" has "$S/game.log" "^eye px: 2048\$"
 sleep 1
 : > "$FAKE_VRCMD_LOG"; run KARTFRAME_EYE_PX=big KARTFRAME_REFRESH_HZ=75
 S=$KARTFRAME_HOME/sessions/latest
-check "a bad eye size falls back to 1728" has "$W/vrcmd.log" "resolutionOverride 1728"
+check "a bad eye size falls back to the config's 1728" has "$W/vrcmd.log" "resolutionOverride 1728"
+check "a bad eye size is logged" has "$S/launch.log" "KARTFRAME_EYE_PX=big is not a size from 1024 to 4096, ignored"
 check "a bad rate falls back to 90 (env wins over the config)" has "$S/game.log" "HZ=90"
 sed -i 's/^refresh_rate = .*/refresh_rate = 90/' "$KARTFRAME_HOME/UserData/Config.toml"
 sleep 1
+# eye size from the config: [vr] eye_resolution_scale of 2160, the old render_scale (of 1728) when the new key is absent
+CFG=$KARTFRAME_HOME/UserData/Config.toml
+eyeres() { # <description> <expected px> <env...>: the SteamVR size and the game's agree
+    local d=$1 px=$2; shift 2; : > "$FAKE_VRCMD_LOG"; run "$@"; S=$KARTFRAME_HOME/sessions/latest
+    check "$d: SteamVR asked for $px" has "$W/vrcmd.log" "^--set-settings-int steam.app.4242.resolutionOverride $px\$"
+    check "$d: the game gets $px" has "$S/game.log" "^eye px: $px\$"
+    sleep 1
+}
+cp "$CFG" "$W/Config.eyeres.bak"
+sed -i 's/^eye_resolution_scale = .*/eye_resolution_scale = 1.000000/' "$CFG"
+eyeres "eye_resolution_scale 1.0" 2160
+sed -i 's/^eye_resolution_scale = .*/eye_resolution_scale = 0.85/' "$CFG"
+eyeres "eye_resolution_scale 0.85" 1836
+eyeres "KARTFRAME_RENDER_SCALE=1.25 over the config" 2700 KARTFRAME_RENDER_SCALE=1.25
+sed -i 's/^eye_resolution_scale = .*/eye_resolution_scale = 9/' "$CFG"
+eyeres "an out-of-range key still limited to 4096" 4096
+sed -i 's/^eye_resolution_scale = .*/render_scale = 1.000000/' "$CFG"
+eyeres "an old config, render_scale 1.0 only" 1728
+sed -i 's/^render_scale = .*/render_scale = 1.25/' "$CFG"
+eyeres "an old config, render_scale 1.25 only" 2160
+sed -i 's/^render_scale = .*/eye_resolution_scale = 0.6\nrender_scale = 1.25/' "$CFG"
+eyeres "the new key wins over the old one" 1296
+grep -v '^\(eye_resolution_scale\|render_scale\) = ' "$CFG" > "$CFG.tmp" && mv "$CFG.tmp" "$CFG"
+eyeres "neither key: the 0.8 default" 1728
+cp "$W/Config.eyeres.bak" "$CFG"
 # game choice (the Mods page): mods/selected starts an installed pack; exit 75 restarts with the new choice
 mkdir -p "$W/home/mods/deluxe-x/bin"
 cat > "$W/home/mods/deluxe-x/bin/kartframe" << 'SH'

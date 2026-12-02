@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -81,6 +82,9 @@ struct RuntimeUserConfig {
     std::optional<bool> vrEnabled;
     std::optional<bool> vrRequired;
     std::optional<float> vrRenderScale;
+    // [vr] eye_resolution_scale (Linux, the Frame): per-eye pixels as a fraction of the panels' 2160.
+    // Absent, it comes from the old render_scale (x 0.8), see ParseConfig.
+    std::optional<float> vrEyeResolutionScale;
     std::optional<float> vrWorldUnitsPerMeter;
     std::optional<float> vrHudDistanceMeters;
     std::optional<float> vrHudWidthMeters;
@@ -232,6 +236,42 @@ inline constexpr float kVrRenderScaleDefault = 0.8f;
 inline constexpr float kVrRenderScaleDefault = 1.0f;
 #define MKW_VR_RENDER_SCALE_DEFAULT_TEXT "1.0"
 #endif
+
+// Linux (the Frame): the eye size is [vr] eye_resolution_scale, a fraction of the panels' own 2160 per eye,
+// so 1.0 is 2160 and the default 0.8 is 1728 (SteamVR's Auto on the Frame). The wrapper asks SteamVR for the
+// same number of pixels (resolutionOverride) and passes it to the game as KARTFRAME_EYE_PX. The old
+// render_scale (a fraction of 1728) is read once as old x 0.8 when the new key is absent. Other platforms
+// keep render_scale unchanged.
+inline constexpr int kVrEyeNativePx = 2160;
+inline constexpr float kVrEyeResolutionScaleDefault = 0.8f;
+inline constexpr float kVrEyeResolutionScaleOldFactor = 0.8f;  // 1728 / 2160
+inline constexpr int kVrEyePxMin = 1024;
+inline constexpr int kVrEyePxMax = 4096;
+#if defined(__linux__) && !defined(__ANDROID__)
+#define MKW_EYE_RESOLUTION_SCALE 1
+#endif
+
+// Per-eye pixels for a scale: 2160 x scale, even, inside 1024 to 4096.
+inline int VrEyePixelsForScale(float scale) {
+    const double px = std::round(static_cast<double>(scale) * kVrEyeNativePx / 2.0) * 2.0;
+    return static_cast<int>(std::clamp(px, static_cast<double>(kVrEyePxMin), static_cast<double>(kVrEyePxMax)));
+}
+
+// The eye size the game renders (0 = not the Frame's scheme). KARTFRAME_EYE_PX (the wrapper's resolved pixels,
+// or a test's) wins, then KARTFRAME_RENDER_SCALE (this launch's eye_resolution_scale), then the config's.
+inline int ResolveVrEyePixels(const char* envPx, const char* envScale, float configScale) {
+    if (envPx != nullptr && *envPx != '\0') {
+        char* end = nullptr;
+        const long px = std::strtol(envPx, &end, 10);
+        if (*end == '\0' && px >= kVrEyePxMin && px <= kVrEyePxMax) return static_cast<int>(px);
+    }
+    if (envScale != nullptr && *envScale != '\0') {
+        char* end = nullptr;
+        const float scale = std::strtof(envScale, &end);
+        if (*end == '\0' && scale > 0.0f) return VrEyePixelsForScale(scale);
+    }
+    return VrEyePixelsForScale(configScale);
+}
 
 // First-person camera defaults and the range its head offsets accept, in one
 // place: the config getters, the on-disk template and the F10 bar's reset all
@@ -578,7 +618,12 @@ inline void EnsureConfigFile() {
               "controller_mode = \"gamepad\"\n"
               "# VR interpolation: 0 = Off, 1 = Auto, or 72/90/120 FPS. Live.\n"
               "frame_interpolation_fps = 1\n"
+#ifdef MKW_EYE_RESOLUTION_SCALE
+              "# Eye size as a fraction of the panels' 2160 per eye: 1.0 is 2160, 0.8 is 1728.\n"
+              "eye_resolution_scale = 0.8\n"
+#else
               "render_scale = " MKW_VR_RENDER_SCALE_DEFAULT_TEXT "\n"
+#endif
               "world_units_per_meter = 500.0\n"
               "hud_distance_meters = 2.0\n"
               "hud_width_meters = 2.4\n"
@@ -856,6 +901,14 @@ inline RuntimeUserConfig ParseConfigDocument(const toml::value& document) {
     if (auto value = FindConfigFloat(document, "vr", "render_scale");
         value && *value >= 0.25f && *value <= 2.0f) {
         config.vrRenderScale = *value;
+    }
+    if (auto value = FindConfigFloat(document, "vr", "eye_resolution_scale");
+        value && *value >= 0.25f && *value <= 1.9f) {
+        config.vrEyeResolutionScale = *value;
+    } else if (config.vrRenderScale && !FindConfigFloat(document, "vr", "eye_resolution_scale")) {
+        // The old key was a fraction of 1728: 1.0 there is 0.8 here, the same pixels.
+        config.vrEyeResolutionScale =
+            std::clamp(*config.vrRenderScale * kVrEyeResolutionScaleOldFactor, 0.25f, 1.9f);
     }
     if (auto value = FindConfigFloat(document, "vr", "world_units_per_meter");
         value && *value >= 1.0f && *value <= 10000.0f) {
@@ -1798,6 +1851,10 @@ inline bool VrRequired(bool fallback = false) {
 
 inline float VrRenderScale(float fallback = kVrRenderScaleDefault) {
     return std::clamp(Get().vrRenderScale.value_or(fallback), 0.25f, 2.0f);
+}
+
+inline float VrEyeResolutionScale() {
+    return std::clamp(Get().vrEyeResolutionScale.value_or(kVrEyeResolutionScaleDefault), 0.25f, 1.9f);
 }
 
 inline float VrWorldUnitsPerMeter(float fallback = 500.0f) {

@@ -55,9 +55,9 @@ conversion"; abseil, zlib, libpng and freetype are built static from pinned sour
 Config `[vr] frame_pacing = auto|inline|pipelined` (auto = pipelined, measured) and `refresh_rate`
 (120; requested in-app only when SteamVR offers exactly that rate, else the wrapper's per-app key
 decides; lane AG: the wrapper reads it from Config.toml, sets it as the per-app rate and exports it as
-KARTFRAME_REFRESH_HZ, so SteamVR and the game agree; 90 or 120). Eye size (lane AG): SteamVR's recommended
-view size is the wrapper's KARTFRAME_EYE_PX (resolutionOverride, default 1728 = SteamVR's Auto on this GPU, 64 % of the pixels
-of its 100 %, which is the driver's 2160 = the panel), times `[vr] render_scale` (KARTFRAME_RENDER_SCALE for one launch); the
+KARTFRAME_REFRESH_HZ, so SteamVR and the game agree; 90 or 120). Eye size: pixels = 2160 (the panel) x `[vr] eye_resolution_scale` (default 0.8 = 1728 = SteamVR's Auto on this GPU).
+The wrapper resolves it (KARTFRAME_EYE_PX exact pixels, else KARTFRAME_RENDER_SCALE for one launch, else the config, else
+an old `render_scale` x 0.8), sets it as resolutionOverride and exports KARTFRAME_EYE_PX, which the game renders as is. The
 runtime logs `view size: recommended ... -> eyes ...` at start. Mock: MOCK_XR_EYE, MOCK_XR_HZ (the OpenVR
 stub's fake grid follows MOCK_XR_HZ too); frame/perf/LANE_AG.md has the matrix. Menus are a quad layer fixed in the room (menu_shader_quality 0), the first-run guide is
 projected. Env: KARTFRAME_PACING overrides the mode; KARTFRAME_REFRESH_HZ the rate;

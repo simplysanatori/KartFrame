@@ -19,9 +19,12 @@
 #                           retrace glides instead of stepping); 0 or off = the game's own 1.5 intervals
 #   KARTFRAME_WORKER_LOCK   narrow (default since session 25) holds the renderer lock only for a refresh set's setup
 #                           (Grand Prix 53.9 -> 60.0 fps on the headset); full = the whole set under the lock, as before
-#   KARTFRAME_EYE_PX        per-eye size asked of SteamVR (resolutionOverride), 1024 to 4096 (default 1728, SteamVR's
-#                           Auto here; its 100 % is the panels' 2160). [vr] render_scale scales it
-#   KARTFRAME_RENDER_SCALE  one launch's [vr] render_scale (eyes = SteamVR's size x this; 1.25 = 2160 at 1728)
+#   KARTFRAME_EYE_PX        exact per-eye pixels for this launch, 1024 to 4096. Wins over everything below. Asked of
+#                           SteamVR (resolutionOverride) and handed to the game, so both use the same size
+#   KARTFRAME_RENDER_SCALE  this launch's [vr] eye_resolution_scale: pixels = 2160 x it (1.0 = the panels' 2160,
+#                           0.8 = 1728, SteamVR's Auto here). Used when KARTFRAME_EYE_PX is not set
+#                           Neither set: Config.toml [vr] eye_resolution_scale (default 0.8). An older config with
+#                           only render_scale (a fraction of 1728) counts as render_scale x 0.8, the same pixels
 #   KARTFRAME_FDM_LAYER=0   sets DISABLE_VULKAN_FDM_INJECTION_LAYER=1 (A/B: Valve's FDM layer off)
 #   KARTFRAME_SYSMEM        1 sets TU_DEBUG=sysmem (measured: the race holds 120 Hz at 1728 only with it), 0 leaves
 #                           Turnip in tiled mode. Unset: sysmem only while [vr] foveated_rendering is off, because
@@ -204,13 +207,42 @@ fi
 case "$HZ" in 90 | 90.0 | 120 | 120.0) HZ=${HZ%.0} ;; *) log "refresh rate $HZ ($HZ_FROM) is not 90 or 120, using 90"; HZ=90 HZ_FROM=default ;; esac
 export KARTFRAME_REFRESH_HZ=$HZ
 log "refresh rate $HZ Hz ($HZ_FROM)"
-# The per-eye size SteamVR gives the game (its recommended view size); the game multiplies it by render_scale.
-EYE_PX=${KARTFRAME_EYE_PX:-1728}
-if ! [[ "$EYE_PX" =~ ^[0-9]+$ ]] || [ "$EYE_PX" -lt 1024 ] || [ "$EYE_PX" -gt 4096 ]; then
-    log "KARTFRAME_EYE_PX=$EYE_PX is not a size from 1024 to 4096, using 1728"; EYE_PX=1728
+# The per-eye size, in pixels: the panels' 2160 x [vr] eye_resolution_scale (default 0.8 = 1728, SteamVR's Auto on the
+# Frame). The wrapper asks SteamVR for exactly that (resolutionOverride) and hands it to the game as KARTFRAME_EYE_PX,
+# so the game renders what SteamVR was asked for and nothing scales twice. Pixels are even, 1024 to 4096.
+eye_px() { awk -v s="$1" 'BEGIN { p = int(s * 2160 / 2 + 0.5) * 2; if (p < 1024) p = 1024; if (p > 4096) p = 4096; print p }'; }
+cfg_vr() { awk -F= -v key="$1" '/^[ \t]*\[/ { vr = ($0 ~ /^[ \t]*\[vr\][ \t]*$/) } vr && $1 ~ ("^[ \t]*" key "[ \t]*$") {
+    v = $2; sub(/#.*/, "", v); gsub(/[ \t"]/, "", v); print v; exit }' "$STATE/Config.toml" 2> /dev/null; }
+is_num() { [[ "$1" =~ ^[0-9]*\.?[0-9]+$ ]] && awk -v s="$1" 'BEGIN { exit !(s > 0) }'; }
+EYE_PX= EYE_FROM=
+if [ -n "$KARTFRAME_EYE_PX" ]; then
+    if [[ "$KARTFRAME_EYE_PX" =~ ^[0-9]+$ ]] && [ "$KARTFRAME_EYE_PX" -ge 1024 ] && [ "$KARTFRAME_EYE_PX" -le 4096 ]; then
+        EYE_PX=$KARTFRAME_EYE_PX EYE_FROM=KARTFRAME_EYE_PX
+    else
+        log "KARTFRAME_EYE_PX=$KARTFRAME_EYE_PX is not a size from 1024 to 4096, ignored"
+    fi
 fi
-[ -n "$KARTFRAME_RENDER_SCALE" ] && export KARTFRAME_RENDER_SCALE
-log "eye size asked of SteamVR: $EYE_PX (SteamVR: Auto 1728, 100 % 2160), render_scale ${KARTFRAME_RENDER_SCALE:-from Config.toml}"
+if [ -z "$EYE_PX" ] && [ -n "$KARTFRAME_RENDER_SCALE" ]; then
+    if is_num "$KARTFRAME_RENDER_SCALE"; then
+        EYE_PX=$(eye_px "$KARTFRAME_RENDER_SCALE") EYE_FROM="KARTFRAME_RENDER_SCALE=$KARTFRAME_RENDER_SCALE"
+    else
+        log "KARTFRAME_RENDER_SCALE=$KARTFRAME_RENDER_SCALE is not a number, ignored"
+    fi
+fi
+if [ -z "$EYE_PX" ]; then
+    EYE_SCALE=$(cfg_vr eye_resolution_scale); EYE_FROM="Config.toml eye_resolution_scale $EYE_SCALE"
+    if ! is_num "$EYE_SCALE"; then
+        OLD_SCALE=$(cfg_vr render_scale)
+        if is_num "$OLD_SCALE"; then
+            EYE_SCALE=$(awk -v s="$OLD_SCALE" 'BEGIN { printf "%.4f", s * 0.8 }') EYE_FROM="Config.toml render_scale $OLD_SCALE (old key, x 0.8)"
+        else
+            EYE_SCALE=0.8 EYE_FROM=default
+        fi
+    fi
+    EYE_PX=$(eye_px "$EYE_SCALE")
+fi
+export KARTFRAME_EYE_PX=$EYE_PX
+log "eye size $EYE_PX per eye ($EYE_FROM): asked of SteamVR and handed to the game (SteamVR: Auto 1728, 100 % 2160)"
 VRCMD=${KARTFRAME_VRCMD:-$(command -v vrcmd || echo /opt/steamvr/bin/linuxarm64/vrcmd)}
 VRSETTINGS=${KARTFRAME_VRSETTINGS:-$HOME/.config/openvr/config/steamvr.vrsettings}
 STEAMVR_DIR=${KARTFRAME_STEAMVR_DIR:-/opt/steamvr/bin/linuxarm64}

@@ -35,6 +35,8 @@ struct OpenXRConfig {
     // Applied to the runtime-recommended dimensions and clamped to the
     // runtime-advertised maximum for each view.
     float resolution_scale = 1.0f;
+    // Exact per-eye width in pixels (0 = recommended x resolution_scale); the height follows the runtime's aspect.
+    int eye_pixels = 0;
 
     // The graphics backend must put its binding extension in required_extensions
     // (for example XR_KHR_D3D12_enable or XR_KHR_vulkan_enable2). Optional

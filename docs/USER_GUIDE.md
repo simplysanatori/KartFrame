@@ -105,7 +105,7 @@ Hold left View for half a second. The VR settings panel opens: tabs on the left,
 
 | Key | Default | What it does |
 |---|---|---|
-| `[vr] render_scale` | 1.0 | Eye size relative to the size SteamVR gives the game: 1728 per eye, what the wrapper asks for (SteamVR's Auto setting on the Frame picks the same; SteamVR's 100 % is 2160, the panel's own resolution). 1.111 is 1920, 1.185 is 2048, 1.25 is 2160. The panel's "Resolution per eye" slider writes it; it applies at the next launch. Above 1.0 costs GPU time, see [Performance](#performance) |
+| `[vr] eye_resolution_scale` | 0.8 | Pixels per eye as a fraction of the panels' own 2160, so 1.0 is 2160 and 0.8 is 1728 (what SteamVR's Auto picks on the Frame). 0.9 is 1944, 0.95 is 2052. The wrapper asks SteamVR for exactly that size and the game renders the same. The panel's "Resolution per eye" slider (0.50 to 1.50, shown as e.g. "0.80x · 1728") writes it; it applies at the next launch. Above 0.8 costs GPU time, see [Performance](#performance). An older config with `render_scale` (a fraction of 1728) and no `eye_resolution_scale` counts as `render_scale` x 0.8, the same pixels; the slider writes the new key and the old one is then ignored |
 | `[vr] frame_interpolation_fps` | 1 | 1 renders at the headset's refresh rate, interpolated from the game's 60 frames a second |
 | `[vr] frame_pacing` | `"auto"` | `auto`, `inline` or `pipelined`. Auto picks pipelined |
 | `[vr] refresh_rate` | 90 | 90 or 120. The launch wrapper sets it as SteamVR's rate for this game at every launch, and the game follows. 90 is the default: at 1728 per eye the GPU overruns 120 Hz and SteamVR skips frames in bursts. At 90 Hz each of the game's 60 frames a second spans 1.5 refreshes instead of 2 (interpolated). |
@@ -123,7 +123,7 @@ Hold left View for half a second. The VR settings panel opens: tabs on the left,
 | `[vr] foveation_middle_rate`, `foveation_outer_rate` | level's | Resolution between the rings and beyond: 0 full, 1 half (1x2), 2 quarter (2x2), 3 eighth (2x4), 4 sixteenth (4x4) |
 | `[video] resolution_multiplier` | 1.0 | Resolution of the flat desktop mirror |
 
-I do not ship a default below 1728 per eye. Lower values of `render_scale` work, but the picture gets soft.
+I do not ship a default below 1728 per eye. Lower values of `eye_resolution_scale` work, but the picture gets soft.
 
 ### Test switches
 
@@ -136,8 +136,8 @@ Switches for testing go in `~/.local/share/KartFrame/session.env`, one `NAME=val
 | `KARTFRAME_GX_THREAD` | `1` (default) runs the game's graphics work on its own thread: game-thread CPU 13.2 to 8.5 ms a frame, 8 to 11 frames a second more in Grand Prix. `0` or `off` goes back to one thread, to compare |
 | `KARTFRAME_INTERP_MAX_MS` | Milliseconds of gap across which the interpolation keeps the previous frame (default 33, so one missed retrace glides instead of stepping; sets drawn without a previous frame went from 4.9 % to 0). `0` or `off` goes back to the game's own 1.5 intervals |
 | `KARTFRAME_WORKER_LOCK` | `narrow` (default) or `full`: how long the frame worker holds the renderer lock per refresh set. `narrow` holds it for the set's setup only and encodes the eyes outside it, so the graphics thread blocks less: its lock wait fell from 5.0 to 1.7-2.6 ms a frame and Grand Prix went from 53.9 to 60.0 frames a second, with no fault or late set. `full` holds it for the whole set, as before, to compare |
-| `KARTFRAME_EYE_PX` | The per-eye size the wrapper asks of SteamVR, 1024 to 4096 (default 1728; SteamVR's 100 % is 2160); `render_scale` multiplies it |
-| `KARTFRAME_RENDER_SCALE` | `render_scale` for this launch, e.g. 1.25 for 2160 per eye |
+| `KARTFRAME_EYE_PX` | Exact pixels per eye for this launch, 1024 to 4096; asked of SteamVR and given to the game. Wins over everything else |
+| `KARTFRAME_RENDER_SCALE` | `eye_resolution_scale` for this launch, e.g. 1.0 for 2160 per eye (pixels = 2160 x it). Used when `KARTFRAME_EYE_PX` is not set |
 | `KARTFRAME_SYSMEM` | 1 turns on the GPU's direct memory rendering mode (`TU_DEBUG=sysmem`), 0 turns it off; by default it is on only while foveated rendering is off (it stops foveation working) |
 | `KARTFRAME_FDM_LAYER` | 0 disables Valve's foveation layer in the Vulkan chain, to compare |
 | `KARTFRAME_FDM` | `0` keeps the game's own fragment density maps (eye-tracked foveation) off for this launch, and their flag on every pipeline with them; `1` asks for them even without eye tracking |

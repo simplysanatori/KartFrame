@@ -28,7 +28,7 @@ Display / Menu shader quality: vr.menu_shader_quality
 Display / Middle ring resolution: vr.foveation_middle_rate
 Display / Middle ring size: vr.foveation_middle_radius
 Display / Outer ring resolution: vr.foveation_outer_rate
-Display / Resolution per eye: vr.render_scale
+Display / Resolution per eye: vr.eye_resolution_scale
 Display / Resolution: video.resolution_multiplier
 Display / Show FPS: video.show_fps
 Display / Skip draws while shaders compile: video.skip_unready_pipelines
