@@ -74,14 +74,17 @@ What is left:
   - Face buttons By label: A accelerates (GameCube A, Wii A), B brakes (GameCube B) or drifts (Wii B), X is GameCube X
     and Wii 1, Y GameCube Y and Wii 2; the chips and the guide name those buttons; Edit controls under By label takes the
     button pressed; flipping back gives the old buttons; the settings panel and the game menus' pointer do not swap;
-  - the game's menus: the triggers still only point and select; the Frame's B confirms and A goes back (By position);
+  - the game's menus: the triggers still point and select (the pointer reads the triggers themselves, not what Edit
+    controls gives them) and never confirm or go back, though a pull now also sends GameCube L or R there; the Frame's B
+    confirms and A goes back (By position); the left trigger no longer brakes or reverses (hold A with B let go);
   - an old Config.toml from the headset: never changed, it becomes the new defaults; changed, the same buttons as
     before;
   - the controls guide page with the game controller and callouts; the swap rows hidden with Frame controllers and
     shown with other VR controllers.
   Tested on the desktop: `mkw_frame_controls_tests` (changed old tables press what the old layout pressed, by position,
   for every source alone, with either trigger held and with the grips; old defaults become the new ones; each Frame
-  button's game button in both Face buttons settings and both modes; analog L and R and the pad filter; the shake
+  button's game button in both Face buttons settings and both modes; the game menus' pointer selects with either
+  trigger and not with B; analog L and R and the pad filter; the shake
   wave; Baiji VR's swap, cancel, countdown and Wii Remote cases for the state machine, by label and by position; a
   source never presses two controls after 500 random swaps); `mkw_vr_config_tests` (old and new Config.toml sections,
   face_buttons, the tables read the same with either setting); `mkw_md3_menu_tests` (chip clicks, a disabled place, the
