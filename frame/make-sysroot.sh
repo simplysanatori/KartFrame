@@ -20,20 +20,32 @@ ln -s usr/lib "$dest/lib"
 
 # Every regular file or symlink the package owns under the given prefix, copied with its path.
 copy_pkg() { # <pkg> <regex on the absolute path>
-    pacman -Ql "$1" | awk '{print $2}' | grep -E "$2" | grep -v '/$' | while IFS= read -r f; do
+    pacman -Q "$1" >/dev/null 2>&1 || return 0
+    pacman -Ql "$1" | awk '{print $2}' | { grep -E "$2" || true; } | { grep -v '/$' || true; } | while IFS= read -r f; do
         [[ -f $f || -L $f ]] && cp -a --parents "$f" "$dest"
     done
 }
 
 gccver=$(pacman -Q gcc | awk '{print $2}' | sed 's/+.*//')
-triple=aarch64-unknown-linux-gnu
+# Newer gcc packages name the header and library directories by the major version only.
+[[ -d /usr/include/c++/$gccver ]] || gccver=${gccver%%.*}
+# KF_SYSROOT_TRIPLE: the gcc triple of this machine's packages (a desktop test kit uses x86_64-pc-linux-gnu).
+triple=${KF_SYSROOT_TRIPLE:-aarch64-unknown-linux-gnu}
+case $triple in
+    aarch64-*) loader='ld-linux-aarch64\.so\.1' ;;
+    x86_64-*) loader='ld-linux-x86-64\.so\.2' ;;
+    *) echo "make-sysroot.sh: unknown triple $triple" >&2; exit 2 ;;
+esac
 copy_pkg glibc '^/usr/include/'
 copy_pkg linux-api-headers '^/usr/include/'
 copy_pkg gcc "^/usr/include/c\\+\\+/$gccver/"
 copy_pkg glibc '^/usr/lib/(crt1|crti|crtn|Scrt1)\.o$'
-copy_pkg glibc '^/usr/lib/(libc\.so|libc\.so\.6|libc_nonshared\.a|libm\.so|libm\.so\.6|libmvec\.so|libmvec\.so\.1|ld-linux-aarch64\.so\.1|libdl\.a|libdl\.so\.2|librt\.a|librt\.so\.1|libpthread\.a|libpthread\.so\.0|libutil\.a|libutil\.so\.1)$'
-copy_pkg gcc-libs '^/usr/lib/(libstdc\+\+\.so[.0-9]*|libgcc_s\.so(\.1)?)$'
-copy_pkg gcc "^/usr/lib/gcc/$triple/$gccver/(crtbegin|crtbeginS|crtbeginT|crtend|crtendS|libgcc|libgcc_eh)\\.(o|a)$"
+copy_pkg glibc '^/usr/lib/(libc\.so|libc\.so\.6|libc_nonshared\.a|libm\.so|libm\.so\.6|libmvec\.so|libmvec\.so\.1|'"$loader"'|libdl\.a|libdl\.so\.2|librt\.a|librt\.so\.1|libpthread\.a|libpthread\.so\.0|libutil\.a|libutil\.so\.1)$'
+# Newer Arch splits gcc-libs into libstdc++ and libgcc.
+for p in gcc-libs libstdc++ libgcc gcc; do
+    copy_pkg "$p" '^/usr/lib/(libstdc\+\+\.so[.0-9]*|libgcc_s\.so(\.1)?)$'
+done
+copy_pkg gcc "^/usr/lib/gcc/$triple/$gccver/(crtbegin|crtbeginS|crtbeginT|crtend|crtendS|libgcc|libgcc_eh)\\.(o|a)$|^/usr/lib/gcc/$triple/$gccver/libgcc_s\\.so$"
 [[ -f $dest/usr/lib/gcc/$triple/$gccver/crtbeginS.o ]] || { echo "gcc crt objects missing" >&2; exit 1; }
 [[ -f $dest/usr/include/c++/$gccver/vector && -f $dest/usr/include/stdio.h && -f $dest/usr/include/linux/types.h ]] \
     || { echo "headers missing" >&2; exit 1; }
