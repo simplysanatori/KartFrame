@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "vr/frame_controls.h"
 #include "vr/frame_edit.h"
+#include "vr/game_menu_pointer.h"
 #include <iostream>
 #include <map>
 #include <optional>
@@ -266,6 +267,20 @@ static void EditControlsTests() {
         Check(Has(pr, PAD_BUTTON_A) && Has(pr, PAD_TRIGGER_R) && !Has(pr, PAD_BUTTON_B),
               "the right trigger (R) and the Frame's B (A) drift while accelerating, no reverse");
         frame::Inputs rt; rt.right_trigger = 1;
+        {
+            // The game menus' pointer selects with the triggers themselves, not with what they press.
+            GameMenuPointer pointer;
+            QuestInput base{}; base.ui_pointer.valid = base.ui_left_pointer.valid = true;
+            base.ui_pointer.forward = base.ui_left_pointer.forward = {0, 0, -1};
+            pointer.Update(frame::Map(frame::Inputs{}, {}, base), true, 2, 1, 2);
+            const bool right = pointer.Update(frame::Map(rt, {}, base), true, 2, 1, 2).down;
+            pointer.Update(frame::Map(frame::Inputs{}, {}, base), true, 2, 1, 2);
+            frame::Inputs bOnly; bOnly.b = true;
+            const bool button = pointer.Update(frame::Map(bOnly, {}, base), true, 2, 1, 2).down;
+            pointer.Update(frame::Map(frame::Inputs{}, {}, base), true, 2, 1, 2);
+            const bool left = pointer.Update(frame::Map(lt, {}, base), true, 2, 1, 2).down;
+            Check(right && left && !button, "the game menus' pointer selects with either trigger, not with the Frame's B");
+        }
         Check(!frame::Map(rt, {}).confirm && frame::Map(x, {}, {}, u).brake == true, "triggers never confirm (they point in menus)");
         Check((MapQuestInput(frame::Map(frame::Inputs{}, {}, {}, t)).button & all) == 0, "nothing pressed, nothing sent");
     }

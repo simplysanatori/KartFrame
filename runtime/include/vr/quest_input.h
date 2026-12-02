@@ -33,6 +33,9 @@ struct QuestInput {
     bool frame_layout = false;
     // GameCube buttons with no field above (Y, Z), pressed as they are (Edit controls).
     uint16_t pad_extra = 0;
+    // Steam Frame: the triggers as pulled, whatever Edit controls gives them; the game menus' pointer
+    // selects with them (game_menu_pointer.h).
+    float pointer_left = 0, pointer_right = 0;
 };
 
 inline float QuestAxis(float value) noexcept {

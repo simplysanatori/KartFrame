@@ -152,6 +152,8 @@ inline QuestInput Map(const Inputs& physical, const Context& ctx, QuestInput bas
     q.steering_y = in.left_stick_y;
     q.tricks_x = in.right_stick_x;
     q.tricks_y = in.right_stick_y;
+    q.pointer_left = in.left_trigger;
+    q.pointer_right = in.right_trigger;
     q.accelerate = TargetLevel(in, table, Target::A);
     // In the game's menus the triggers point and select (vr_menu_pointer.inl): confirm and back
     // come from buttons only.

@@ -8,7 +8,9 @@ class GameMenuPointer {
 public:
     struct Result { bool valid=false,down=false;float x=0,y=0; };
     Result Update(const QuestInput& input,bool enabled,float width,float height,float distance) {
-        const bool leftDown=input.reverse,rightDown=input.accelerate>.55f;
+        // Steam Frame controllers: the triggers themselves (Edit controls may give them anything).
+        const bool leftDown=input.frame_layout?input.pointer_left>.5f:input.reverse;
+        const bool rightDown=input.frame_layout?input.pointer_right>.55f:input.accelerate>.55f;
         if(!enabled || !input.active) { held_=false;armed_=false;return {}; }
         if(!leftDown && !rightDown) armed_=true;
         float ru=0,rv=0,lu=0,lv=0;

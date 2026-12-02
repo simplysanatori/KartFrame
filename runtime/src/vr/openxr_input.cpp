@@ -1146,7 +1146,7 @@ void OpenXRInput::Sync(XrTime predicted_display_time, const OpenXRPointerScreen&
     if (m_frame_layout) {
         // Steam Frame controllers: the buttons and triggers press what Edit controls gives them
         // (frame_bindings.h); the right stick stays Wii 1 / Wii 2 and the left the Nunchuk stick. A
-        // View tap is Wii Minus (in this mode nothing else reads it; the hold opens the settings).
+        // View tap is also Wii Minus (the hold still opens the settings).
         remote_hands[1].primary = remote_hands[1].secondary = false;
         remote_hands[0].trigger = remote_hands[1].trigger = 0.0f;
         if (!panel.withheld) {
