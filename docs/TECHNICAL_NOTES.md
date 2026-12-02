@@ -226,7 +226,7 @@ logs the passes of the first n such frames. Confirmed in the headset: one kart a
 
 ## Building
 
-Needs an Arm64 Linux machine with a compiler, CMake and Ninja (the Frame needs them installed; the release does not). The steps for developers, in short, are in [frame/DEV.md](../frame/DEV.md):
+Needs an Arm64 Linux machine with a compiler, CMake and Ninja (the Frame needs them installed; the release does not). The steps for developers, in short, are in [frame/DEV.md](../frame/DEV.md). The build is tuned for the Frame's CPU (Cortex-X4, A720 and A520 cores, ARMv9.2-A), whether I build it on my desktop or setup.sh builds it on a Frame:
 
 1. `frame/build-dawn.sh`, once: the patched static Dawn goes to `~/.cache/kartframe/dawn/<revision>-<patch hash>/`. The first build took about 12 minutes here.
 2. Translate the game from your own disc (`frame/setup.sh translate`) to get a `generated` tree, then configure and build `runtime/` in Release mode with `-DMKW_DAWN_PACKAGE_DIR` pointing at that Dawn. The binary is `build-linux/kartframe`.

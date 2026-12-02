@@ -74,8 +74,8 @@ archive, or a `-l` library is outside the glibc stub set; it then compiles one s
 source kind with exactly the recorded flags and the kit's sysroot and fails if a header outside the
 kit, sysroot, compiler resource dir or the sample's own directory is read.
 `export-kit.py` needs python3 (maintainer machine only). Compile decisions worth knowing:
-`-mcpu=native` is kept as in the build (all Frames are the same SoC; it is resolved on the user's
-machine); PCHs of `mkw_pch.h` are made at setup (a PCH only works with the compiler that wrote it);
+`-mcpu=cortex-x4` is kept as in the build (all Frames are the same SoC, and it is what `-mcpu=native`
+gave on the Frame); PCHs of `mkw_pch.h` are made at setup (a PCH only works with the compiler that wrote it);
 the translated slot links as `--start-lib ... --end-lib`, like the Quest kit.
 
 Sizes: kit 184 MiB unpacked (libs 74, objects 18, resources 40, sysroot 55), 23.8 MiB as `.tar.xz`;

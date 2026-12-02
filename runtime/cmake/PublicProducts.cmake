@@ -517,9 +517,7 @@ foreach(mkw_mod_slug IN LISTS MKW_MOD_PROFILES)
 endforeach()
 
 # Windows and Linux x86_64 share the x86-64-v3 floor that the CPU baseline
-# object above checks. AArch64 builds are compiled locally for the host that
-# will run them, so both Linux and Apple Silicon use the compiler's native CPU
-# tuning rather than leaving target-specific performance on the table.
+# object above checks. Apple Silicon builds use the compiler's native CPU tuning.
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(AMD64|amd64|x86_64|X86_64)$")
     set(MKW_BASELINE_ARCH_FLAG -march=x86-64-v3)
 elseif(MKW_PLATFORM_ANDROID)
@@ -527,6 +525,11 @@ elseif(MKW_PLATFORM_ANDROID)
     # the Snapdragon XR2 Gen 1 (Quest 2) core; Quest 3 / Pro are supersets.
     set(MKW_ANDROID_CPU "cortex-a77" CACHE STRING "AArch64 -mcpu target for the Android products")
     set(MKW_BASELINE_ARCH_FLAG -mcpu=${MKW_ANDROID_CPU})
+elseif(MKW_PLATFORM_LINUX AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64|ARM64)$")
+    # Linux Arm64 is the Steam Frame: Cortex-X4, A720 and A520 cores, all ARMv9.2-A with the same features.
+    # The Frame's clang resolves -mcpu=native to cortex-x4, so I name it: desktop and Frame builds match.
+    set(MKW_LINUX_ARM64_CPU "cortex-x4" CACHE STRING "AArch64 -mcpu target for Linux Arm64 (the Steam Frame)")
+    set(MKW_BASELINE_ARCH_FLAG -mcpu=${MKW_LINUX_ARM64_CPU})
 elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64|ARM64)$")
     set(MKW_BASELINE_ARCH_FLAG -mcpu=native)
 else()
