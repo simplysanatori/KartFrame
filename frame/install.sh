@@ -113,6 +113,7 @@ mkdir -p "$KFHOME/UserData"
 cp "$HERE/kartframe.sh" "$APP/kartframe.sh"
 cp "$HERE/Config.frame.toml" "$APP/Config.frame.toml"
 for t in vrtiming.py session-report.py crash-report.py; do cp "$HERE/tools/$t" "$APP/tools/$t"; done
+mkdir -p "$APP/mods"; for t in kartframe_mods.py catalog.json; do cp "$HERE/mods/$t" "$APP/mods/$t"; done   # the Mods page
 # A development install has no VERSION: crash reports name the commit it was built from instead.
 [ -f "$APP/VERSION" ] || git -C "$REPO" rev-parse --short HEAD > "$APP/tools/build-commit" 2> /dev/null || rm -f "$APP/tools/build-commit"
 cp "$HERE/steam-cef.py" "$APP/tools/steam-cef.py"

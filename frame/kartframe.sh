@@ -146,6 +146,14 @@ fi
 if ! why=$(kit_check); then log "REFUSING TO START: $why"; exit 78; fi
 [ -n "$why" ] && echo "$why"
 
+# The Mods page: the game reads $KARTFRAME_HOME/mods/status.toml and runs the helper for installs. The
+# status (with this run's one catalogue fetch) is refreshed in the background, never holding up the start.
+export KARTFRAME_HOME=$KFHOME
+if [ -f "$HERE/mods/kartframe_mods.py" ]; then
+    export KARTFRAME_MODS_TOOL=$HERE/mods/kartframe_mods.py
+    (python3 -I "$KARTFRAME_MODS_TOOL" status --write > /dev/null 2>&1 &)
+fi
+
 # Portable mode: portable.txt in KFHOME (a parent of bin/) makes the game's root $KFHOME/UserData.
 STATE=$KFHOME/UserData
 mkdir -p "$STATE"; [ -f "$KFHOME/portable.txt" ] || : > "$KFHOME/portable.txt"

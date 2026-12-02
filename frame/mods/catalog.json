@@ -1,0 +1,187 @@
+{
+ "schema": 1,
+ "mods": [
+  {
+   "id": "retro-rewind",
+   "name": "Retro Rewind",
+   "title": "Mario Kart Wii",
+   "game_ids": [
+    "RMCP01",
+    "RMCE01",
+    "RMCJ01"
+   ],
+   "kind": "riivolution",
+   "category": "mod",
+   "source": {
+    "type": "link"
+   },
+   "author": "ZPL",
+   "licence": "Not stated",
+   "homepage": "https://wiki.tockdom.com/wiki/Retro_Rewind",
+   "updated": "2026-11-06",
+   "version": "6.13.5",
+   "notes": "Retro tracks from every Mario Kart and custom tracks, on the Pulsar engine. Installed and updated from Retro Rewind's own server (update.rwfc.net).",
+   "native": {
+    "kartframe": {
+     "engine": "pulsar",
+     "status": "works",
+     "profile": "retro-rewind",
+     "product": "retro-rewind",
+     "online": null,
+     "install": {
+      "type": "retro_rewind_feed",
+      "url": "https://update.rwfc.net/RetroRewind/"
+     },
+     "layout": {
+      "root": "RetroRewind6",
+      "code_pul": "RetroRewind6/Binaries/Code.pul",
+      "riivolution": {
+       "xml": "xml/RetroRewind6.xml",
+       "options": [
+        {
+         "section": "Retro Rewind",
+         "option": "Pack",
+         "choice": 1
+        }
+       ]
+      }
+     },
+     "editions": [
+      {
+       "id": "default",
+       "name": "Retro Rewind",
+       "size": 1939393404
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "mkw-deluxe",
+   "name": "Mario Kart Wii Deluxe",
+   "title": "Mario Kart Wii",
+   "game_ids": [
+    "RMCP01",
+    "RMCE01",
+    "RMCJ01",
+    "RMCK01"
+   ],
+   "kind": "riivolution",
+   "category": "mod",
+   "source": {
+    "type": "gdrive",
+    "file_id": "1S2tBeXvTNEibDfD46-IJiLubc1cRwamJ"
+   },
+   "xml": "riivolution/Deluxe.xml",
+   "author": "FJRoyet, Deluxe Team",
+   "licence": "Not stated",
+   "homepage": "https://wiki.tockdom.com/wiki/Mario_Kart_Wii_Deluxe",
+   "updated": "2026-02-08",
+   "version": "10.0",
+   "notes": "752 tracks on the Pulsar engine. The Riivolution download is the Purple edition; Blue, Red and Green come only as disc images, so KartFrame takes them from the player's own file.",
+   "native": {
+    "kartframe": {
+     "engine": "pulsar",
+     "status": "testing",
+     "profile": "deluxe-x",
+     "online": null,
+     "link": "https://discord.gg/f4NXh76",
+     "layout": {
+      "root": ".",
+      "keep": [
+       "mkwdx",
+       "riivolution"
+      ],
+      "code_pul": "mkwdx/Binaries/Code.pul",
+      "riivolution": {
+       "xml": "riivolution/Deluxe.xml",
+       "options": [
+        {
+         "section": "MKW Deluxe",
+         "option": "Pack",
+         "choice": 1
+        }
+       ]
+      },
+      "online_only_code_writes": [
+       "0x800D1518",
+       "0x800EDE84+76",
+       "0x800EE098+88",
+       "0x800EE3A8"
+      ]
+     },
+     "editions": [
+      {
+       "id": "purple",
+       "name": "Purple",
+       "tooltip": "Custom music on all tracks (unverified)",
+       "size": 5635584227,
+       "install": {
+        "type": "gdrive",
+        "file_id": "1S2tBeXvTNEibDfD46-IJiLubc1cRwamJ"
+       }
+      },
+      {
+       "id": "purple-lite",
+       "name": "Purple Lite",
+       "tooltip": "Purple without the custom music (unverified)",
+       "size": 2325784740,
+       "install": {
+        "type": "gdrive",
+        "file_id": "1taXIJ_8wjPnSWr8qhnxa0uKdBDSdK-pU"
+       }
+      },
+      {
+       "id": "blue",
+       "name": "Blue",
+       "tooltip": "Mario Kart World menus, music and vehicles; Pauline (unverified)",
+       "size": 4150000000,
+       "format": "disc",
+       "install": {
+        "type": "link"
+       },
+       "layout": {
+        "root": "files",
+        "code_pul": "files/Binaries/Code.pul",
+        "riivolution": null,
+        "keep": []
+       }
+      },
+      {
+       "id": "red",
+       "name": "Red",
+       "tooltip": "New skins and original music on Nintendo tracks (unverified)",
+       "size": 3960000000,
+       "format": "disc",
+       "install": {
+        "type": "link"
+       },
+       "layout": {
+        "root": "files",
+        "code_pul": "files/Binaries/Code.pul",
+        "riivolution": null,
+        "keep": []
+       }
+      },
+      {
+       "id": "green",
+       "name": "Green",
+       "tooltip": "Kirby and Olimar; Smash-style music (unverified)",
+       "size": 4020000000,
+       "format": "disc",
+       "install": {
+        "type": "link"
+       },
+       "layout": {
+        "root": "files",
+        "code_pul": "files/Binaries/Code.pul",
+        "riivolution": null,
+        "keep": []
+       }
+      }
+     ]
+    }
+   }
+  }
+ ]
+}
