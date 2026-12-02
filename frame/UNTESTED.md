@@ -55,15 +55,26 @@ What is left:
   page gone); KARTFRAME_LEGACY_MENU=1 shows the old ImGui panel and welcome (mock dumps) and F10 draws no Material 3
   window. Not seen on the desktop: the old F10 bar itself (headless runs never present) and the controls guide in
   the game (only as a render).
-- Edit controls and the Steam Frame controller diagram (2026-12-01). In the headset, not yet: the diagram on the
-  panel (guide and Edit controls, buttons lighting up), binding by pressing a controller button, the left bumper as its
-  own action (`frame_left_bumper`; X alone is `frame_item` now), and the Frame guide drawn on the page instead of the old
-  3D callout band. Tested on the desktop: `mkw_frame_controls_tests` (defaults, rebinds, key parsing, swap switches
-  ignored for Frame controllers, Wii Remote mode buttons); `mkw_md3_menu_tests` (the drawing's parts and sides);
-  `menu-rows-test.sh` (three Edit controls rows, one per section, write `vr_frame_gamepad` / `vr_frame_wii_remote` and
-  restore); the F10 window by XTEST in a mock run (Gamepad Y bound to Drift: `y = "drift"`, `right_bumper = "none"`;
-  Reset to defaults put both back; Wii Remote mode Menu bound to Pause (Plus): `menu = "plus"`; Done). The old ImGui page
-  lists the same table (it reads `RuntimeConfigFile::Mutable()`); its tree was not opened in a mock run.
+- Edit controls on the game's controller (2026-12-01, lane/edit-controls; replaces the action list and the Steam Frame
+  diagram). In the headset, not yet:
+  - Gamepad and Wii Remote + Nunchuk pages on the panel: the GameCube and Wii Remote + Nunchuk drawings, the chips,
+    a line to the chip under the ray, chip tooltips;
+  - choosing a chip with the trigger, then answering with each kind of source: A, B, X, Y, Menu, a bumper, a trigger,
+    the D-pad; a swap (e.g. GameCube X given the right bumper: R gets Y); the countdown and the 6 s give-up;
+  - Cancel with the trigger on it, and A on it; the trigger anywhere else binds the trigger; the button that answered
+    does not also click what is under the ray;
+  - in a race: the new bindings (a trigger on GameCube B reverses with the accelerator held; GameCube Y and Z when given
+    a button); Wii Remote + Nunchuk Menu pauses (Plus); the right trigger alone accelerates and A, rebound, no longer
+    does (the accelerate action is bound to both);
+  - the game's menus: the triggers still only point and select (they never confirm or go back);
+  - an old Config.toml from the headset (action layout) converted with the same buttons;
+  - the controls guide page with the game controller and callouts; the swap rows hidden with Frame controllers and
+    shown with other VR controllers.
+  Tested on the desktop: `mkw_frame_controls_tests` (default and converted tables press what the old layout pressed,
+  for every source alone, with either trigger held and with the grips; Baiji VR's swap, cancel, countdown and Wii
+  Remote cases for the state machine; a source never presses two controls after 500 random swaps);
+  `mkw_vr_config_tests` (old and new Config.toml sections); `mkw_md3_menu_tests` (chip clicks, a disabled place, the
+  drawings stay in their area); `menu-rows-test.sh`; the F10 window in a mock run (see the session report).
 
 ## Crash reports
 

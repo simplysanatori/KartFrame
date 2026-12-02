@@ -339,15 +339,20 @@ renders of every tab, the crash, welcome and guide pages: KARTFRAME_MENU_RENDER=
 KARTFRAME_MENU_DESKTOP_DUMP=<dir> writes the F10 window's redraws and logs where it sits (for XTEST input on Xvfb).
 xrmock's MOCK_XR_AIM=<yaw>,<pitch> turns the right hand (14.7,6.4 points at the crash page's Send report).
 Fonts: `frame/tools/make-md3-fonts.py`.
-Steam Frame controller buttons: `runtime/include/vr/frame_bindings.h` holds what each button does, one table per
-controller mode (Gamepad, Wii Remote + Nunchuk), saved in Config.toml as `[vr_frame_gamepad]` and `[vr_frame_wii_remote]`
-(`a = "accelerate"`, `menu = "plus"`, ...; only changed buttons are written). `frame::Map` and the Wii Remote path in
-`openxr_input.cpp` read them; the triggers, sticks, grips and View stay fixed. The swap switches do not apply to Frame
-controllers. Edit controls (`runtime/src/vr/md3_frame_controls.inl`, button on the Controls tab) shows the diagram
-(`runtime/src/md3/frame_controller_art.cpp`, shapes traced from Azahar VR's controls.png) with each input's action, and
-one row per action: select it, press a button within 6 s, and that button does it (it leaves its old action, which the
-page notes if it has no button left). The controls guide draws the same diagram; the 3D callout band is for other
-controllers only.
+Steam Frame controller buttons: `runtime/include/vr/frame_bindings.h` holds, per controller mode, which Steam Frame
+buttons press each control of the game's controller (Gamepad: the GameCube controller; Wii Remote + Nunchuk: the remote
+and Nunchuk). Sources are A, B, X, Y, Menu, the bumpers, the triggers and the D-pad; the grips, sticks, stick clicks and
+View keep their jobs. Saved in Config.toml, every target of a mode at once: `[vr_frame_gamepad] gc_a = ["a",
+"right_trigger"]`, `[vr_frame_wii_remote] wii_plus = ["menu"]`. A section without target keys is the 2026-12-01 layout
+(`a = "accelerate"`, one key per button, only changed ones) and is converted on read (`frame::ReadTable`): the triggers
+keep their old fixed jobs, and Wii Remote Menu becomes Plus unless the file gave Menu a job. `frame::Map` (a trigger on
+GameCube B reverses: B with A and R let go) and `frame::RemoteButtons` read the tables. Edit controls
+(`runtime/src/vr/md3_frame_controls.inl`, button on the Controls tab) works as in Baiji VR and Azahar VR: the game
+controller's drawing (`runtime/src/md3/pad_art.cpp`, ported from Baiji VR's PadArt) with a chip per control; select a
+chip, press a Steam Frame button within 6 s (`runtime/include/vr/frame_edit.h`, ported from Baiji VR's PadEdit), and a
+control that had that button swaps with it. A trigger or A on Cancel cancels. The controls guide draws the same game
+controller with callouts; the 3D callout band is for other controllers only. The swap switches only show with other VR
+controllers.
 
 ## Crash reports
 After a crash the wrapper runs `frame/tools/crash-report.py prepare` into `$KARTFRAME_HOME/crash-report/`; the next VR start

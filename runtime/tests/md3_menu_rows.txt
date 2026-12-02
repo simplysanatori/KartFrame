@@ -9,8 +9,6 @@ Audio / Voices: audio.voices_volume
 Controls / Deadzone: vr.stick_deadzone
 Controls / Keep scanning: controller.wii_continuous_scan_opt_in
 Controls / Outer range: vr.stick_outer
-Controls / Swap drift and brake in the cockpit: vr.swap_cockpit_drift_brake
-Controls / Swap item and trick: vr.swap_item_trick
 Controls / Use Wii Remotes: controller.wii_remotes
 Controls / VR controllers: vr.controller_mode
 Controls / Vibration: controller.rumble
@@ -29,9 +27,9 @@ Display / Resolution: video.resolution_multiplier
 Display / Show FPS: video.show_fps
 Display / Skip draws while shaders compile: video.skip_unready_pipelines
 Display / VR frame interpolation: vr.frame_interpolation_fps
-Edit controls / Gamepad / Look back: vr_frame_gamepad.right_bumper vr_frame_gamepad.y
-Edit controls / Gamepad / Use item: vr_frame_gamepad.left_bumper vr_frame_gamepad.x vr_frame_gamepad.y
-Edit controls / Wii Remote + Nunchuk / Pause (Plus): vr_frame_wii_remote.menu
+Edit controls / Gamepad / L: vr_frame_gamepad.gc_l vr_frame_gamepad.gc_x
+Edit controls / Gamepad / X: vr_frame_gamepad.gc_a vr_frame_gamepad.gc_b vr_frame_gamepad.gc_dpad_down vr_frame_gamepad.gc_dpad_left vr_frame_gamepad.gc_dpad_right vr_frame_gamepad.gc_dpad_up vr_frame_gamepad.gc_l vr_frame_gamepad.gc_r vr_frame_gamepad.gc_start vr_frame_gamepad.gc_x vr_frame_gamepad.gc_y vr_frame_gamepad.gc_z
+Edit controls / Wii Remote + Nunchuk / 1: vr_frame_wii_remote.nunchuk_c vr_frame_wii_remote.nunchuk_z vr_frame_wii_remote.wii_1 vr_frame_wii_remote.wii_2 vr_frame_wii_remote.wii_a vr_frame_wii_remote.wii_b vr_frame_wii_remote.wii_dpad_down vr_frame_wii_remote.wii_dpad_left vr_frame_wii_remote.wii_dpad_right vr_frame_wii_remote.wii_dpad_up vr_frame_wii_remote.wii_minus vr_frame_wii_remote.wii_plus
 First person / Character body: vr.body_ik
 First person / Cockpit scale: vr.cockpit_units_per_meter
 First person / Cockpit visibility: vr.first_person_hidden_model vr.first_person_hide_driver

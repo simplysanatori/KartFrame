@@ -64,7 +64,7 @@ The game sees a Wii wheel and pad. The Frame controllers are mapped like this.
 | Right **Menu** | Start |
 | Left **View** | Back. Held for half a second, it opens the VR settings panel. Pressed while the panel is open, it closes it |
 
-To change what a button does, open the settings, then Controls, then Edit controls. Pick the action, then press the button you want for it. Reset to defaults brings this table back. Wii Remote + Nunchuk mode has its own buttons on the same page.
+To change the buttons, open the settings, then Controls, then Edit controls. The page shows the game's controller: the GameCube controller in Gamepad mode, the Wii Remote and Nunchuk in Wii Remote + Nunchuk mode. Select one of its buttons, then press the Steam Frame button that should press it. If another of the game's buttons had that Steam Frame button, the two swap. Reset to defaults brings this table back. In Wii Remote + Nunchuk mode, **Menu** is Plus (pause).
 
 In menus and in the settings panel, point with a controller: the ray and the controllers are drawn in front of the screen, the trigger or **A** selects and **B** goes back.
 
