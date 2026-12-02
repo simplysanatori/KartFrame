@@ -130,7 +130,7 @@ cat > "$W/home/bin/kartframe" << 'SH'
 #!/bin/bash
 D=$(dirname "$0")/../UserData/Logs/run1; mkdir -p "$D"; [ -f "$(dirname "$0")/../portable.txt" ] || echo "NO PORTABLE" > "$D/bad"
 { echo "env FDM=$DISABLE_VULKAN_FDM_INJECTION_LAYER TU=$TU_DEBUG PACING=$KARTFRAME_PACING HZ=$KARTFRAME_REFRESH_HZ SCALE=$KARTFRAME_RENDER_SCALE GX=$KARTFRAME_GX_THREAD IM=$KARTFRAME_INTERP_MAX_MS WL=$KARTFRAME_WORKER_LOCK MC=$KARTFRAME_MENU_CONTROLLERS"; echo "eye px: $KARTFRAME_EYE_PX"; echo "args: $*"; echo "mods tool: $KARTFRAME_MODS_TOOL"; } > "$D/console.log"
-echo "game stdout"; sleep 3
+echo "mask $(awk '/^Cpus_allowed_list:/ {print $2}' /proc/self/status)"; echo "game stdout"; sleep 3
 SH
 chmod +x "$W/bin/vrcmd" "$W/home/bin/kartframe" "$W/app/kartframe.sh"
 export FAKE_VRCMD_LOG=$W/vrcmd.log FAKE_VRSETTINGS=$KARTFRAME_VRSETTINGS
@@ -317,6 +317,30 @@ check "kartframe.sh runs the kit's helper: status --write, no LD_LIBRARY_PATH" h
 check "the game gets the helper's path" has "$KARTFRAME_HOME/sessions/latest/game.log" "mods tool: $W/app/kit/bin/kartframe-mods"
 rm -rf "$W/app/kit" "$KARTFRAME_HOME/helper-calls.log"
 sleep 1
+# CPU cores: a Steam launch starts the wrapper on a narrow mask (taskset -c 0-1 stands in for 0-4)
+runts() { local m=$1; shift; taskset -c "$m" env PATH="$W/bin:$PATH" SteamAppId=4242 "$@" "$W/app/kartframe.sh" "$W/home/bin/kartframe" > "$W/out.txt" 2>&1; echo $? > "$W/rc"; }
+LAST=$(( $(nproc --all) - 1 ))
+if command -v taskset > /dev/null && [ "$LAST" -ge 3 ]; then
+    runts 0-1
+    check "started on 0-1: the game gets every core" has "$S/stdout.log" "^mask 0-$LAST\$"
+    check "mask logged with where it started" has "$S/launch.log" "CPU cores: 0-$LAST (started on 0-1;"
+    check "thermal.tsv header names the new mask" has "$S/thermal.tsv" "of $((LAST + 1)): 0-$LAST"
+    sleep 1
+    runts 0-1 KARTFRAME_ALL_CORES=0
+    check "KARTFRAME_ALL_CORES=0 keeps 0-1" has "$S/stdout.log" "^mask 0-1\$"
+    check "keep logged" has "$S/launch.log" "CPU cores: kept as started (0-1;"
+    sleep 1
+    runts 0-1 KARTFRAME_CORES=2-3
+    check "KARTFRAME_CORES=2-3 sets 2-3" has "$S/stdout.log" "^mask 2-3\$"
+    sleep 1
+    runts 0-1 KARTFRAME_CORES=junk
+    check "a bad KARTFRAME_CORES keeps the mask, logged" has "$S/stdout.log" "^mask 0-1\$"
+    check "bad value logged" has "$S/launch.log" "KARTFRAME_CORES=junk is not all"
+    sleep 1
+    runts 0-$LAST
+    check "already on every core: nothing to do, logged" has "$S/launch.log" "CPU cores: 0-$LAST (already)"
+    sleep 1
+fi
 # kit check
 mkdir -p "$W/app/kit"; echo '{"fingerprint":"kitA"}' > "$W/app/kit/kit.json"; echo kitB > "$W/home/bin/kartframe.fingerprint"
 run

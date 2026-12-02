@@ -116,6 +116,29 @@ WL=${KARTFRAME_WORKER_LOCK:-narrow}
 if [ "$WL" = full ]; then export KARTFRAME_WORKER_LOCK=full; log "KARTFRAME_WORKER_LOCK=full: refresh sets hold the renderer lock throughout"
 else [ "$WL" = narrow ] || log "KARTFRAME_WORKER_LOCK=$WL is not narrow or full, using narrow"; export KARTFRAME_WORKER_LOCK=narrow; log "KARTFRAME_WORKER_LOCK=narrow (full holds the lock for the whole set)"; fi
 
+# CPU cores (lane cores). SteamOS on the Steam Frame starts the Steam session on cores 0-4 (user.conf
+# CPUAffinity=0,1,2,3,4: the two A520s and three A720s, not the four faster ones: A720 x2, X4) and a game
+# started from Steam inherits that. KARTFRAME_CORES widens this wrapper's own mask before anything starts
+# (the game, the timing logger and the thermal sampler below all inherit it): all = every core (default),
+# a list like 2-7 or 0-6, or keep = the mask the wrapper was started with. KARTFRAME_ALL_CORES=0 is keep.
+# A mask the machine refuses is logged and the old one kept.
+CORES=${KARTFRAME_CORES:-all}
+[ "$KARTFRAME_ALL_CORES" = 0 ] && CORES=keep
+MASK_WAS=; while read -r k v; do [ "$k" = Cpus_allowed_list: ] && MASK_WAS=$v; done < /proc/self/status
+NCPU=$(nproc --all 2> /dev/null || echo 1)
+case "$CORES" in
+    keep | off | 0) log "CPU cores: kept as started ($MASK_WAS; KARTFRAME_CORES=all widens to 0-$((NCPU - 1)))" ;;
+    *)
+        [ "$CORES" = all ] && CORES=0-$((NCPU - 1))
+        if ! [[ "$CORES" =~ ^[0-9]+(-[0-9]+)?(,[0-9]+(-[0-9]+)?)*$ ]]; then
+            log "KARTFRAME_CORES=$CORES is not all, keep or a CPU list like 2-7; kept $MASK_WAS"
+        elif [ "$CORES" = "$MASK_WAS" ]; then log "CPU cores: $MASK_WAS (already)"
+        elif command -v taskset > /dev/null && taskset -pc "$CORES" $$ > /dev/null 2>&1; then
+            MASK_NOW=; while read -r k v; do [ "$k" = Cpus_allowed_list: ] && MASK_NOW=$v; done < /proc/self/status
+            log "CPU cores: $MASK_NOW (started on $MASK_WAS; KARTFRAME_ALL_CORES=0 keeps that)"
+        else log "CPU cores: could not set $CORES, kept $MASK_WAS"; fi ;;
+esac
+
 # The game: Steam's %command% (the binary the shortcut names), else the installed one. Steam now puts
 # its own launchers in front of it (steam-launch-wrapper ... -- reaper SteamLaunch AppId=... -- <game>),
 # so the game is the first executable argument named kartframe, and only what follows it goes to the game.
@@ -483,11 +506,11 @@ else
 fi
 # Machine load during the launch (lane AO), from thermal.tsv: other processes on the game's CPUs.
 if [ -s "$SESSION/thermal.tsv" ]; then
-    awk '!/^#/ && NF >= 4 && $(NF - 1) != "-" { n++; o = $(NF - 1); r = $NF; g = $(NF - 2); so += o; sr += r; sg += g
+    awk -v mask="$(awk '/^Cpus_allowed_list:/ {print $2}' /proc/$$/status)" '!/^#/ && NF >= 4 && $(NF - 1) != "-" { n++; o = $(NF - 1); r = $NF; g = $(NF - 2); so += o; sr += r; sg += g
             if (o > mo) mo = o; if (r > mr) mr = r; if (o >= 1) heavy++
             if (n == 1 || $2 > mh) mh = $2; sh += $2 }
          END { if (!n) exit
-            printf "machine (thermal.tsv, %d s): other processes on the game'"'"'s CPUs mean %.2f max %.2f CPUs, %d s with 1 or more; game %.2f CPUs; runnable threads mean %.1f max %d; hottest zone mean %.1f max %.1f C\n", n, so / n, mo, heavy, sg / n, sr / n, mr, sh / n, mh
+            printf "machine (thermal.tsv, %d s, CPUs %s): other processes on the game'"'"'s CPUs mean %.2f max %.2f CPUs, %d s with 1 or more; game %.2f CPUs; runnable threads mean %.1f max %d; hottest zone mean %.1f max %.1f C\n", n, mask, so / n, mo, heavy, sg / n, sr / n, mr, sh / n, mh
             if (so / n >= 1) print "WARNING: other processes used a CPU or more of the game'"'"'s CPUs on average (builds?): stutter from run-queue waits is expected; see the hitch lines'"'"' runq_ms" }' \
         "$SESSION/thermal.tsv" >> "$SESSION/report.txt" 2> /dev/null
 fi
