@@ -1,8 +1,9 @@
 #pragma once
-// The Mods page's data and actions (the md3 Mods tab, vr/md3_mods_tab.inl). The work itself is done by
-// frame/mods/kartframe_mods.py (KARTFRAME_MODS_TOOL, set by kartframe.sh): downloads, checks and pack builds
-// run there, detached from the game. The game reads what it writes: $KARTFRAME_HOME/mods/status.toml and,
-// while a job runs, mods/<id>/progress ("<percent> <stage> <text>").
+// The Mods page's data and actions (the md3 Mods tab, vr/md3_mods_tab.inl). The work itself is done by the
+// kit's kartframe-mods (runtime/tools/mods; KARTFRAME_MODS_TOOL, set by kartframe.sh): downloads, checks and
+// pack builds run there, detached from the game. The game reads what it writes: $KARTFRAME_HOME/mods/status.toml
+// and, while a job runs, mods/<id>/progress ("<percent> <stage> <text>"). A helper that cannot start or stops
+// without a word puts its reason on the pack's row from here (state failed, error).
 
 #include <cstdint>
 #include <string>
@@ -25,7 +26,7 @@ struct Pack {
     std::string linkLabel; ///< the link's button ("Get from the Deluxe Discord")
     bool update = false;   ///< the catalogue has a newer release of the installed edition
     std::vector<Edition> editions;
-    bool working = false; ///< a job runs now (mods/<id>/job.json)
+    bool working = false; ///< a job runs now (mods/<id>/job.json names a live process)
     int percent = 0;
     std::string stage, text; ///< the progress line
 };
@@ -46,7 +47,8 @@ void Invalidate();
 std::string RunningId();
 
 /// Starts the helper with these arguments (install <id> --edition E, add <id> <file>, update, remove,
-/// cancel), detached. False when there is no helper.
+/// cancel), detached. False when there is no helper or it could not start; either way the reason is on the
+/// pack's row (Current()).
 bool RunHelper(const std::vector<std::string>& args);
 
 /// Files the player may add: their Downloads folder and $KARTFRAME_HOME/mods/incoming (zips, disc

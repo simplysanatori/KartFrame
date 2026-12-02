@@ -7,11 +7,14 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cerrno>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <mutex>
 #include <sstream>
 #include <system_error>
@@ -52,8 +55,48 @@ std::string ReadLine(const fs::path& path) {
     return line;
 }
 
+// Whether job.json names a live job: its pid, and the same process (its start time) when it says.
+bool JobAlive(const fs::path& file) {
+#if defined(_WIN32)
+    (void)file;
+    return false;
+#else
+    std::ifstream in(file);
+    if (!in) return false;
+    std::stringstream ss;
+    ss << in.rdbuf();
+    const std::string text = ss.str();
+    const auto number = [&text](const char* key) -> long long {
+        const size_t at = text.find(key);
+        if (at == std::string::npos) return -1;
+        size_t p = text.find(':', at);
+        if (p == std::string::npos) return -1;
+        ++p;
+        while (p < text.size() && std::isspace(static_cast<unsigned char>(text[p]))) ++p;
+        return std::strtoll(text.c_str() + p, nullptr, 10);
+    };
+    const long long pid = number("\"pid\"");
+    if (pid <= 0) return false;
+    std::ifstream stat("/proc/" + std::to_string(pid) + "/stat");
+    std::string line;
+    std::getline(stat, line);
+    const size_t close = line.rfind(')');
+    if (close == std::string::npos) return false;
+    std::istringstream fields(line.substr(close + 2));
+    std::string state, skip;
+    fields >> state;
+    if (state == "Z" || state == "X") return false;
+    for (int i = 0; i < 18; ++i) fields >> skip;
+    unsigned long long start = 0;
+    fields >> start;
+    const long long want = number("\"start\"");
+    return want <= 0 || static_cast<unsigned long long>(want) == start;
+#endif
+}
+
 struct Cache {
     std::mutex mutex;
+    std::map<std::string, std::string> startErrors; ///< a helper that did not start or stopped, per pack
     Status status;
     fs::file_time_type statusTime{};
     std::chrono::steady_clock::time_point checkedAt{};
@@ -132,7 +175,12 @@ const Status& Current() {
     std::string signature = c.status.selected;
     for (Pack& pack : c.status.packs) {
         const fs::path dir = home / "mods" / pack.id;
-        pack.working = fs::exists(dir / "job.json", ec);
+        pack.working = JobAlive(dir / "job.json");
+        if (const auto err = c.startErrors.find(pack.id); err != c.startErrors.end()) {
+            pack.state = "failed";
+            pack.error = err->second;
+            pack.working = false;
+        }
         if (pack.working || pack.state == "working") {
             const std::string line = ReadLine(dir / "progress");
             std::istringstream in(line);
@@ -145,7 +193,7 @@ const Status& Current() {
             pack.stage = stage;
             pack.text = text;
         }
-        signature += "|" + pack.id + pack.state + (pack.working ? "w" : "") + std::to_string(pack.percent) + pack.text;
+        signature += "|" + pack.id + pack.state + (pack.working ? "w" : "") + std::to_string(pack.percent) + pack.text + pack.error;
     }
     if (signature != c.signature) {
         c.signature = signature;
@@ -161,22 +209,56 @@ void Invalidate() {
     c.statusTime = {};
 }
 
+namespace {
+// The pack a helper command is about ("install deluxe-x ..."), empty for none.
+std::string PackOf(const std::vector<std::string>& args) {
+    return args.size() >= 2 && ValidId(args[1]) ? args[1] : std::string();
+}
+
+void SetStartError(const std::string& id, const std::string& text) {
+    if (!text.empty()) RT_LOG(RT_TAG_RUNTIME) << "mods: " << (id.empty() ? "helper" : id) << ": " << text << std::endl;
+    if (id.empty()) return;
+    Cache& c = TheCache();
+    std::lock_guard<std::mutex> lock(c.mutex);
+    if (text.empty()) {
+        c.startErrors.erase(id);
+    } else {
+        c.startErrors[id] = text;
+    }
+    c.force = true;
+    c.statusTime = {};
+}
+} // namespace
+
 std::string RunningId() {
     return std::string(RuntimeProduct::Active().id);
 }
 
 bool RunHelper(const std::vector<std::string>& args) {
+    const std::string id = PackOf(args);
 #if defined(_WIN32)
-    (void)args;
+    SetStartError(id, "Mods are not available in this build.");
     return false;
 #else
     const std::string tool = Tool();
-    if (tool.empty() || Home().empty()) return false;
-    std::vector<std::string> argv{"python3", "-I", tool};
+    if (tool.empty() || Home().empty()) {
+        SetStartError(id, "The Mods helper is missing; install KartFrame again.");
+        return false;
+    }
+    SetStartError(id, {}); // a new try clears what the last one left
+    std::vector<std::string> argv{tool};
     argv.insert(argv.end(), args.begin(), args.end());
     std::vector<char*> cargv;
     for (auto& a : argv) cargv.push_back(a.data());
     cargv.push_back(nullptr);
+    // The helper needs only the system's libraries: no Steam runtime paths or overlay preloads.
+    std::vector<std::string> env;
+    for (char** e = environ; *e; ++e) {
+        if (std::strncmp(*e, "LD_LIBRARY_PATH=", 16) != 0 && std::strncmp(*e, "LD_PRELOAD=", 11) != 0) env.emplace_back(*e);
+    }
+    std::vector<char*> cenv;
+    for (auto& e : env) cenv.push_back(e.data());
+    cenv.push_back(nullptr);
     posix_spawn_file_actions_t actions;
     posix_spawn_file_actions_init(&actions);
     const std::string log = (Home() / "mods" / "helper.log").string();
@@ -186,19 +268,30 @@ bool RunHelper(const std::vector<std::string>& args) {
     posix_spawn_file_actions_addopen(&actions, 1, log.c_str(), O_WRONLY | O_CREAT | O_APPEND, 0644);
     posix_spawn_file_actions_adddup2(&actions, 1, 2);
     pid_t pid = 0;
-    const int rc = posix_spawnp(&pid, "python3", &actions, nullptr, cargv.data(), environ);
+    const int rc = posix_spawn(&pid, tool.c_str(), &actions, nullptr, cargv.data(), cenv.data());
     posix_spawn_file_actions_destroy(&actions);
     if (rc != 0) {
-        RT_LOG(RT_TAG_RUNTIME) << "mods: could not start the helper (" << rc << ")" << std::endl;
+        RT_LOG(RT_TAG_RUNTIME) << "mods: could not start " << tool << " (" << std::strerror(rc) << ")" << std::endl;
+        SetStartError(id, "Could not start the Mods helper.");
         return false;
     }
     std::string what;
     for (const auto& a : args) what += " " + a;
     RT_LOG(RT_TAG_RUNTIME) << "mods: helper" << what << std::endl;
-    // The helper's own command returns at once (jobs detach); reap it, then show what it wrote.
-    std::thread([pid] {
+    // The helper's own command returns at once (jobs detach). 0 is done, 1 means it put the reason on the
+    // pack's row itself, 3 a refusal that changes nothing; anything else (it could not run: a missing
+    // library, a crash) goes on the row from here.
+    std::thread([pid, id] {
         int status = 0;
-        waitpid(pid, &status, 0);
+        while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {
+        }
+        const int code = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+        if (code == 126 || code == 127) {
+            SetStartError(id, "The Mods helper did not start (code " + std::to_string(code) + ").");
+        } else if (code != 0 && code != 1 && code != 3) {
+            SetStartError(id, WIFSIGNALED(status) ? "The Mods helper stopped (signal " + std::to_string(WTERMSIG(status)) + ")."
+                                                  : "The Mods helper stopped (code " + std::to_string(code) + ").");
+        }
         Invalidate();
     }).detach();
     Invalidate();
