@@ -332,7 +332,8 @@ gaze as tangents of the head's view (0,0 straight ahead, x right, y up; 0.6,0.6 
 check or a run without eye tracking; KARTFRAME_FDM=0|1 launches without density maps or asks for them without eye gaze
 (also turns their pipeline flag off/on); KARTFRAME_EYE_GAZE=0 does not ask for XR_EXT_eye_gaze_interaction (no maps
 either); KARTFRAME_FDM_DRYRUN=1 builds and caches maps without a device that has them (desktop, mock: never bound, ready
-counted after one frame); KARTFRAME_FDM_LAYER=0 turns Valve's FDM injection layer off for an A/B. xrmock:
+counted after one frame; =2 does the same with the moved maps below); KARTFRAME_FDM_OFFSET=0 keeps the cached maps on a
+GPU that can move maps; KARTFRAME_FDM_LAYER=0 turns Valve's FDM injection layer off for an A/B. xrmock:
 MOCK_XR_GAZE=<yaw>,<pitch>[,<sweep deg>,<period s>] gives a tracked gaze pose (sweeping left and right) and reports eye
 gaze supported (MOCK_XR_GAZE_UNSUPPORTED=1: not supported, gaze still there; the row then waits for "first valid eye gaze",
 looked for while Off too). Log lines: "OpenXR eye gaze interaction enabled; the system reports eye gaze ...", "OpenXR foveation:
@@ -342,6 +343,17 @@ ready delay, eyes foveated vs split, left eye gaze texel). Tests: `foveation_tes
 `mkw_foveation_gaze_tests` (gaze to tangents, KARTFRAME_GAZE, the filter), `mkw_vr_config_tests` (keys, migration).
 Mock run: `MOCK_XR_GAZE=5,5,15,4 KARTFRAME_FDM_DRYRUN=1` with a race started; the cache settles at 0 made, all reused.
 The desktop's NVIDIA has no VK_EXT_fragment_density_map, so binding, the image and GPU time are headset only.
+Map memory: Turnip reads a map on the CPU when the eye pass ends, through the pointer it took when the map's memory was
+bound, and vkUnmapMemory really unmaps on the Frame. Dawn sub-allocated the maps from its shared heaps and maps/unmaps a
+whole heap whenever it writes a host-visible buffer in it, so the pointer went stale and the pass end faulted (the
+headset crash of 2026-12-02 02:12, a race with High). Every map now has an allocation of its own (aurora_fdm.inc);
+`mkw_fdm_allocation_tests` checks that through the Dawn patch's test mode on a CPU Vulkan device (lavapipe: the old way
+192 unmaps of a map's memory, now none; on a discrete GPU it skips).
+Moved maps: with VK_EXT_fragment_density_map_offset (Turnip has it) each eye target gets one map twice the eye's size
+with the rings in its middle, and the eye pass ends with vkCmdEndRendering2EXT and an offset that puts that middle under
+the gaze (multiples of 8 px). A new gaze is a new offset, not a new map: no upload, no ready delay. The colour and depth
+attachments are made with the offset flag too (Turnip's depth needs it). Log: "one moved map per eye, left eye offset
+x,y px" in the 10 s line. Without the extension the cached maps are the fallback.
 
 ## Settings menu
 One Material 3 menu (`runtime/src/md3`, ported from Azahar VR) on the headset panel (left X + Y, or hold View) and in the
