@@ -52,6 +52,7 @@ profile=base
 output_dir=""
 base_output_dir=""
 retro_rewind_package_dir=""
+profile_file=""
 retro_wfc_offline_dir=""
 skip_retro_wfc_payload=0
 force_clean_build=0
@@ -73,6 +74,9 @@ Usage: local-build.sh --output-dir DIR [options]
 
   --workspace DIR                 Repository root (default: this script's parent directory)
   --profile {base|retro-rewind|both}   Build profile (default: base)
+  --profile-file FILE             Build the Pulsar pack a pack descriptor describes (its id, Code.pul,
+                                   pack folder, Riivolution choice; see frame/setup.sh --profile);
+                                   Retro-WFC options are needed only when it sets enable_retro_wfc
   --output-dir DIR                Where the built product is published (required)
   --base-output-dir DIR           Second output directory; required with --profile both
   --retro-rewind-package-dir DIR  Retro Rewind source tree (default: PulsarPacks/completed/RetroRewind/RetroRewind6)
@@ -97,6 +101,7 @@ while [[ $# -gt 0 ]]; do
     case "$1" in
         --workspace) workspace=$(cd "$2" && pwd); shift 2 ;;
         --profile) profile=$2; shift 2 ;;
+        --profile-file) profile_file=$(cd "$(dirname "$2")" && pwd)/$(basename "$2"); profile="pack"; shift 2 ;;
         --output-dir) output_dir=$2; shift 2 ;;
         --base-output-dir) base_output_dir=$2; shift 2 ;;
         --retro-rewind-package-dir) retro_rewind_package_dir=$2; shift 2 ;;
@@ -122,15 +127,28 @@ done
 [[ -n "$output_dir" ]] || { usage; fail "--output-dir is required"; }
 case "$profile" in
     base|retro-rewind|both) ;;
-    *) fail "--profile must be base, retro-rewind, or both" ;;
+    pack) [[ -f "$profile_file" ]] || fail "no pack descriptor at $profile_file" ;;
+    *) fail "--profile must be base, retro-rewind, or both (or use --profile-file)" ;;
 esac
 
 builds_retro=0
 [[ "$profile" == "retro-rewind" || "$profile" == "both" ]] && builds_retro=1
 has_offline_retro_wfc=0
 [[ -n "$retro_wfc_offline_dir" ]] && has_offline_retro_wfc=1
-
-if [[ "$builds_retro" -eq 0 ]]; then
+pack_id="" pack_slug="" pack_wfc=0
+if [[ "$profile" == "pack" ]]; then
+    pack_id=$(sed -n 's/^id:[[:space:]]*"\{0,1\}\([a-z0-9-]*\)"\{0,1\}[[:space:]]*$/\1/p' "$profile_file" | head -n1)
+    [[ -n "$pack_id" ]] || fail "$profile_file has no id"
+    pack_slug=${pack_id//-/_}
+    grep -Eq '^enable_retro_wfc:[[:space:]]*true' "$profile_file" && pack_wfc=1
+    [[ -z "$retro_rewind_package_dir" ]] || fail "--retro-rewind-package-dir is for --profile retro-rewind; a pack descriptor names its own pack."
+    if [[ "$pack_wfc" -eq 1 && "$has_offline_retro_wfc" -eq "$skip_retro_wfc_payload" ]]; then
+        fail "This pack enables Retro WFC: choose --retro-wfc-offline-dir or --skip-retro-wfc-payload."
+    fi
+    if [[ "$pack_wfc" -eq 0 && ( "$has_offline_retro_wfc" -eq 1 || "$skip_retro_wfc_payload" -eq 1 ) ]]; then
+        fail "This pack has no Retro WFC; Retro-WFC payload options do not apply."
+    fi
+elif [[ "$builds_retro" -eq 0 ]]; then
     if [[ "$has_offline_retro_wfc" -eq 1 || "$skip_retro_wfc_payload" -eq 1 ]]; then
         fail "Retro-WFC payload options are valid only for a Retro Rewind build."
     fi
@@ -291,6 +309,18 @@ if (( reuse_base )) && (( builds_retro )); then
     fi
 fi
 
+if (( reuse_base )) && [[ "$profile" == "pack" ]]; then
+    # Same fail-closed rule as Retro Rewind: a base tree must have seen this pack's Code.pul.
+    if ! translator check-base-mod-awareness --project "$project" --profile-file "$profile_file" \
+        --translation-output-metadata "$base_metadata"; then
+        log_step retranslate-base "The base translation is stale; retranslating the base game for this pack"
+        reuse_base=0
+    fi
+fi
+
+profile_file_args=()
+[[ "$profile" == "pack" ]] && profile_file_args=(--profile-file "$profile_file")
+
 if (( reuse_base )); then
     log_step reuse-base-translation "Reusing the completed base translation"
 else
@@ -298,7 +328,7 @@ else
     mkdir -p "$generated" "$base_manifest_dir"
 
     log_step translate-base "Translating the user-owned base game"
-    translator translate-recursive "$entry_point" --project "$project" \
+    translator translate-recursive "$entry_point" --project "$project" "${profile_file_args[@]}" \
         --outdir "$functions" --output-metadata "$base_metadata" \
         --production-source-bundle "$generated/base_translation_sources.bin" \
         --no-function-files --prune-stale --threads "$translator_threads"
@@ -331,6 +361,22 @@ if (( builds_retro )); then
     translator "${translate_mod_args[@]}"
 fi
 
+if [[ "$profile" == "pack" ]]; then
+    pack_out=$workspace/build/mods/${pack_slug}_full_cpp
+    translate_mod_args=(translate-mod --project "$project" --profile-file "$profile_file"
+        --base-manifest "$base_manifest" --base-translation-output-metadata "$base_metadata"
+        --out "$pack_out" --prefer-cached-inputs --emit-cpp --threads "$translator_threads")
+    if (( pack_wfc )); then
+        if (( skip_retro_wfc_payload )); then
+            translate_mod_args+=(--skip-retro-wfc)
+        else
+            translate_mod_args+=(--retro-wfc-payload "$retro_wfc_offline_dir/binary/payload.RMCPD00.bin")
+        fi
+    fi
+    log_step translate-mod "Translating the pack's Code.pul ($pack_id)"
+    translator "${translate_mod_args[@]}"
+fi
+
 log_step generate-data-init "Generating local game data initialization"
 translator generate-data-init --project "$project"
 
@@ -340,6 +386,10 @@ if (( builds_retro )); then
     retro_out=$workspace/build/mods/retro_rewind_full_cpp
     shard_args+=(--resolved-profile "$retro_out/resolved_dispatch_profile.json"
         --retro-cpp-dir "$retro_out/cpp")
+fi
+if [[ "$profile" == "pack" ]]; then
+    shard_args+=(--profile-file "$profile_file" --resolved-profile "$pack_out/resolved_dispatch_profile.json"
+        --mod-cpp-dir "$pack_out/cpp")
 fi
 log_step emit-build-shards "Preparing local native build shards"
 translator "${shard_args[@]}"
@@ -434,6 +484,7 @@ case "$profile" in
     base) targets=(WiiCompiled) ;;
     retro-rewind) targets=(RetroRewind) ;;
     both) targets=(WiiCompiled RetroRewind) ;;
+    pack) targets=("mod_$pack_slug") ;;
 esac
 build_args=(--build "$build")
 for target in "${targets[@]}"; do build_args+=(--target "$target"); done
@@ -454,9 +505,17 @@ compiler_version=$("$cxx_bin" --version | head -1)
 publish_built_product() {
     local target=$1 destination=$2 provenance_profile=$3
     mkdir -p "$destination"
-    local exe=$build/$target
+    # On Linux the base game is linked as kartframe and a pack as kartframe-<id> (runtime/CMakeLists.txt).
+    local file=$target
+    if [[ ! -f "$build/$file" ]]; then
+        case "$target" in
+            WiiCompiled) file=kartframe ;;
+            mod_*) file=kartframe-$pack_id ;;
+        esac
+    fi
+    local exe=$build/$file
     assert_file "$exe" "Locally compiled game executable"
-    cp -f "$exe" "$destination/$target"
+    cp -f "$exe" "$destination/$file"
     for name in dsp_coef.bin initial_pipeline_cache.db; do
         [[ -f "$build/$name" ]] && cp -f "$build/$name" "$destination/"
     done
@@ -492,6 +551,9 @@ case "$profile" in
         ;;
     base)
         publish_built_product WiiCompiled "$output_dir" base
+        ;;
+    pack)
+        publish_built_product "mod_$pack_slug" "$output_dir" "$pack_id"
         ;;
 esac
 
