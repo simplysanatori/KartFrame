@@ -192,9 +192,9 @@ fi
 
 # TU_DEBUG=sysmem: Turnip then renders every pass straight to memory. Fragment density maps work only in
 # tiled (GMEM) rendering (tu_cmd_render_sysmem never looks at them); the shading rate attachment, the
-# game's foveation on the Frame, works in both, and the race is faster in sysmem (mock races 2026-12-02,
-# 2160 per eye: Off 5.8 ms sysmem against 9.0 ms tiled, High 5.3 against 6.4). So sysmem unless density maps
-# were asked for (KARTFRAME_FOVEATION_PATH=fdm) with foveation on, or KARTFRAME_SYSMEM says otherwise.
+# game's foveation on the Frame, works in both (GPU test on the Frame, 2026-12-02), and sysmem was the faster
+# mode for this game (TECHNICAL_NOTES). So sysmem unless density maps were asked for
+# (KARTFRAME_FOVEATION_PATH=fdm) with foveation on, or KARTFRAME_SYSMEM says otherwise.
 FOVEATION=$(awk -F= '/^[ \t]*\[/ { vr = ($0 ~ /^[ \t]*\[vr\][ \t]*$/) } vr && $1 ~ /^[ \t]*foveated_rendering[ \t]*$/ {
     v = $2; sub(/#.*/, "", v); gsub(/[ \t"]/, "", v); print v; exit }' "$STATE/Config.toml" 2> /dev/null)
 case "${KARTFRAME_SYSMEM:-}" in
