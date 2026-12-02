@@ -627,12 +627,22 @@ int Md3ResolutionIndex() {
     return -1;
 }
 
+// The Frame build (Linux Arm64) runs on the headset alone: nobody sees its desktop window, so the
+// rows that only change that window are left out there. PC VR keeps them.
+#ifndef KF_STANDALONE_HEADSET
+#if defined(__linux__) && defined(__aarch64__) && !defined(__ANDROID__)
+#define KF_STANDALONE_HEADSET 1
+#else
+#define KF_STANDALONE_HEADSET 0
+#endif
+#endif
+
 Md3Tab Md3DisplayTab() {
     Md3Tab tab{"Display", Md3Icon::kTv, "Display", {}};
     auto& rows = tab.rows;
     std::vector<std::string> resolutions;
     for (const auto& item : kResolutions) resolutions.emplace_back(item.label);
-    rows.push_back(Md3Menu("Resolution", IsHighFrameRateMode() ? "6x and 8x are off with desktop frame interpolation." : "The desktop render size.",
+    rows.push_back(Md3Menu("Resolution", IsHighFrameRateMode() ? "6x and 8x are off with desktop frame interpolation." : "The game's own render size.",
                            resolutions, Md3ResolutionIndex, [](int i) {
                                const float scale = kResolutions[static_cast<size_t>(i)].scale;
                                if (IsHighFrameRateMode() && IsHighResolutionScale(scale)) return;
@@ -657,6 +667,7 @@ Md3Tab Md3DisplayTab() {
                                     mkw::vr::OpenXRSetFrameInterpolationFps(target);
                                     RuntimeConfigFile::SetVrFrameInterpolationFps(target);
                                 }));
+#if !KF_STANDALONE_HEADSET
     rows.push_back(Md3Segmented("Desktop frame interpolation", "Experimental. Can show artifacts.", {"Off", "120", "180"},
                                 [] { return g_frameInterpolationMode; },
                                 [](int i) {
@@ -669,6 +680,8 @@ Md3Tab Md3DisplayTab() {
                                         aurora_set_display_mode(AURORA_DISPLAY_MODE_EXCLUSIVE);
                                 }));
 #endif
+#endif
+#if !KF_STANDALONE_HEADSET
     rows.push_back(Md3Menu("Desktop view", "What the desktop window shows during VR.",
                            {kVrMirrorViewLabels.begin(), kVrMirrorViewLabels.end()}, [] { return g_vrMirrorView; },
                            [](int i) {
@@ -686,6 +699,7 @@ Md3Tab Md3DisplayTab() {
                                if (active == mode)
                                    RuntimeConfigFile::SetDisplayMode(std::string(kDisplayModeConfigNames[static_cast<size_t>(i)]));
                            }));
+#endif
     rows.push_back(Md3Segmented("Menu shader quality", "The animated menu background.", {"Off", "Low", "Balanced", "High"},
                                 [] { return RuntimeConfigFile::Get().vrMenuShaderQuality; },
                                 [](int i) {
