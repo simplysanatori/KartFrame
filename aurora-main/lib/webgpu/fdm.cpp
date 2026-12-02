@@ -6,8 +6,9 @@
 #include <algorithm>
 #include <bit>
 
-// AURORA_DAWN_FDM carries the ABI version of the Dawn package's patches (AuroraDawnProvider.cmake).
-#if defined(__ANDROID__) && defined(AURORA_DAWN_FDM)
+// AURORA_DAWN_FDM carries the ABI version of the Dawn package's patches (AuroraDawnProvider.cmake): the
+// Quest's (android/Build-QuestDawn.ps1) and the Steam Frame's and desktop Linux's (frame/build-dawn.sh).
+#if defined(AURORA_DAWN_FDM) && AURORA_DAWN_FDM > 0
 #include <aurora/dawn_fdm_abi.h>
 static_assert(AURORA_DAWN_FDM == AURORA_DAWN_FDM_ABI,
               "The Dawn package's fragment density map ABI does not match include/aurora/dawn_fdm_abi.h");
@@ -53,7 +54,7 @@ void device_created() noexcept {
 #else
   if (g_requested) {
     Log.warn("Fragment density maps: unavailable; this build links a Dawn without Aurora's patches "
-             "(android/Build-QuestDawn.ps1)");
+             "(frame/build-dawn.sh, android/Build-QuestDawn.ps1)");
   }
 #endif
 }

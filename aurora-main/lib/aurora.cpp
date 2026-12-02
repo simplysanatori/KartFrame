@@ -4,6 +4,7 @@
 #include "gfx/common.hpp"
 #include "gfx/efb_ram_copy.hpp"
 #include "gfx/foveation.hpp"
+#include "gfx/foveation_cache.hpp"
 #include "gfx/hitch_stats.hpp"
 #include "gfx/stereo_replay.hpp"
 #include "gx/fifo.hpp"
@@ -662,24 +663,37 @@ struct StereoEyeTarget {
   // changing view-anchored menus or the desktop mirror.
   webgpu::TextureWithSampler orientedColor;
   wgpu::BindGroup orientedCopyBindGroup;
-  // Foveated rendering: a second view of `color` for the immersive eye passes,
-  // which the patched Dawn binds to this eye's fragment density map
-  // (webgpu/fdm.hpp), and what that map was built for.
+  // Eye-tracked foveated rendering: a second view of `color` for the immersive
+  // eye passes, which the patched Dawn binds to one of this eye's fragment
+  // density maps (webgpu/fdm.hpp): the map bound now, the key the gaze wants
+  // (size, texel, rings and the gaze's map texel), and the maps by key.
   wgpu::TextureView foveatedView;
   uint64_t densityMap = 0;
-  std::array<int32_t, 7> densityKey{};
+  gfx::foveation::MapKey densityKey{};
+  gfx::foveation::MapCache densityCache;
 
   const webgpu::TextureWithSampler& output() const noexcept { return resolvedColor.texture ? resolvedColor : color; }
 };
 std::array<StereoEyeTarget, AURORA_STEREO_EYE_COUNT> g_stereoEyeTargets;
 stereo::MirrorState g_stereoMirrorState;
 
-// The map's binding holds the foveated view, and with it the eye texture, until it is released.
-void release_eye_density_map(StereoEyeTarget& target) noexcept {
-  if (target.densityMap != 0) {
-    webgpu::fdm::release_map(target.densityMap);
-    target.densityMap = 0;
+// The density maps of an eye as the patched Dawn holds them (gfx/foveation_cache.hpp's backend).
+struct FdmMaps {
+  uint64_t create(const gfx::foveation::MapKey& key) {
+    gfx::foveation::Map map;
+    gfx::foveation::build(key, map);
+    return webgpu::fdm::create_map(map.width, map.height, map.rg8.data());
   }
+  bool ready(uint64_t map) { return webgpu::fdm::map_ready(map); }
+  void release(uint64_t map) { webgpu::fdm::release_map(map); }
+};
+
+// The map's binding holds the foveated view, and with it the eye texture, until it is released:
+// releasing every map of the eye drops the binding too.
+void release_eye_density_map(StereoEyeTarget& target) noexcept {
+  FdmMaps maps;
+  target.densityCache.clear(maps);
+  target.densityMap = 0;
   target.densityKey = {};
 }
 
@@ -765,54 +779,155 @@ void ensure_stereo_eye_target(uint32_t eyeIndex, uint32_t width, uint32_t height
   target.depthFormat = target.depth.format;
 }
 
-// The view an immersive eye's passes render through while foveated, or none. The eye's fragment
-// density map is rebuilt whenever its size, field of view or level changes (a map is immutable), and
-// is used once its upload has completed.
-wgpu::TextureView foveated_eye_view(uint32_t eyeIndex, const AuroraStereoEye& input) {
+// KARTFRAME_FDM_DRYRUN=1 (test only, a device without density maps): the maps are built on the CPU and
+// keyed and cached as on the headset, each "ready" at the next frame, but never uploaded or bound, so a
+// desktop or mock run exercises the gaze-to-map path and its log line.
+struct DryRunMaps {
+  uint64_t next = 1;
+  uint64_t create(const gfx::foveation::MapKey& key) {
+    gfx::foveation::Map map;
+    gfx::foveation::build(key, map);
+    return map.rg8.empty() ? 0 : next++;
+  }
+  bool ready(uint64_t) { return true; }
+  void release(uint64_t) {}
+};
+bool fdm_dry_run() noexcept {
+  static const bool dry = [] {
+    const char* env = std::getenv("KARTFRAME_FDM_DRYRUN");
+    return env != nullptr && env[0] == '1';
+  }();
+  return dry;
+}
+
+// Eye-tracked foveation's log: every 10 s what the eyes did
+// (frames with and without a gaze, the density maps made, reused and evicted, how long an upload took
+// to be ready, frames that still showed the previous gaze texel's map, eyes foveated in one render pass
+// or split). Both eyes together.
+struct FoveationLog {
+  std::chrono::steady_clock::time_point windowStart{};
+  uint64_t gazeFrames = 0;
+  uint64_t noGazeFrames = 0;
+  uint64_t outsideFrames = 0;
+  uint64_t bindFailures = 0;
+  gfx::foveation::Centre leftCentre{};
+  gfx::foveation::MapCache::Stats maps{};
+
+  void add(const gfx::foveation::MapCache::Stats& s) {
+    maps.created += s.created;
+    maps.failed += s.failed;
+    maps.reused += s.reused;
+    maps.evicted += s.evicted;
+    maps.trailing += s.trailing;
+    maps.selections += s.selections;
+    maps.readyCount += s.readyCount;
+    maps.readyTotalMs += s.readyTotalMs;
+    maps.readyMaxMs = std::max(maps.readyMaxMs, s.readyMaxMs);
+  }
+  void maybe_log(std::chrono::steady_clock::time_point now) {
+    if (windowStart == std::chrono::steady_clock::time_point{}) {
+      windowStart = now;
+      return;
+    }
+    if (now - windowStart < std::chrono::seconds(10)) {
+      return;
+    }
+    for (auto& target : g_stereoEyeTargets) {
+      add(target.densityCache.take_stats());
+    }
+    uint64_t foveated = 0;
+    uint64_t split = 0;
+    gfx::take_stereo_foveation_pass_counts(foveated, split);
+    if (gazeFrames + noGazeFrames + outsideFrames > 0) {
+      Log.info("Foveation: gaze in {} of {} eye frames ({} outside the eye, {} without a gaze); maps {} made, "
+               "{} reused, {} evicted, {} failed; ready after {:.1f} ms on average, {:.1f} ms at most; {} eye "
+               "frames on the previous texel's map; eyes foveated in one pass {}, split (full rate) {}; left eye "
+               "gaze texel {},{} of {}x{}{}{}",
+               gazeFrames, gazeFrames + noGazeFrames + outsideFrames, outsideFrames, noGazeFrames, maps.created,
+               maps.reused, maps.evicted, maps.failed,
+               maps.readyCount > 0 ? maps.readyTotalMs / static_cast<double>(maps.readyCount) : 0.0,
+               maps.readyMaxMs, maps.trailing, foveated, split, leftCentre.x, leftCentre.y,
+               gfx::foveation::map_size(g_stereoEyeTargets[0].densityKey.width, g_stereoEyeTargets[0].densityKey.texel),
+               gfx::foveation::map_size(g_stereoEyeTargets[0].densityKey.height, g_stereoEyeTargets[0].densityKey.texel),
+               bindFailures > 0 ? fmt::format("; {} binds refused", bindFailures) : std::string{},
+               fdm_dry_run() && !webgpu::fdm::available() ? " (KARTFRAME_FDM_DRYRUN: built, never bound)" : "");
+    }
+    windowStart = now;
+    gazeFrames = noGazeFrames = outsideFrames = bindFailures = 0;
+    maps = {};
+  }
+};
+FoveationLog g_foveationLog;
+
+// The view an immersive eye's passes render through while foveated, or none (full rate). The rings sit
+// around the eye's gaze texel; each map is immutable, so a gaze in a new texel gets a new map from the
+// eye's cache, and the previous map stays bound until the new one is ready. Without a gaze (or with it
+// far outside the eye) the eye is drawn at full rate: there is no fixed centre.
+wgpu::TextureView foveated_eye_view(uint32_t eyeIndex, const AuroraStereoFrame& input) {
   auto& target = g_stereoEyeTargets[eyeIndex];
-  const auto level = static_cast<gfx::foveation::Level>(gfx::get_stereo_foveation());
-  if (level == gfx::foveation::Level::Off || target.samples > 1 || !webgpu::fdm::available()) {
+  const auto params = gfx::foveation::unpack(gfx::get_stereo_foveation());
+  const bool available = webgpu::fdm::available();
+  const bool dryRun = !available && fdm_dry_run();
+  if (eyeIndex == 0) {
+    g_foveationLog.maybe_log(std::chrono::steady_clock::now());
+  }
+  if (params.level == 0 || target.samples > 1 || !(available || dryRun)) {
     return {};
   }
-  const auto fov = gfx::foveation::fov_from_projection(input.projection);
-  // Hundredths of a tangent: finer than a map texel, coarse enough to ignore pose noise.
-  const auto hundredths = [](float value) { return static_cast<int32_t>(std::lround(value * 100.0f)); };
-  const std::array<int32_t, 7> key{static_cast<int32_t>(target.color.size.width),
-                                   static_cast<int32_t>(target.color.size.height),
-                                   static_cast<int32_t>(level),
-                                   hundredths(fov.tanLeft),
-                                   hundredths(fov.tanRight),
-                                   hundredths(fov.tanDown),
-                                   hundredths(fov.tanUp)};
-  if (key != target.densityKey) {
-    release_eye_density_map(target);
-    target.densityKey = key;
-    if (!target.foveatedView) {
-      const wgpu::TextureViewDescriptor descriptor{
-          .label = eyeIndex == 0 ? "Foveated left eye" : "Foveated right eye",
-          .usage = wgpu::TextureUsage::RenderAttachment,
-      };
-      target.foveatedView = target.color.texture.CreateView(&descriptor);
-    }
-    gfx::foveation::Map map;
-    gfx::foveation::build(target.color.size.width, target.color.size.height, webgpu::fdm::texel_size(), fov, level,
-                          map);
-    target.densityMap = webgpu::fdm::create_map(map.width, map.height, map.rg8.data());
-    if (target.densityMap != 0 && !webgpu::fdm::bind(target.foveatedView, target.densityMap)) {
-      webgpu::fdm::release_map(target.densityMap);
-      target.densityMap = 0;
-    }
-    static constexpr std::array<const char*, gfx::foveation::kLevelCount> kLevelNames{"off", "low", "medium", "high"};
-    if (target.densityMap != 0) {
-      Log.info("{} eye foveation {}: {}x{} density map, {} pixels per texel", eyeIndex == 0 ? "Left" : "Right",
-               kLevelNames[static_cast<uint32_t>(level)], map.width, map.height, webgpu::fdm::texel_size());
-    } else {
-      Log.warn("{} eye foveation {}: the {}x{} density map could not be created", eyeIndex == 0 ? "Left" : "Right",
-               kLevelNames[static_cast<uint32_t>(level)], map.width, map.height);
-    }
+  if (!input.gaze.valid) {
+    ++g_foveationLog.noGazeFrames;
+    return {};
   }
-  return target.densityMap != 0 && webgpu::fdm::map_ready(target.densityMap) ? target.foveatedView
-                                                                             : wgpu::TextureView{};
+  const auto fov = gfx::foveation::fov_from_projection(input.eyes[eyeIndex].projection);
+  float u = 0.f;
+  float v = 0.f;
+  if (!gfx::foveation::gaze_uv(fov, input.gaze.tangents[eyeIndex][0], input.gaze.tangents[eyeIndex][1], u, v) ||
+      u < -0.5f || u > 1.5f || v < -0.5f || v > 1.5f) {
+    ++g_foveationLog.outsideFrames;
+    return {};
+  }
+  ++g_foveationLog.gazeFrames;
+  const uint32_t texel = dryRun ? 32u : webgpu::fdm::texel_size();
+  const uint32_t width = target.color.size.width;
+  const uint32_t height = target.color.size.height;
+  target.densityKey = gfx::foveation::MapKey{
+      .width = width,
+      .height = height,
+      .texel = texel,
+      .params = params,
+      .centre = gfx::foveation::centre_texel(u, v, width, height, texel),
+  };
+  if (eyeIndex == 0) {
+    g_foveationLog.leftCentre = target.densityKey.centre;
+  }
+  if (dryRun) {
+    static DryRunMaps dry;
+    target.densityCache.select(target.densityKey, std::chrono::steady_clock::now(), dry);
+    return {};
+  }
+  if (!target.foveatedView) {
+    const wgpu::TextureViewDescriptor descriptor{
+        .label = eyeIndex == 0 ? "Foveated left eye" : "Foveated right eye",
+        .usage = wgpu::TextureUsage::RenderAttachment,
+    };
+    target.foveatedView = target.color.texture.CreateView(&descriptor);
+  }
+  FdmMaps maps;
+  const uint64_t map = target.densityCache.select(target.densityKey, std::chrono::steady_clock::now(), maps);
+  if (map == 0) {
+    return {};
+  }
+  if (map != target.densityMap) {
+    if (!webgpu::fdm::bind(target.foveatedView, map)) {
+      if (g_foveationLog.bindFailures++ == 0) {
+        Log.warn("{} eye foveation: the {}x{} eye's density map could not be bound", eyeIndex == 0 ? "Left" : "Right",
+                 width, height);
+      }
+      return {};
+    }
+    target.densityMap = map;
+  }
+  return target.foveatedView;
 }
 
 std::optional<AuroraStereoFrame> request_stereo_frame(uint32_t logicalFrame, uint64_t contentTag) noexcept {
@@ -938,7 +1053,7 @@ gfx::StereoReplayFrame make_stereo_replay_frame(const AuroraStereoFrame& input, 
     // Not the immersive window's eyes: the host may aim them through the window, whose field of
     // view then changes with every head movement and would rebuild the density map each frame.
     if (input.mode == AURORA_STEREO_FRAME_IMMERSIVE_REPLAY && !input.window) {
-      view.target.foveatedColorView = foveated_eye_view(eye, input.eyes[eye]);
+      view.target.foveatedColorView = foveated_eye_view(eye, input);
     }
     std::memcpy(&view.projection, input.eyes[eye].projection, sizeof(view.projection));
     std::memcpy(&view.viewFromCenter, input.eyes[eye].viewFromCenter, sizeof(view.viewFromCenter));
@@ -4068,11 +4183,30 @@ void aurora_set_stereo_skip_copy_clears(bool enabled) { aurora::gfx::set_stereo_
 bool aurora_get_stereo_skip_copy_clears() { return aurora::gfx::get_stereo_skip_copy_clears(); }
 void aurora_set_stereo_single_pass_eyes(bool enabled) { aurora::gfx::set_stereo_single_pass_eyes(enabled); }
 bool aurora_get_stereo_single_pass_eyes() { return aurora::gfx::get_stereo_single_pass_eyes(); }
-void aurora_set_stereo_foveation(uint32_t level) {
-  aurora::gfx::set_stereo_foveation(std::min(level, aurora::gfx::foveation::kLevelCount - 1));
+// Logs each change of level or rings (any thread).
+void aurora_set_stereo_foveation(const AuroraStereoFoveation* params) {
+  if (params == nullptr) return;
+  namespace fov = aurora::gfx::foveation;
+  const uint32_t packed = fov::pack({params->level, params->innerRadius, params->middleRadius, params->middleRate,
+                                     params->outerRate});
+  static std::atomic_uint32_t logged{UINT32_MAX};
+  aurora::gfx::set_stereo_foveation(packed);
+  if (logged.exchange(packed, std::memory_order_relaxed) == packed) return;
+  const fov::Params p = fov::unpack(packed);
+  static constexpr std::array<const char*, fov::kLevelCount> kLevels{"off", "low", "medium", "high"};
+  static constexpr std::array<const char*, fov::kMaxRateIndex + 1> kRates{"1x1", "1x2", "2x2", "2x4", "4x4"};
+  aurora::Log.info("Foveation {}: inner ring {}%, middle ring {}% at {}, beyond at {}", kLevels[p.level], p.innerPct,
+                   p.middlePct, kRates[p.middleRate], kRates[p.outerRate]);
 }
-uint32_t aurora_get_stereo_foveation() { return aurora::gfx::get_stereo_foveation(); }
-bool aurora_stereo_foveation_available() { return aurora::webgpu::fdm::available(); }
+void aurora_get_stereo_foveation(AuroraStereoFoveation* params) {
+  if (params == nullptr) return;
+  const auto p = aurora::gfx::foveation::unpack(aurora::gfx::get_stereo_foveation());
+  *params = {p.level, p.innerPct, p.middlePct, p.middleRate, p.outerRate};
+}
+// KARTFRAME_FDM_DRYRUN counts as available, so the menus' rows can be exercised without density maps.
+bool aurora_stereo_foveation_available() {
+  return aurora::webgpu::fdm::available() || aurora::fdm_dry_run();
+}
 void aurora_set_stereo_hud_screen(bool enabled, float width, float distance) {
   aurora::gfx::set_stereo_hud_screen(enabled, width, distance);
 }

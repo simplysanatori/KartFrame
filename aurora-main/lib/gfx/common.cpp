@@ -243,8 +243,11 @@ static std::atomic_bool g_stereoSkipCopyClears{true};
 // Replays each eye in as few render passes as its clears allow (eye_pass_plan.hpp) rather than one
 // per recorded pass. Same image, fewer tile loads and stores.
 static std::atomic_bool g_stereoSinglePassEyes{true};
-// foveation::Level of the immersive eyes.
+// foveation::Params of the immersive eyes, packed (foveation::pack).
 static std::atomic_uint32_t g_stereoFoveation{0};
+// Eyes drawn with a density-mapped view: in one render pass (foveated), or split (drawn without it).
+static std::atomic_uint64_t g_stereoFoveatedEyes{0};
+static std::atomic_uint64_t g_stereoFoveationSplitEyes{0};
 
 void set_stereo_stop_at_display_copy(bool value) noexcept {
   g_stereoStopAtDisplayCopy.store(value, std::memory_order_relaxed);
@@ -258,10 +261,14 @@ void set_stereo_single_pass_eyes(bool value) noexcept {
   g_stereoSinglePassEyes.store(value, std::memory_order_relaxed);
 }
 bool get_stereo_single_pass_eyes() noexcept { return g_stereoSinglePassEyes.load(std::memory_order_relaxed); }
-void set_stereo_foveation(uint32_t level) noexcept {
-  g_stereoFoveation.store(level, std::memory_order_relaxed);
+void set_stereo_foveation(uint32_t packedParams) noexcept {
+  g_stereoFoveation.store(packedParams, std::memory_order_relaxed);
 }
 uint32_t get_stereo_foveation() noexcept { return g_stereoFoveation.load(std::memory_order_relaxed); }
+void take_stereo_foveation_pass_counts(uint64_t& foveated, uint64_t& split) noexcept {
+  foveated = g_stereoFoveatedEyes.exchange(0, std::memory_order_relaxed);
+  split = g_stereoFoveationSplitEyes.exchange(0, std::memory_order_relaxed);
+}
 
 // The fixed virtual screen orthographic draws are placed on during immersive
 // replay, in game world units. Written from the settings overlay and read by
@@ -2493,6 +2500,9 @@ static void render_eye_planned(std::vector<RenderPass>& renderPasses, wgpu::Comm
   // full tile load per split, which is what made foveation a net loss in DolphinXR.
   const wgpu::TextureView& colorView =
       target.foveatedColorView && plan.renderPasses == 1 ? target.foveatedColorView : target.colorView;
+  if (target.foveatedColorView) {
+    (plan.renderPasses == 1 ? g_stereoFoveatedEyes : g_stereoFoveationSplitEyes).fetch_add(1, std::memory_order_relaxed);
+  }
   wgpu::RenderPassEncoder pass;
   for (const auto& step : plan.steps) {
     const auto& passInfo = renderPasses[step.pass];
@@ -2591,6 +2601,10 @@ static void render_impl(std::vector<RenderPass>& renderPasses, wgpu::CommandEnco
     render_eye_planned(renderPasses, cmd, invocation, *invocation.eyePlan);
     finish_render_impl(renderPasses, invocation);
     return;
+  }
+  // Not planned (single_pass_eyes off): never foveated, counted as split.
+  if (invocation.target != nullptr && invocation.target->foveatedColorView) {
+    g_stereoFoveationSplitEyes.fetch_add(1, std::memory_order_relaxed);
   }
   // Palette conversions, MSAA resolves and EFB copies depend on sealed frame state, not on the
   // interpolation weight, so encode them on the native render and let replay slots sample them.

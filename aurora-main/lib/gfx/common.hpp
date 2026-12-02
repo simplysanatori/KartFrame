@@ -479,10 +479,14 @@ bool get_stereo_skip_copy_clears() noexcept;
 // default and live, like the two above.
 void set_stereo_single_pass_eyes(bool value) noexcept;
 bool get_stereo_single_pass_eyes() noexcept;
-// Foveated rendering level for the immersive eyes (gfx/foveation.hpp Level). Live: the next frame's
-// eyes use it, provided the device has fragment density maps.
-void set_stereo_foveation(uint32_t level) noexcept;
+// Eye-tracked foveated rendering of the immersive eyes: gfx/foveation.hpp Params, packed
+// (foveation::pack). Live: the next frame's eyes use it, provided the device has fragment density maps
+// and the frame carries a gaze.
+void set_stereo_foveation(uint32_t packedParams) noexcept;
 uint32_t get_stereo_foveation() noexcept;
+// Eyes that had a density-mapped view since the last call: drawn in one render pass (foveated), or in
+// several (drawn at full rate: single_pass_eyes off, or clears split the eye).
+void take_stereo_foveation_pass_counts(uint64_t& foveated, uint64_t& split) noexcept;
 
 // Places orthographic draws on a fixed virtual screen during immersive replay.
 // `width` and `distance` are in game world units; the screen's height follows

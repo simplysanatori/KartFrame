@@ -5,8 +5,8 @@
 #include <webgpu/webgpu_cpp.h>
 
 // Fragment density maps for foveated eye rendering, through the ABI of a Dawn built with Aurora's
-// patches (include/aurora/dawn_fdm_abi.h, the Quest build). Against any other Dawn the maps are
-// simply unavailable.
+// patches (include/aurora/dawn_fdm_abi.h: frame/build-dawn.sh, android/Build-QuestDawn.ps1). Against
+// any other Dawn the maps are simply unavailable.
 namespace aurora::webgpu::fdm {
 
 // Before the device is requested: whether to ask Dawn for VK_EXT_fragment_density_map.

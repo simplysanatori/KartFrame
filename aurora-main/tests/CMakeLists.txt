@@ -67,7 +67,6 @@ if (AURORA_ENABLE_GX)
     stereo_interpolation_test.cpp
     stereo_mirror_test.cpp
     eye_pass_plan_test.cpp
-    foveation_test.cpp
     native_wheel_test.cpp
     cockpit_geometry_test.cpp
     texture_bind_group_cache_key_test.cpp
@@ -120,6 +119,13 @@ if (AURORA_ENABLE_GX)
   )
 
   gtest_discover_tests(gx_fifo_tests)
+
+  # Eye-tracked foveation: the density map rings and the per-eye map cache (header only, no device).
+  add_executable(foveation_tests foveation_test.cpp)
+  target_include_directories(foveation_tests PRIVATE ../lib)
+  target_link_libraries(foveation_tests PRIVATE gtest gtest_main)
+  target_compile_features(foveation_tests PRIVATE cxx_std_20)
+  gtest_discover_tests(foveation_tests)
 
   # The Dawn blob cache's background writer, against a real SQLite database in a temp folder.
   if (TARGET sqlite3)

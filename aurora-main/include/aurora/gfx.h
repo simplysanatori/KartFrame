@@ -107,16 +107,24 @@ bool aurora_get_stereo_skip_copy_clears();
 void aurora_set_stereo_single_pass_eyes(bool enabled);
 bool aurora_get_stereo_single_pass_eyes();
 
-// Fixed foveated rendering of the immersive eyes: 0 off, 1 low, 2 medium, 3
-// high. Each eye's render pass runs under a fragment density map that shades
-// the periphery in 2x2, then 4x4 pixel blocks, the higher the level the closer
-// to the centre. Only an eye drawn in a single render pass (single_pass_eyes)
-// is foveated; menus on the virtual screen never are. Live, but it needs a
-// device created with AuroraConfig::xrFragmentDensityMap and a Dawn built with
-// Aurora's patches (the Quest build); aurora_stereo_foveation_available says
-// whether this session has both.
-void aurora_set_stereo_foveation(uint32_t level);
-uint32_t aurora_get_stereo_foveation();
+// Eye-tracked foveated rendering of the immersive eyes. Each eye's render pass
+// runs under a fragment density map that shades fully inside an inner ring
+// around the point the eyes look at (AuroraStereoFrame::gaze), at middleRate
+// up to a middle ring and at outerRate beyond it. Without a gaze the eyes are
+// drawn at full rate; there is no fixed centre. Only an eye drawn in a single
+// render pass (single_pass_eyes) is foveated; menus on the virtual screen
+// never are. Live, but it needs a device created with
+// AuroraConfig::xrFragmentDensityMap and a Dawn built with Aurora's patches;
+// aurora_stereo_foveation_available says whether this session has both.
+typedef struct {
+  uint32_t level;        // 0 off, 1 low, 2 medium, 3 high
+  uint32_t innerRadius;  // percent of half the eye image (across / up and down), 10-80
+  uint32_t middleRadius; // 20-100
+  uint32_t middleRate;   // 0 1x1, 1 1x2, 2 2x2, 3 2x4, 4 4x4 (fragment width x height)
+  uint32_t outerRate;
+} AuroraStereoFoveation;
+void aurora_set_stereo_foveation(const AuroraStereoFoveation* params);
+void aurora_get_stereo_foveation(AuroraStereoFoveation* params);
 
 // Resident geometry (KartFrame; ported from the iChris4/Wiicompiled_VR fork). All off by default; set before the
 // first frame (live changes apply at the next frame begin). deindex_vertices resolves indexed vertex attributes on

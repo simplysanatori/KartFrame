@@ -217,6 +217,14 @@ typedef struct {
     float distance, width;
     float eyeFromPanel[2][12], panelFromGrip[2][12], pointerRay[2][6];
   } ui;
+  // Eye-tracked foveation (aurora_set_stereo_foveation): where the eyes look,
+  // per eye as tangents of that eye's view (x right, y up), from the same eye
+  // pose this packet renders with. Not valid: no gaze, so the eyes are drawn at
+  // full rate.
+  struct {
+    bool valid;
+    float tangents[AURORA_STEREO_EYE_COUNT][2];
+  } gaze;
 } AuroraStereoFrame;
 typedef struct { float position[3], color[3], uv[2]; uint32_t material; } AuroraVRControllerVertex;
 typedef struct { bool active; float headerEnd, footerStart; float labels[10][4]; } AuroraVRUiGuide;
@@ -293,10 +301,10 @@ typedef struct {
   // Enables renderer features needed by an external XR compositor. The normal
   // desktop path is unchanged when false.
   bool xrInterop;
-  // Asks for fragment density maps on the Vulkan device, for foveated eye
-  // rendering (aurora_set_stereo_foveation). Only a Dawn built with Aurora's
-  // patches has them (the Quest build). Every render pipeline is then built to
-  // run under a density map, so set it only when foveation may be used.
+  // Asks for fragment density maps on the Vulkan device, for eye-tracked
+  // foveated rendering (aurora_set_stereo_foveation). Only a Dawn built with
+  // Aurora's patches has them. Every render pipeline is then built to run under
+  // a density map, so set it only when foveation may be used.
   bool xrFragmentDensityMap;
   // Optional OpenXR-selected D3D adapter. Supplying the runtime's LUID before
   // device creation keeps Dawn and the compositor on the same physical GPU.

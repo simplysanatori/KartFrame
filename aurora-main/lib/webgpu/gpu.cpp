@@ -876,13 +876,17 @@ bool initialize(AuroraBackend auroraBackend) {
                                              g_deviceLostReason.store(reason, std::memory_order_relaxed);
                                              g_deviceLost.store(true, std::memory_order_release);
                                            });
+    // Foveated eye rendering (fdm.hpp). `adb shell setprop debug.wiicompiled.fdm 0` (Android) or
+    // KARTFRAME_FDM=0 (elsewhere) keeps the density maps off, and their pipeline flag with them,
+    // whatever the host asked; 1 asks for them anyway.
 #if defined(__ANDROID__)
-    // Foveated eye rendering (fdm.hpp). `adb shell setprop debug.wiicompiled.fdm 0` keeps the density
-    // maps off, and their pipeline flag with them, whatever the settings say; 1 asks for them anyway.
     const int fdmOverride = android_debug::property_int("debug.wiicompiled.fdm", -1);
+#else
+    const char* fdmEnv = std::getenv("KARTFRAME_FDM");
+    const int fdmOverride = fdmEnv != nullptr && (fdmEnv[0] == '0' || fdmEnv[0] == '1') ? fdmEnv[0] - '0' : -1;
+#endif
     fdm::request(g_backendType == wgpu::BackendType::Vulkan &&
                  (fdmOverride >= 0 ? fdmOverride == 1 : g_config.xrFragmentDensityMap));
-#endif
     const auto future =
         g_adapter.RequestDevice(&deviceDescriptor, wgpu::CallbackMode::WaitAnyOnly,
                                 [](wgpu::RequestDeviceStatus status, wgpu::Device device, wgpu::StringView message) {
