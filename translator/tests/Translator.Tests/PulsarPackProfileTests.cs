@@ -51,6 +51,8 @@ public sealed class PulsarPackProfileTests
             {
                 "schema_version: 1",
                 "id: deluxe-x",
+                "version: 10.0",
+                "edition: purple",
                 "name: Mario Kart Wii Deluxe",
                 "code_pul: sd/mkwdx/Binaries/Code.pul",
                 "mod_root: sd",

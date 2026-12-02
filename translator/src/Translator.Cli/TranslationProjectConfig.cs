@@ -150,8 +150,11 @@ internal sealed class TranslationProjectConfig
             throw new FileNotFoundException("Pack profile descriptor not found.", sourcePath);
         }
 
+        // The app keeps its own records in the descriptor too (version, edition, ...); the
+        // translator reads the profile keys and passes over the rest.
         var deserializer = new DeserializerBuilder()
             .WithNamingConvention(UnderscoredNamingConvention.Instance)
+            .IgnoreUnmatchedProperties()
             .Build();
         var dto = deserializer.Deserialize<ProfileFileDto>(File.ReadAllText(sourcePath))
             ?? throw new InvalidDataException($"Pack profile descriptor is empty: {sourcePath}");
