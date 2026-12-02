@@ -24,6 +24,10 @@ while [ $# -gt 0 ]; do
 done
 OUT=$(mktemp -d)
 trap 'rm -rf "$OUT"' EXIT
+# The Mods tab reads $KARTFRAME_HOME/mods/status.toml: the bundled catalogue, nothing installed.
+export KARTFRAME_HOME=$OUT/home
+mkdir -p "$KARTFRAME_HOME"
+KARTFRAME_MODS_OFFLINE=1 python3 -I "$REPO/frame/mods/kartframe_mods.py" status --write >/dev/null
 KARTFRAME_MENU_ROW_TEST=$OUT/rows.txt MOCK_XR_PROFILE=${MOCK_XR_PROFILE:-/interaction_profiles/valve/frame_controller} \
   bash "$HERE/mockrun.sh" --seconds 14 "${ARGS[@]}" >"$OUT/mockrun.txt" 2>&1 || { tail -5 "$OUT/mockrun.txt" >&2; exit 1; }
 [ -s "$OUT/rows.txt" ] || { echo "menu-rows-test: the game wrote no row list (did the run reach the menus?)" >&2; exit 1; }

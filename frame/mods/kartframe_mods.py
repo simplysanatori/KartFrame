@@ -290,6 +290,7 @@ def parse_pack(entry, native):
         "name": entry.get("name", pack_id),
         "homepage": entry.get("homepage", ""),
         "link": native.get("link") or entry.get("homepage", ""),
+        "link_label": native.get("link_label", ""),
         "status": native.get("status", "testing"),
         "product": native.get("product", "pulsar"),
         "online": native.get("online"),
@@ -744,6 +745,7 @@ def status():
                               direct=e["install"].get("type") != "link") for e in pack.get("editions", [])],
             "direct": any(e["install"].get("type") != "link" for e in pack.get("editions", [])),
             "link": pack.get("link", ""),
+            "link_label": pack.get("link_label", ""),
         })
     return out
 
@@ -759,10 +761,10 @@ def write_status(data=None):
     lines = ["# Written by frame/mods/kartframe_mods.py; the game's Mods page reads it.",
              f"selected = {toml_str(data['selected'])}", ""]
     for p in data["packs"]:
-        lines += ["[[pack]]"] + [f"{k} = {toml_str(p.get(k))}" for k in ("id", "name", "state", "edition", "version", "error", "link")]
+        lines += ["[[pack]]"] + [f"{k} = {toml_str(p.get(k))}" for k in ("id", "name", "state", "edition", "version", "error", "link", "link_label")]
         lines.append("")
         for e in p["editions"]:
-            lines += ["[[pack.edition]]"] + [f"{k} = {toml_str(e.get(k))}" for k in ("id", "name", "tooltip", "format", "version")]
+            lines += ["[[pack.editions]]"] + [f"{k} = {toml_str(e.get(k))}" for k in ("id", "name", "tooltip", "format", "version")]
             lines += [f"size = {int(e['size'] or 0)}", f"direct = {'true' if e['direct'] else 'false'}", ""]
     MODS.mkdir(parents=True, exist_ok=True)
     write_atomic(MODS / "status.toml", "\n".join(lines))

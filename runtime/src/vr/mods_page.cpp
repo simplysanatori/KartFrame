@@ -1,0 +1,295 @@
+#include "vr/mods_page.h"
+
+#include "runtime_log.h"
+#include "runtime_product.h"
+
+#include <toml.hpp>
+
+#include <algorithm>
+#include <cctype>
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <mutex>
+#include <sstream>
+#include <system_error>
+#include <thread>
+
+#if !defined(_WIN32)
+#include <fcntl.h>
+#include <spawn.h>
+#include <sys/wait.h>
+#include <unistd.h>
+extern char** environ;
+#endif
+
+namespace kf::mods {
+namespace {
+
+namespace fs = std::filesystem;
+
+fs::path Home() {
+    const char* home = std::getenv("KARTFRAME_HOME");
+    return home && *home ? fs::path(home) : fs::path();
+}
+
+std::string Tool() {
+    const char* tool = std::getenv("KARTFRAME_MODS_TOOL");
+    return tool && *tool ? std::string(tool) : std::string();
+}
+
+bool ValidId(const std::string& id) {
+    if (id.empty() || id.size() > 40) return false;
+    return std::all_of(id.begin(), id.end(), [](char c) { return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-'; });
+}
+
+std::string ReadLine(const fs::path& path) {
+    std::ifstream in(path);
+    std::string line;
+    std::getline(in, line);
+    return line;
+}
+
+struct Cache {
+    std::mutex mutex;
+    Status status;
+    fs::file_time_type statusTime{};
+    std::chrono::steady_clock::time_point checkedAt{};
+    bool force = true;
+    std::string signature;
+};
+
+Cache& TheCache() {
+    static Cache cache;
+    return cache;
+}
+
+void Load(Status& out, const fs::path& file) {
+    out.packs.clear();
+    out.selected = "base";
+    try {
+        const toml::value doc = toml::parse(file.string());
+        out.selected = toml::find_or<std::string>(doc, "selected", "base");
+        if (doc.contains("pack") && doc.at("pack").is_array()) {
+            for (const auto& p : doc.at("pack").as_array()) {
+                Pack pack;
+                pack.id = toml::find_or<std::string>(p, "id", "");
+                if (!ValidId(pack.id)) continue;
+                pack.name = toml::find_or<std::string>(p, "name", pack.id);
+                pack.state = toml::find_or<std::string>(p, "state", "none");
+                pack.edition = toml::find_or<std::string>(p, "edition", "");
+                pack.version = toml::find_or<std::string>(p, "version", "");
+                pack.error = toml::find_or<std::string>(p, "error", "");
+                pack.link = toml::find_or<std::string>(p, "link", "");
+                pack.linkLabel = toml::find_or<std::string>(p, "link_label", "");
+                if (p.contains("editions") && p.at("editions").is_array()) {
+                    for (const auto& e : p.at("editions").as_array()) {
+                        Edition ed;
+                        ed.id = toml::find_or<std::string>(e, "id", "");
+                        if (!ValidId(ed.id)) continue;
+                        ed.name = toml::find_or<std::string>(e, "name", ed.id);
+                        ed.tooltip = toml::find_or<std::string>(e, "tooltip", "");
+                        ed.format = toml::find_or<std::string>(e, "format", "");
+                        ed.version = toml::find_or<std::string>(e, "version", "");
+                        ed.size = static_cast<uint64_t>(std::max<int64_t>(toml::find_or<int64_t>(e, "size", 0), 0));
+                        ed.direct = toml::find_or<bool>(e, "direct", false);
+                        pack.editions.push_back(std::move(ed));
+                    }
+                }
+                out.packs.push_back(std::move(pack));
+            }
+        }
+    } catch (const std::exception& e) {
+        RT_LOG(RT_TAG_RUNTIME) << "mods: could not read " << file.string() << ": " << e.what() << std::endl;
+    }
+}
+
+} // namespace
+
+const Status& Current() {
+    Cache& c = TheCache();
+    std::lock_guard<std::mutex> lock(c.mutex);
+    const auto now = std::chrono::steady_clock::now();
+    if (!c.force && now - c.checkedAt < std::chrono::milliseconds(500)) return c.status;
+    c.checkedAt = now;
+    c.force = false;
+    const fs::path home = Home();
+    const fs::path file = home.empty() ? fs::path() : home / "mods" / "status.toml";
+    std::error_code ec;
+    c.status.available = !home.empty() && fs::exists(file, ec);
+    if (!c.status.available) return c.status;
+    const auto time = fs::last_write_time(file, ec);
+    if (!ec && time != c.statusTime) {
+        c.statusTime = time;
+        Load(c.status, file);
+    }
+    std::string selected = ReadLine(home / "mods" / "selected");
+    selected.erase(std::remove_if(selected.begin(), selected.end(), [](unsigned char ch) { return std::isspace(ch); }), selected.end());
+    if (!selected.empty() && (selected == "base" || ValidId(selected))) c.status.selected = selected;
+    std::string signature = c.status.selected;
+    for (Pack& pack : c.status.packs) {
+        const fs::path dir = home / "mods" / pack.id;
+        pack.working = fs::exists(dir / "job.json", ec);
+        if (pack.working || pack.state == "working") {
+            const std::string line = ReadLine(dir / "progress");
+            std::istringstream in(line);
+            int percent = 0;
+            std::string stage, text;
+            in >> percent >> stage;
+            std::getline(in, text);
+            if (!text.empty() && text.front() == ' ') text.erase(0, 1);
+            pack.percent = std::clamp(percent, 0, 100);
+            pack.stage = stage;
+            pack.text = text;
+        }
+        signature += "|" + pack.id + pack.state + (pack.working ? "w" : "") + std::to_string(pack.percent) + pack.text;
+    }
+    if (signature != c.signature) {
+        c.signature = signature;
+        c.status.generation++;
+    }
+    return c.status;
+}
+
+void Invalidate() {
+    Cache& c = TheCache();
+    std::lock_guard<std::mutex> lock(c.mutex);
+    c.force = true;
+    c.statusTime = {};
+}
+
+std::string RunningId() {
+    return std::string(RuntimeProduct::Active().id);
+}
+
+bool RunHelper(const std::vector<std::string>& args) {
+#if defined(_WIN32)
+    (void)args;
+    return false;
+#else
+    const std::string tool = Tool();
+    if (tool.empty() || Home().empty()) return false;
+    std::vector<std::string> argv{"python3", "-I", tool};
+    argv.insert(argv.end(), args.begin(), args.end());
+    std::vector<char*> cargv;
+    for (auto& a : argv) cargv.push_back(a.data());
+    cargv.push_back(nullptr);
+    posix_spawn_file_actions_t actions;
+    posix_spawn_file_actions_init(&actions);
+    const std::string log = (Home() / "mods" / "helper.log").string();
+    std::error_code ec;
+    fs::create_directories(Home() / "mods", ec);
+    posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", O_RDONLY, 0);
+    posix_spawn_file_actions_addopen(&actions, 1, log.c_str(), O_WRONLY | O_CREAT | O_APPEND, 0644);
+    posix_spawn_file_actions_adddup2(&actions, 1, 2);
+    pid_t pid = 0;
+    const int rc = posix_spawnp(&pid, "python3", &actions, nullptr, cargv.data(), environ);
+    posix_spawn_file_actions_destroy(&actions);
+    if (rc != 0) {
+        RT_LOG(RT_TAG_RUNTIME) << "mods: could not start the helper (" << rc << ")" << std::endl;
+        return false;
+    }
+    std::string what;
+    for (const auto& a : args) what += " " + a;
+    RT_LOG(RT_TAG_RUNTIME) << "mods: helper" << what << std::endl;
+    // The helper's own command returns at once (jobs detach); reap it, then show what it wrote.
+    std::thread([pid] {
+        int status = 0;
+        waitpid(pid, &status, 0);
+        Invalidate();
+    }).detach();
+    Invalidate();
+    return true;
+#endif
+}
+
+std::vector<Candidate> FileCandidates() {
+    std::vector<std::pair<fs::file_time_type, Candidate>> found;
+    std::vector<fs::path> dirs;
+    if (const char* h = std::getenv("HOME"); h && *h) dirs.push_back(fs::path(h) / "Downloads");
+    if (!Home().empty()) dirs.push_back(Home() / "mods" / "incoming");
+    static const char* const kExt[] = {".zip", ".wbfs", ".iso", ".rvz", ".wia", ".ciso", ".gcz"};
+    for (const auto& dir : dirs) {
+        std::error_code ec;
+        for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
+            const fs::path p = it->path();
+            if (p.filename().string().empty() || p.filename().string()[0] == '.') continue;
+            Candidate cand;
+            cand.path = p.string();
+            cand.name = p.filename().string();
+            std::error_code e2;
+            if (it->is_directory(e2)) {
+                if (!fs::is_directory(p / "riivolution", e2)) continue;
+                cand.folder = true;
+            } else {
+                std::string ext = p.extension().string();
+                std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char ch) { return std::tolower(ch); });
+                if (std::find(std::begin(kExt), std::end(kExt), ext) == std::end(kExt)) continue;
+                cand.size = it->file_size(e2);
+            }
+            found.emplace_back(it->last_write_time(e2), std::move(cand));
+        }
+    }
+    std::sort(found.begin(), found.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+    std::vector<Candidate> out;
+    for (auto& f : found) {
+        if (out.size() >= 12) break;
+        out.push_back(std::move(f.second));
+    }
+    return out;
+}
+
+bool WriteSelection(const std::string& id) {
+    if (Home().empty() || (id != "base" && !ValidId(id))) return false;
+    const fs::path dir = Home() / "mods";
+    std::error_code ec;
+    fs::create_directories(dir, ec);
+    const fs::path tmp = dir / "selected.tmp";
+    {
+        std::ofstream out(tmp, std::ios::trunc);
+        out << id << "\n";
+        if (!out) return false;
+    }
+    fs::rename(tmp, dir / "selected", ec);
+    Invalidate();
+    return !ec;
+}
+
+bool OpenLink(const std::string& url) {
+#if defined(_WIN32)
+    (void)url;
+    return false;
+#else
+    bool known = false;
+    for (const auto& pack : Current().packs) known |= !pack.link.empty() && pack.link == url;
+    if (!known || url.rfind("https://", 0) != 0) return false;
+    const bool steam = std::getenv("SteamAppId") != nullptr;
+    std::string target = steam ? "steam://openurl/" + url : url;
+    std::vector<std::string> argv = steam ? std::vector<std::string>{"steam", target} : std::vector<std::string>{"xdg-open", target};
+    std::vector<char*> cargv;
+    for (auto& a : argv) cargv.push_back(a.data());
+    cargv.push_back(nullptr);
+    pid_t pid = 0;
+    if (posix_spawnp(&pid, argv[0].c_str(), nullptr, nullptr, cargv.data(), environ) != 0) return false;
+    std::thread([pid] {
+        int status = 0;
+        waitpid(pid, &status, 0);
+    }).detach();
+    RT_LOG(RT_TAG_RUNTIME) << "mods: opening " << url << (steam ? " in Steam" : "") << std::endl;
+    return true;
+#endif
+}
+
+std::string SizeText(uint64_t bytes) {
+    char text[32];
+    if (bytes >= 1000ull * 1000 * 1000) {
+        std::snprintf(text, sizeof(text), "%.1f GB", static_cast<double>(bytes) / 1e9);
+    } else {
+        std::snprintf(text, sizeof(text), "%.0f MB", static_cast<double>(bytes) / 1e6);
+    }
+    return text;
+}
+
+} // namespace kf::mods

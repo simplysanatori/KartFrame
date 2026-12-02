@@ -34,6 +34,7 @@ extern "C" void func_80554E14(CpuContext* context);
 #include "md3/settings_menu.h"
 #include "md3/frame_controller_art.h"
 #include "vr/frame_bindings.h"
+#include "vr/mods_page.h"
 #include "md3/md3_fonts.h"
 
 #include <aurora/imgui.h>
