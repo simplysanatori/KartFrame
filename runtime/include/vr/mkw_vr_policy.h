@@ -146,6 +146,9 @@ void MkwVRPolicyReset() noexcept;
 void MkwVRPolicyConfigure(const MkwVRPolicyConfig& config) noexcept;
 void MkwVRPolicySetSessionActive(bool active) noexcept;
 void MkwVRPolicySetSettingsVisible(bool visible) noexcept;
+// The settings panel is shown on its own compositor layer in front of the player (the Frame), so
+// it no longer turns a race into the virtual screen. The introduction still does.
+void MkwVRPolicySetSettingsOnLayer(bool on_layer) noexcept;
 void MkwVRPolicySetAvailableBindings(uint32_t bindings) noexcept;
 void MkwVRPolicyPublishScene(const MkwVRSceneObservation& scene) noexcept;
 void MkwVRPolicyPublishRaceCamera(const MkwVRCameraObservation& camera) noexcept;

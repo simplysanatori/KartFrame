@@ -1547,12 +1547,22 @@ private:
             // The settings panel gets a compositor layer of its own while it is
             // open, and Aurora leaves it out of the eyes. A backend that could
             // not make that layer has the panel drawn into the eyes instead.
-            const bool panel_layer = false; // Keep VR settings in the same stereo eyes as the menu/tutorial.
+            // The Frame: the settings menu floats in front of me on its own quad, as in Azahar VR and
+            // Baiji VR, and the game keeps drawing its race eyes or its screen behind it. The welcome
+            // and the controller guide stay in the eyes (the guide draws the controller models).
+            // Android keeps the panel in the eyes (Lepton makes a quad layer a slow submission).
+#if defined(MKW_OPENXR_LINUX_DESKTOP)
+            const bool panel_layer = backend_->PanelLayerAvailable() && !OpenXRIntroductionActive();
+#else
+            const bool panel_layer = false;
+#endif
             aurora_set_stereo_panel_layer(panel_layer);
+            // On its own layer the panel no longer turns a race into the virtual screen.
+            MkwVRPolicySetSettingsOnLayer(panel_layer);
             PollEyePassesOverride();
             PollFoveationOverride();
             PollWindowEyesOverride();
-            presentation.panel.requested = panel_layer && (OpenXRSettingsPanelOpen() || OpenXRIntroductionActive());
+            presentation.panel.requested = panel_layer && OpenXRSettingsPanelOpen();
 
             // Pipeline caches are stored where their stall is least visible: once when a race
             // ends, and by the compiler itself while the headset shows the virtual screen. Never
@@ -1859,6 +1869,7 @@ private:
         ServiceRecenterRequest();
         ApplyPendingReferenceSpaceChange(set.xr_frame);
         UpdateVirtualScreenPose(set);
+        UpdatePanelPose(set, policy, immersive);
         const OpenXRPointerScreen panel_screen = SettingsPanelScreen(set, policy, immersive);
         PlacePanelLayer(set, panel_screen);
         if (input_ != nullptr) {
@@ -2320,6 +2331,7 @@ private:
         ServiceRecenterRequest();
         ApplyPendingReferenceSpaceChange(packet.xr_frame);
         UpdateVirtualScreenPose(packet);
+        UpdatePanelPose(packet, policy, immersive);
         const OpenXRPointerScreen panel_screen = SettingsPanelScreen(packet, policy, immersive);
         PlacePanelLayer(packet, panel_screen);
         if (input_ != nullptr) {
@@ -2839,6 +2851,15 @@ private:
     OpenXRPointerScreen SettingsPanelScreen(const OpenXRBackendFrame& frame, const MkwVRPolicySnapshot& policy,
                                             bool immersive) const noexcept {
         OpenXRPointerScreen screen{};
+        // On its own layer: where UpdatePanelPose put it when it opened.
+        if (frame.presentation.panel.requested) {
+            if (!panel_pose_valid_) return screen;
+            screen.pose = panel_pose_;
+            screen.half_width_meters = 0.5f * panel_width_meters_;
+            screen.half_height_meters = screen.half_width_meters * kSettingsPanelHeightPixels / kSettingsPanelWidthPixels;
+            screen.valid = true;
+            return screen;
+        }
         const float screen_width =
             immersive ? policy.config.hud_width_meters : std::max(0.25f, frame.presentation.quad_width_meters);
         if (!(screen_width > 0.0f) ||
@@ -2850,6 +2871,34 @@ private:
         screen.half_height_meters = extents[1];
         screen.valid = true;
         return screen;
+    }
+
+    // The settings panel on its own layer goes where Azahar VR puts its in-game menu: level, straight
+    // ahead of my head when it opens, 1.2 m away but at least 0.2 m nearer than the game's screen (never
+    // nearer than 0.6 m), 0.8 m wide per metre of distance (0.96 m at 1.2 m), facing me. It stays put in
+    // the room while it is open; a recenter (its Recenter button too) puts it in front of me again, and
+    // so does the next opening.
+    static constexpr float kPanelDistanceMeters = 1.2f;
+    static constexpr float kPanelNearestMeters = 0.6f;
+    static constexpr float kPanelWidthPerMeter = 0.8f;
+    void UpdatePanelPose(const OpenXRBackendFrame& frame, const MkwVRPolicySnapshot& policy, bool immersive) noexcept {
+        if (!frame.presentation.panel.requested) {
+            panel_pose_valid_ = false;
+            return;
+        }
+        if (panel_pose_valid_) return;
+        const OpenXRFrame& xr_frame = frame.xr_frame;
+        constexpr XrViewStateFlags kPoseUsable = XR_VIEW_STATE_ORIENTATION_VALID_BIT | XR_VIEW_STATE_POSITION_VALID_BIT;
+        if (!xr_frame.views_valid || (xr_frame.view_state_flags & kPoseUsable) != kPoseUsable) return;
+        const float screen_distance = immersive ? policy.config.hud_distance_meters
+                                                : std::max(0.25f, frame.presentation.quad_distance_meters);
+        const float distance = std::clamp(std::min(kPanelDistanceMeters, screen_distance - 0.2f), kPanelNearestMeters,
+                                          kPanelDistanceMeters);
+        panel_pose_ = ScreenPoseAhead(xr_frame, distance);
+        panel_width_meters_ = kPanelWidthPerMeter * distance;
+        panel_pose_valid_ = true;
+        RT_LOG(RT_TAG_RUNTIME) << "OpenXR settings panel on its own layer, " << distance << " m ahead, "
+                               << panel_width_meters_ << " m wide" << std::endl;
     }
 
     // Android: `adb shell setprop debug.wiicompiled.panel_layer 0` draws the settings panel into
@@ -3157,6 +3206,7 @@ private:
         // for exactly the same reasons and is re-placed on the next frame.
         virtual_screen_pose_valid_ = false;
         menu_tracking_started_ = {};
+        panel_pose_valid_ = false;
     }
 
     void SetInterpolationActive(bool active) noexcept {
@@ -3454,6 +3504,10 @@ private:
     bool base_position_valid_ = false;
     XrPosef virtual_screen_pose_{{0.0f, 0.0f, 0.0f, 1.0f}, {0.0f, 0.0f, 0.0f}};
     bool virtual_screen_pose_valid_ = false;
+    // The settings panel's own layer (UpdatePanelPose).
+    XrPosef panel_pose_{{0.0f, 0.0f, 0.0f, 1.0f}, {0.0f, 0.0f, 0.0f}};
+    float panel_width_meters_ = 0.0f;
+    bool panel_pose_valid_ = false;
     bool last_immersive_ = false;
     bool hand_meshes_loaded_ = false;
     uint64_t applied_session_run_serial_ = 0;

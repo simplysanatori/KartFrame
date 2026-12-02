@@ -306,6 +306,18 @@ screen, `hud_distance_meters` ahead of the latched race origin and turned by the
 whether or not `hud_virtual_screen` places the HUD there. **Recenter view** brings both back in front
 of you.
 
+On the Frame the settings menu floats on its own in front of me instead, like Azahar VR's in-game menu:
+level and straight ahead of my head when it opens, 1.2 m away but at least 0.2 m nearer than the game's
+screen (never nearer than 0.6 m), 0.96 m wide (0.8 m per metre of distance), facing me, and it stays put
+until it closes. Recenter puts it in front of me again. The game keeps drawing behind it: a race stays
+immersive (only the introduction and the controller guide still put it on the screen), and in the menus
+the screen keeps showing the game. The welcome and the controller guide are still drawn into the eyes.
+While the panel is open the game's own frames refresh it; only when the game stops presenting (paused,
+loading) for three retraces does the panel get frames of its own, and those leave the screen's last
+picture alone (`aurora_set_next_frame_overlay_only`). Before, every retrace sealed such a frame between
+two of the game's, which showed the panel over a black clear on every other headset frame and doubled
+the renderer's work while the menu was open.
+
 How it is drawn: `settings_overlay.cpp` builds the panel with a second Dear ImGui context of its own,
 a 1440 × 1080 canvas at twice the desktop menu's scale with its own font atlas, fed by the pointer
 that `openxr_input.cpp` publishes through `vr/openxr_settings_panel.h`. Aurora renders that draw data

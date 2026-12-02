@@ -89,6 +89,26 @@ int main() {
         check(resumed.presentation == VRPresentationMode::ImmersiveRace, "leaving Flat Screen mode resumes the race");
         check(resumed.content_tag != flat.content_tag, "leaving Flat Screen mode must invalidate screen packets");
     }
+    {
+        // The settings panel drawn into the eyes (the introduction, Android) puts the race on the screen;
+        // on its own layer (the Frame) the race carries on behind it, with the same tag.
+        MkwVRPolicySetSettingsVisible(true);
+        check(MkwVRPolicyGetSnapshot().presentation == VRPresentationMode::VirtualScreen,
+              "a panel in the eyes puts the race on the screen");
+        MkwVRPolicySetSettingsVisible(false);
+        MkwVRPolicySetSettingsOnLayer(true);
+        const uint64_t race_tag = MkwVRPolicyGetSnapshot().content_tag;
+        MkwVRPolicySetSettingsVisible(true);
+        const auto layered = MkwVRPolicyGetSnapshot();
+        check(layered.presentation == VRPresentationMode::ImmersiveRace, "a panel on its own layer keeps the race");
+        check(layered.settings_visible, "the panel still counts as shown (the game's pointer stays withheld)");
+        check(layered.content_tag == race_tag, "opening the panel on its own layer keeps the race's tag");
+        MkwVRPolicySetSettingsOnLayer(false);
+        check(MkwVRPolicyGetSnapshot().presentation == VRPresentationMode::VirtualScreen,
+              "without the layer (the introduction) the race goes to the screen again");
+        MkwVRPolicySetSettingsVisible(false);
+        check(MkwVRPolicyGetSnapshot().presentation == VRPresentationMode::ImmersiveRace, "closing resumes the race");
+    }
     MkwVRPolicySetSessionActive(false);
     check(MkwVRPolicyGetSnapshot().presentation == VRPresentationMode::Desktop, "inactive session uses desktop");
     return failures == 0 ? 0 : 1;

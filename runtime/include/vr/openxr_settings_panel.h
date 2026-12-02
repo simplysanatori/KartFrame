@@ -16,7 +16,8 @@ namespace mkw::vr {
 // The settings panel shown inside the headset: the F10 settings, drawn by the
 // settings overlay with an ImGui context of its own and laid over the eyes by
 // Aurora (aurora_imgui_set_stereo_overlay). It sits on the virtual screen, the
-// menu quad or the race's 2D screen, and is operated with the tracked
+// menu quad or the race's 2D screen (on the Frame: its own quad layer in front
+// of the player, see UpdatePanelPose), and is operated with the tracked
 // controllers, which are withheld from the game while it is open.
 //
 // The XR pacing thread owns the controllers: it opens and closes the panel from
