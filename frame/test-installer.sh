@@ -30,11 +30,11 @@ for sec, kv in cfg.items():
         if (sec, k) not in known: errs.append(f"unknown key {sec}.{k}")
 v = cfg["vr"]
 want = {("vr", "render_scale"): 1.0, ("video", "resolution_multiplier"): 1.0, ("vr", "frame_interpolation_fps"): 1,
-        ("vr", "menu_shader_quality"): 0, ("vr", "hand_steering"): True, ("vr", "foveation"): "off",
+        ("vr", "menu_shader_quality"): 0, ("vr", "hand_steering"): True, ("vr", "foveated_rendering"): "low",
         ("vr", "passthrough"): False, ("vr", "adaptive_resolution"): False, ("diagnostics", "openxr_logging"): False}
 for (s, k), w in want.items():
     if cfg[s][k] != w: errs.append(f"{s}.{k} = {cfg[s][k]!r}, want {w!r}")
-if v["foveation"] not in ("off", "low", "medium", "high"): errs.append("foveation value")
+if v["foveated_rendering"] not in ("off", "low", "medium", "high"): errs.append("foveated_rendering value")
 if not 0 <= v["menu_shader_quality"] <= 3: errs.append("menu_shader_quality range")
 if v["render_scale"] <= 0: errs.append("render_scale")
 for s, k in (("vr", "hud_distance_meters"), ("vr", "hud_width_meters")):

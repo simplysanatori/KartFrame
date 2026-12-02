@@ -173,12 +173,40 @@ bool g_vrFlatScreen = g_vrRaceView == static_cast<int>(RuntimeConfigFile::VrRace
 constexpr std::array<const char*, 3> kVrRaceViewLabels{"Immersive", "Immersive window", "Flat screen"};
 #if defined(__ANDROID__)
 bool g_vrPassthrough = RuntimeConfigFile::VrPassthrough();
-// Menu labels for the foveation levels, index-matched to RuntimeConfigFile::kVrFoveationLevels and to
-// aurora_set_stereo_foveation.
-constexpr std::array<const char*, 4> kVrFoveationLabels{"Off", "Low", "Medium", "High"};
-static_assert(kVrFoveationLabels.size() == RuntimeConfigFile::kVrFoveationLevels.size());
-int g_vrFoveation = static_cast<int>(RuntimeConfigFile::VrFoveationLevelIndex(RuntimeConfigFile::VrFoveation()));
 #endif
+// Eye-tracked foveated rendering: menu labels for the levels, index-matched to
+// RuntimeConfigFile::kVrFoveatedRenderingLevels and AuroraStereoFoveation::level, and for the ring rates.
+constexpr std::array<const char*, 4> kVrFoveationLabels{"Off", "Low", "Medium", "High"};
+static_assert(kVrFoveationLabels.size() == RuntimeConfigFile::kVrFoveatedRenderingLevels.size());
+constexpr std::array<const char*, 5> kVrFoveationRateLabels{"Full", "1/2", "1/4", "1/8", "1/16"};
+static_assert(kVrFoveationRateLabels.size() == RuntimeConfigFile::kVrFoveationRateMax + 1);
+int VrFoveationLevel() {
+    return static_cast<int>(RuntimeConfigFile::VrFoveatedRenderingLevelIndex(RuntimeConfigFile::VrFoveatedRendering()));
+}
+// The level and rings from the settings, to aurora (live; aurora logs each change).
+void ApplyVrFoveation() {
+    const auto rings = RuntimeConfigFile::VrFoveationRingsNow();
+    const AuroraStereoFoveation params{static_cast<uint32_t>(VrFoveationLevel()), rings.innerRadius,
+                                       rings.middleRadius, rings.middleRate, rings.outerRate};
+    aurora_set_stereo_foveation(&params);
+}
+void SetVrFoveationLevel(int level) {
+    RuntimeConfigFile::SetVrFoveatedRendering(
+        std::string(RuntimeConfigFile::kVrFoveatedRenderingLevels[static_cast<size_t>(std::clamp(level, 0, 3))]));
+    ApplyVrFoveation();
+}
+void ApplyVrFoveationRings(const RuntimeConfigFile::VrFoveationRings& rings) {
+    RuntimeConfigFile::SetVrFoveationRings(rings);
+    ApplyVrFoveation();
+}
+// Why the level does nothing in this session, or empty when it applies.
+const char* VrFoveationUnavailableReason() {
+    switch (mkw::vr::OpenXRGetFoveationSupport()) {
+    case mkw::vr::OpenXRFoveationSupport::NoEyeTracking: return "Needs eye tracking.";
+    case mkw::vr::OpenXRFoveationSupport::NoDensityMaps: return "Not supported by this GPU.";
+    default: return "";
+    }
+}
 bool g_vrFirstPerson = RuntimeConfigFile::VrFirstPerson(false);
 bool g_vrFirstPersonToggleClick = RuntimeConfigFile::VrFirstPersonToggleClick();
 // Set from any thread by the right-thumbstick click, applied on the game thread.
@@ -1557,26 +1585,21 @@ void DrawVrSettings() {
             "fully virtual; the immersive window and the Flat Screen race have the room "
             "around them too. Applies immediately.");
     }
-    // Shows the live level, which debug.wiicompiled.foveation can override.
-    g_vrFoveation = static_cast<int>(aurora_get_stereo_foveation());
-    if (ImGui::Combo("Foveated rendering", &g_vrFoveation, kVrFoveationLabels.data(),
-                     static_cast<int>(kVrFoveationLabels.size()))) {
-        aurora_set_stereo_foveation(static_cast<uint32_t>(g_vrFoveation));
-        RuntimeConfigFile::SetVrFoveation(
-            std::string(RuntimeConfigFile::kVrFoveationLevels[static_cast<size_t>(g_vrFoveation)]));
-    }
-    if (ImGui::IsItemHovered()) {
-        ImGui::SetTooltip(
-            "%s", aurora_stereo_foveation_available()
-                      ? "Shades the edges of the race view in 2x2, then 4x4 pixel blocks, where the "
-                        "lenses blur the picture anyway, to free GPU time for a higher render scale or a "
-                        "steadier frame rate. Higher levels start closer to the centre; High also "
-                        "coarsens the corners of the HUD. Menus are never foveated. Applies immediately."
-                      : "Shades the edges of the race view in 2x2, then 4x4 pixel blocks, where the "
-                        "lenses blur the picture anyway, to free GPU time. This session started with it "
-                        "off, or without a GPU that supports it: a new level applies after a restart.");
-    }
 #endif
+    {
+        // Eye-tracked foveation (the md3 Display tab has the ring controls too).
+        const char* reason = VrFoveationUnavailableReason();
+        int level = VrFoveationLevel();
+        ImGui::BeginDisabled(reason[0] != '\0');
+        if (ImGui::Combo("Foveated rendering", &level, kVrFoveationLabels.data(),
+                         static_cast<int>(kVrFoveationLabels.size()))) {
+            SetVrFoveationLevel(level);
+        }
+        ImGui::EndDisabled();
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+            ImGui::SetTooltip("%s", reason[0] != '\0' ? reason : "Lowers resolution outside where you look.");
+        }
+    }
     ImGui::Separator();
     auto& portConfig=RuntimeConfigFile::Mutable();
 #if defined(_WIN32)
@@ -2532,9 +2555,7 @@ void InitializeRuntimeSettings() noexcept {
     aurora_set_stereo_stop_at_display_copy(g_vrStopAtDisplayCopy);
     aurora_set_stereo_skip_copy_clears(g_vrSkipCopyClears);
     aurora_set_stereo_single_pass_eyes(g_vrSinglePassEyes);
-#if defined(__ANDROID__)
-    aurora_set_stereo_foveation(static_cast<uint32_t>(g_vrFoveation));
-#endif
+    ApplyVrFoveation();
     aurora_set_stereo_mirror_view(static_cast<AuroraStereoMirrorView>(g_vrMirrorView));
     mkw::vr::OpenXRSetControllerMode(static_cast<mkw::vr::OpenXRControllerMode>(g_vrControllerMode));
     ApplyVrHudVirtualScreen();

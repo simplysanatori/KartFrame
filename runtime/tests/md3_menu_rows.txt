@@ -22,7 +22,12 @@ Display / Copy filter: video.disable_copy_filter
 Display / Desktop frame interpolation: video.frame_interpolation_fps
 Display / Desktop view: vr.mirror_view
 Display / Display mode: video.display_mode
+Display / Foveated rendering: vr.foveated_rendering vr.foveation_inner_radius vr.foveation_middle_radius vr.foveation_middle_rate vr.foveation_outer_rate
+Display / Inner ring size: vr.foveation_inner_radius
 Display / Menu shader quality: vr.menu_shader_quality
+Display / Middle ring resolution: vr.foveation_middle_rate
+Display / Middle ring size: vr.foveation_middle_radius
+Display / Outer ring resolution: vr.foveation_outer_rate
 Display / Resolution per eye: vr.render_scale
 Display / Resolution: video.resolution_multiplier
 Display / Show FPS: video.show_fps

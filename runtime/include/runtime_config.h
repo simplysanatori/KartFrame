@@ -121,7 +121,12 @@ struct RuntimeUserConfig {
     std::optional<float> vrWheelTrackingGrace;
     std::optional<bool> vrWheelHaptics;
     std::optional<std::string> vrPerformanceLevel;
-    std::optional<std::string> vrFoveation;
+    // [vr] foveated_rendering, or the old [vr] foveation when it is absent (same level names).
+    std::optional<std::string> vrFoveatedRendering;
+    std::optional<uint32_t> vrFoveationInnerRadius;
+    std::optional<uint32_t> vrFoveationMiddleRadius;
+    std::optional<uint32_t> vrFoveationMiddleRate;
+    std::optional<uint32_t> vrFoveationOuterRate;
     std::optional<std::string> vrRecenterKey;
     std::optional<float> vrLeanBackDegrees;
     // F10 > Diagnostics: OpenXR pacing and presentation logging in console.log.
@@ -284,24 +289,53 @@ inline bool IsSupportedVrPerformanceLevel(std::string_view value) {
     return value == "default" || value == "power_savings" || value == "sustained_low" ||
            value == "sustained_high" || value == "boost";
 }
-// Fixed foveated rendering of the immersive eyes on the Quest, in the order of
-// aurora_set_stereo_foveation's levels: the periphery is shaded in 2x2, then
-// 4x4 pixel blocks, the higher the level the closer to the centre. Whether the
-// GPU device gets fragment density maps at all is decided at launch, so going
-// from "off" to a level takes a restart; between levels and back to "off" it is
-// live.
-inline constexpr const char* kVrFoveationDefault = "off";
-inline constexpr std::array<std::string_view, 4> kVrFoveationLevels{"off", "low", "medium", "high"};
+// Eye-tracked foveated rendering of the immersive eyes ([vr] foveated_rendering), Azahar VR's model:
+// the eyes are shaded fully inside an inner ring around where they look, at a lower rate up to a
+// middle ring and lower again beyond it. Picking a level sets the four ring keys to its preset
+// (aurora's gfx/foveation.hpp preset, Azahar VR's PresetParams); ring keys absent from Config.toml
+// mean the level's own preset. It needs eye tracking (XR_EXT_eye_gaze_interaction) and fragment
+// density maps; without a gaze the eyes are drawn at full rate. The old Quest key [vr] foveation
+// (fixed foveation) is read when foveated_rendering is absent: its value becomes the same-named level.
+inline constexpr const char* kVrFoveatedRenderingDefault = "low";
+inline constexpr std::array<std::string_view, 4> kVrFoveatedRenderingLevels{"off", "low", "medium", "high"};
 
-inline bool IsSupportedVrFoveation(std::string_view value) {
-    return std::find(kVrFoveationLevels.begin(), kVrFoveationLevels.end(), value) != kVrFoveationLevels.end();
+inline bool IsSupportedVrFoveatedRendering(std::string_view value) {
+    return std::find(kVrFoveatedRenderingLevels.begin(), kVrFoveatedRenderingLevels.end(), value) !=
+           kVrFoveatedRenderingLevels.end();
 }
 
-// The level aurora_set_stereo_foveation takes; anything unknown is off.
-inline uint32_t VrFoveationLevelIndex(std::string_view value) {
-    const auto it = std::find(kVrFoveationLevels.begin(), kVrFoveationLevels.end(), value);
-    return it == kVrFoveationLevels.end() ? 0u : static_cast<uint32_t>(it - kVrFoveationLevels.begin());
+// 0 off, 1 low, 2 medium, 3 high; anything unknown is off.
+inline uint32_t VrFoveatedRenderingLevelIndex(std::string_view value) {
+    const auto it = std::find(kVrFoveatedRenderingLevels.begin(), kVrFoveatedRenderingLevels.end(), value);
+    return it == kVrFoveatedRenderingLevels.end() ? 0u
+                                                  : static_cast<uint32_t>(it - kVrFoveatedRenderingLevels.begin());
 }
+
+// The ring controls (Azahar VR's ranges): radii in percent of half the eye image, rates 0 = 1x1 (full),
+// 1 = 1x2, 2 = 2x2, 3 = 2x4, 4 = 4x4.
+struct VrFoveationRings {
+    uint32_t innerRadius = 40;
+    uint32_t middleRadius = 70;
+    uint32_t middleRate = 2;
+    uint32_t outerRate = 4;
+    bool operator==(const VrFoveationRings&) const = default;
+};
+inline constexpr uint32_t kVrFoveationInnerRadiusMin = 10;
+inline constexpr uint32_t kVrFoveationInnerRadiusMax = 80;
+inline constexpr uint32_t kVrFoveationMiddleRadiusMin = 20;
+inline constexpr uint32_t kVrFoveationMiddleRadiusMax = 100;
+inline constexpr uint32_t kVrFoveationRateMax = 4;
+
+// Azahar VR's presets: Low 55/85 % at 1x2 and 2x2, Medium 40/70 % at 2x2 and 4x4, High 20/45 % at 2x2 and
+// 4x4. Off keeps Medium's rings.
+inline constexpr VrFoveationRings VrFoveationPreset(uint32_t level) {
+    switch (level) {
+    case 1: return {55, 85, 1, 2};
+    case 3: return {20, 45, 2, 4};
+    default: return {40, 70, 2, 4};
+    }
+}
+
 // What the desktop window shows while the headset is running: "normal" leaves
 // the ordinary desktop view alone, "both", "left" and "right" mirror the
 // headset's eyes, and "none" blacks the window out. Matches
@@ -917,9 +951,24 @@ inline RuntimeUserConfig ParseConfigDocument(const toml::value& document) {
         value && IsSupportedVrPerformanceLevel(*value)) {
         config.vrPerformanceLevel = *value;
     }
-    if (auto value = FindConfigValue<std::string>(document, "vr", "foveation");
-        value && IsSupportedVrFoveation(*value)) {
-        config.vrFoveation = *value;
+    if (auto value = FindConfigValue<std::string>(document, "vr", "foveated_rendering");
+        value && IsSupportedVrFoveatedRendering(*value)) {
+        config.vrFoveatedRendering = *value;
+    } else if (auto old = FindConfigValue<std::string>(document, "vr", "foveation");
+               old && IsSupportedVrFoveatedRendering(*old)) {
+        config.vrFoveatedRendering = *old; // the Quest's fixed foveation key, same level names
+    }
+    if (auto value = FindConfigUint(document, "vr", "foveation_inner_radius")) {
+        config.vrFoveationInnerRadius = std::clamp(*value, kVrFoveationInnerRadiusMin, kVrFoveationInnerRadiusMax);
+    }
+    if (auto value = FindConfigUint(document, "vr", "foveation_middle_radius")) {
+        config.vrFoveationMiddleRadius = std::clamp(*value, kVrFoveationMiddleRadiusMin, kVrFoveationMiddleRadiusMax);
+    }
+    if (auto value = FindConfigUint(document, "vr", "foveation_middle_rate")) {
+        config.vrFoveationMiddleRate = std::min(*value, kVrFoveationRateMax);
+    }
+    if (auto value = FindConfigUint(document, "vr", "foveation_outer_rate")) {
+        config.vrFoveationOuterRate = std::min(*value, kVrFoveationRateMax);
     }
     if (auto value = FindConfigValue<std::string>(document, "vr", "mirror_view");
         value && IsSupportedVrMirrorView(*value)) {
@@ -1367,12 +1416,43 @@ inline bool SetVrPerformanceLevel(std::string value) {
     return WriteSetting("vr", "performance_level", FormatString(value));
 }
 
-inline bool SetVrFoveation(std::string value) {
-    if (!IsSupportedVrFoveation(value)) {
+// Picking a level also sets the four ring keys to its preset.
+inline bool SetVrFoveatedRendering(std::string value) {
+    if (!IsSupportedVrFoveatedRendering(value)) {
         return false;
     }
-    Mutable().vrFoveation = value;
-    return WriteSetting("vr", "foveation", FormatString(value));
+    auto& config = Mutable();
+    config.vrFoveatedRendering = value;
+    const VrFoveationRings rings = VrFoveationPreset(VrFoveatedRenderingLevelIndex(value));
+    config.vrFoveationInnerRadius = rings.innerRadius;
+    config.vrFoveationMiddleRadius = rings.middleRadius;
+    config.vrFoveationMiddleRate = rings.middleRate;
+    config.vrFoveationOuterRate = rings.outerRate;
+    bool ok = WriteSetting("vr", "foveated_rendering", FormatString(value));
+    ok = WriteSetting("vr", "foveation_inner_radius", std::to_string(rings.innerRadius)) && ok;
+    ok = WriteSetting("vr", "foveation_middle_radius", std::to_string(rings.middleRadius)) && ok;
+    ok = WriteSetting("vr", "foveation_middle_rate", std::to_string(rings.middleRate)) && ok;
+    return WriteSetting("vr", "foveation_outer_rate", std::to_string(rings.outerRate)) && ok;
+}
+
+// One ring control, kept within its range; the level stays as it is.
+inline bool SetVrFoveationRings(const VrFoveationRings& value) {
+    auto& config = Mutable();
+    const VrFoveationRings rings{
+        std::clamp(value.innerRadius, kVrFoveationInnerRadiusMin, kVrFoveationInnerRadiusMax),
+        std::clamp(value.middleRadius, kVrFoveationMiddleRadiusMin, kVrFoveationMiddleRadiusMax),
+        std::min(value.middleRate, kVrFoveationRateMax), std::min(value.outerRate, kVrFoveationRateMax)};
+    bool ok = true;
+    const auto write = [&ok](std::optional<uint32_t>& field, const char* key, uint32_t v) {
+        if (field == v) return;
+        field = v;
+        ok = WriteSetting("vr", key, std::to_string(v)) && ok;
+    };
+    write(config.vrFoveationInnerRadius, "foveation_inner_radius", rings.innerRadius);
+    write(config.vrFoveationMiddleRadius, "foveation_middle_radius", rings.middleRadius);
+    write(config.vrFoveationMiddleRate, "foveation_middle_rate", rings.middleRate);
+    write(config.vrFoveationOuterRate, "foveation_outer_rate", rings.outerRate);
+    return ok;
 }
 
 inline bool SetVrFirstPersonSeat(std::string value) {
@@ -1880,9 +1960,21 @@ inline std::string VrPerformanceLevel(std::string fallback = kVrPerformanceLevel
     return value && IsSupportedVrPerformanceLevel(*value) ? *value : std::move(fallback);
 }
 
-inline std::string VrFoveation(std::string fallback = kVrFoveationDefault) {
-    const auto& value = Get().vrFoveation;
-    return value && IsSupportedVrFoveation(*value) ? *value : std::move(fallback);
+inline std::string VrFoveatedRendering(std::string fallback = kVrFoveatedRenderingDefault) {
+    const auto& value = Get().vrFoveatedRendering;
+    return value && IsSupportedVrFoveatedRendering(*value) ? *value : std::move(fallback);
+}
+
+// The rings in use: each key from Config.toml, or the level's preset where it is absent.
+inline VrFoveationRings VrFoveationRingsFor(const RuntimeUserConfig& config, uint32_t level) {
+    const VrFoveationRings preset = VrFoveationPreset(level);
+    return {config.vrFoveationInnerRadius.value_or(preset.innerRadius),
+            config.vrFoveationMiddleRadius.value_or(preset.middleRadius),
+            config.vrFoveationMiddleRate.value_or(preset.middleRate),
+            config.vrFoveationOuterRate.value_or(preset.outerRate)};
+}
+inline VrFoveationRings VrFoveationRingsNow() {
+    return VrFoveationRingsFor(Get(), VrFoveatedRenderingLevelIndex(VrFoveatedRendering()));
 }
 
 inline int32_t VrFirstPersonHiddenModel(int32_t fallback = kVrFirstPersonHiddenModelDefault) {

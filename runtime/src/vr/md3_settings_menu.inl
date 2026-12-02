@@ -733,15 +733,52 @@ Md3Tab Md3DisplayTab() {
         mkw::vr::OpenXRSetPassthrough(v);
         RuntimeConfigFile::SetVrPassthrough(v);
     }));
-    rows.push_back(Md3Segmented("Foveated rendering", "", {kVrFoveationLabels.begin(), kVrFoveationLabels.end()},
-                                [] { return static_cast<int>(aurora_get_stereo_foveation()); },
-                                [](int i) {
-                                    g_vrFoveation = i;
-                                    aurora_set_stereo_foveation(static_cast<uint32_t>(i));
-                                    RuntimeConfigFile::SetVrFoveation(
-                                        std::string(RuntimeConfigFile::kVrFoveationLevels[static_cast<size_t>(i)]));
-                                }));
 #endif
+    // Eye-tracked foveated rendering (Azahar VR's row): the level, and its four ring controls while on.
+    {
+        const char* reason = VrFoveationUnavailableReason();
+        const bool usable = reason[0] == '\0';
+        rows.push_back(Md3Segmented("Foveated rendering", usable ? "Lowers resolution outside where you look." : reason,
+                                    {kVrFoveationLabels.begin(), kVrFoveationLabels.end()}, [] { return VrFoveationLevel(); },
+                                    [](int i) { SetVrFoveationLevel(i); }, usable));
+        if (VrFoveationLevel() > 0) {
+            const auto ring = [usable, reason](const char* label, const char* tooltip, float min, float max,
+                                       uint32_t RuntimeConfigFile::VrFoveationRings::*field) {
+                return Md3Slider(label, usable ? tooltip : reason, min, max, 5.0f,
+                                 [field] { return static_cast<float>(RuntimeConfigFile::VrFoveationRingsNow().*field); },
+                                 [field](float v) {
+                                     auto rings = RuntimeConfigFile::VrFoveationRingsNow();
+                                     rings.*field = static_cast<uint32_t>(std::lround(v));
+                                     ApplyVrFoveationRings(rings);
+                                 },
+                                 Md3Percent, usable);
+            };
+            const auto rate = [usable, reason](const char* label, const char* tooltip,
+                                       uint32_t RuntimeConfigFile::VrFoveationRings::*field) {
+                return Md3Segmented(label, usable ? tooltip : reason,
+                                    {kVrFoveationRateLabels.begin(), kVrFoveationRateLabels.end()},
+                                    [field] { return static_cast<int>(RuntimeConfigFile::VrFoveationRingsNow().*field); },
+                                    [field](int i) {
+                                        auto rings = RuntimeConfigFile::VrFoveationRingsNow();
+                                        rings.*field = static_cast<uint32_t>(i);
+                                        ApplyVrFoveationRings(rings);
+                                    },
+                                    usable);
+            };
+            rows.push_back(ring("Inner ring size", "Full resolution around where you look.",
+                                static_cast<float>(RuntimeConfigFile::kVrFoveationInnerRadiusMin),
+                                static_cast<float>(RuntimeConfigFile::kVrFoveationInnerRadiusMax),
+                                &RuntimeConfigFile::VrFoveationRings::innerRadius));
+            rows.push_back(ring("Middle ring size", "Beyond it, the outer resolution.",
+                                static_cast<float>(RuntimeConfigFile::kVrFoveationMiddleRadiusMin),
+                                static_cast<float>(RuntimeConfigFile::kVrFoveationMiddleRadiusMax),
+                                &RuntimeConfigFile::VrFoveationRings::middleRadius));
+            rows.push_back(rate("Middle ring resolution", "Lower saves more GPU time.",
+                                &RuntimeConfigFile::VrFoveationRings::middleRate));
+            rows.push_back(rate("Outer ring resolution", "1/16 is the fastest.",
+                                &RuntimeConfigFile::VrFoveationRings::outerRate));
+        }
+    }
 #if defined(_WIN32)
     rows.push_back(Md3Restart(Md3Switch("Use SteamVR", "", [] { return RuntimeConfigFile::Get().vrForceSteamVr; },
                              Md3VrBool("force_steamvr", RuntimeConfigFile::Mutable().vrForceSteamVr))));

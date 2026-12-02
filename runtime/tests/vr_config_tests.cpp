@@ -27,20 +27,37 @@ int main() {
     const auto bounded = Parse("[vr]\ndiorama_distance = -1\ndiorama_height = 99999\nmenu_shader_quality = 99\n");
     Require(bounded.vrDioramaDistance == 200 && bounded.vrDioramaHeight == 4000);
     Require(bounded.vrMenuShaderQuality == 3);
-    // [vr] foveation: the Quest's foveated rendering level, index-matched to
-    // aurora_set_stereo_foveation.
-    for (std::string_view level : RuntimeConfigFile::kVrFoveationLevels) {
-        Require(Parse("[vr]\nfoveation = \"" + std::string(level) + "\"\n").vrFoveation == std::string(level));
+    // [vr] foveated_rendering: eye-tracked foveation, index-matched to AuroraStereoFoveation::level.
+    namespace C = RuntimeConfigFile;
+    for (std::string_view level : C::kVrFoveatedRenderingLevels) {
+        Require(Parse("[vr]\nfoveated_rendering = \"" + std::string(level) + "\"\n").vrFoveatedRendering ==
+                std::string(level));
+        // The old Quest key: any old value becomes the same-named level.
+        Require(Parse("[vr]\nfoveation = \"" + std::string(level) + "\"\n").vrFoveatedRendering == std::string(level));
     }
-    Require(!Parse("[vr]\nfoveation = \"ultra\"\n").vrFoveation.has_value());
-    Require(!Parse("[vr]\nfoveation = 2\n").vrFoveation.has_value());
-    Require(!Parse("[vr]\n").vrFoveation.has_value());
-    Require(std::string_view(RuntimeConfigFile::kVrFoveationDefault) == "off");
-    Require(RuntimeConfigFile::VrFoveationLevelIndex("off") == 0);
-    Require(RuntimeConfigFile::VrFoveationLevelIndex("low") == 1);
-    Require(RuntimeConfigFile::VrFoveationLevelIndex("medium") == 2);
-    Require(RuntimeConfigFile::VrFoveationLevelIndex("high") == 3);
-    Require(RuntimeConfigFile::VrFoveationLevelIndex("ultra") == 0);
+    // The new key wins over the old one; unknown values are ignored.
+    Require(Parse("[vr]\nfoveation = \"off\"\nfoveated_rendering = \"high\"\n").vrFoveatedRendering == "high");
+    Require(Parse("[vr]\nfoveated_rendering = \"ultra\"\nfoveation = \"medium\"\n").vrFoveatedRendering == "medium");
+    Require(!Parse("[vr]\nfoveated_rendering = \"ultra\"\n").vrFoveatedRendering.has_value());
+    Require(!Parse("[vr]\nfoveated_rendering = 2\n").vrFoveatedRendering.has_value());
+    Require(!Parse("[vr]\n").vrFoveatedRendering.has_value());
+    Require(std::string_view(C::kVrFoveatedRenderingDefault) == "low");
+    Require(C::VrFoveatedRenderingLevelIndex("off") == 0);
+    Require(C::VrFoveatedRenderingLevelIndex("low") == 1);
+    Require(C::VrFoveatedRenderingLevelIndex("medium") == 2);
+    Require(C::VrFoveatedRenderingLevelIndex("high") == 3);
+    Require(C::VrFoveatedRenderingLevelIndex("ultra") == 0);
+    // Azahar VR's presets; absent ring keys are the level's preset, present ones are kept in range.
+    Require((C::VrFoveationPreset(1) == C::VrFoveationRings{55, 85, 1, 2}));
+    Require((C::VrFoveationPreset(2) == C::VrFoveationRings{40, 70, 2, 4}));
+    Require((C::VrFoveationPreset(3) == C::VrFoveationRings{20, 45, 2, 4}));
+    Require((C::VrFoveationPreset(0) == C::VrFoveationRings{40, 70, 2, 4}));
+    Require((C::VrFoveationRingsFor(Parse("[vr]\n"), 1) == C::VrFoveationPreset(1)));
+    const auto rings = Parse("[vr]\nfoveation_inner_radius = 5\nfoveation_middle_radius = 300\n"
+                             "foveation_middle_rate = 3\nfoveation_outer_rate = 9\n");
+    Require((C::VrFoveationRingsFor(rings, 2) == C::VrFoveationRings{10, 100, 3, 4}));
+    const auto partial = Parse("[vr]\nfoveation_inner_radius = 30\n");
+    Require((C::VrFoveationRingsFor(partial, 3) == C::VrFoveationRings{30, 45, 2, 4}));
 
     // [vr] single_pass_eyes: each eye replayed in one render pass.
     Require(Parse("[vr]\nsingle_pass_eyes = true\n").vrSinglePassEyes == true);

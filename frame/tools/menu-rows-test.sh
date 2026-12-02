@@ -24,7 +24,9 @@ while [ $# -gt 0 ]; do
 done
 OUT=$(mktemp -d)
 trap 'rm -rf "$OUT"' EXIT
+# The mock's eye gaze and KARTFRAME_FDM_DRYRUN make the eye-tracked foveation rows usable without density maps.
 KARTFRAME_MENU_ROW_TEST=$OUT/rows.txt MOCK_XR_PROFILE=${MOCK_XR_PROFILE:-/interaction_profiles/valve/frame_controller} \
+  MOCK_XR_GAZE=${MOCK_XR_GAZE:-0,0} KARTFRAME_FDM_DRYRUN=${KARTFRAME_FDM_DRYRUN:-1} \
   bash "$HERE/mockrun.sh" --seconds 14 "${ARGS[@]}" >"$OUT/mockrun.txt" 2>&1 || { tail -5 "$OUT/mockrun.txt" >&2; exit 1; }
 [ -s "$OUT/rows.txt" ] || { echo "menu-rows-test: the game wrote no row list (did the run reach the menus?)" >&2; exit 1; }
 if [ "$UPDATE" = 1 ]; then
