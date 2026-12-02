@@ -186,7 +186,7 @@ std::string Md3ChipLabel(frame::Mode mode, const Md3Chip& chip) {
     if (chip.target != frame::Target::Count) {
         name = Md3TargetTitle(mode, chip.target);
     } else {
-        name = chip.control == PadControl::Shake ? "Shake" : chip.control == PadControl::Stick ? "Control Stick" : "Nunchuk stick";
+        name = chip.control == PadControl::Shake ? "Shake" : chip.control == PadControl::Stick ? "Control stick" : "Nunchuk stick";
     }
     const char* action = Md3GameAction(mode, chip.control);
     if (chip.control == PadControl::DPad && *action) action = "Trick";
