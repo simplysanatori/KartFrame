@@ -1609,10 +1609,18 @@ void DrawVrSettings() {
 #endif
     if(ImGui::Checkbox("Adaptive resolution (experimental)",&portConfig.vrAdaptiveResolution))
         RuntimeConfigFile::WriteSetting("vr","adaptive_resolution",portConfig.vrAdaptiveResolution?"true":"false");
+#ifdef MKW_EYE_RESOLUTION_SCALE
+    float eyeScale=RuntimeConfigFile::VrEyeResolutionScale();
+    if(ImGui::SliderFloat("Resolution per eye (next launch)",&eyeScale,.5f,1.5f,"%.2fx") &&
+       RuntimeConfigFile::WriteSetting("vr","eye_resolution_scale",std::to_string(eyeScale)))
+        portConfig.vrEyeResolutionScale=eyeScale;
+    ImGui::TextDisabled("%d pixels per eye; 1.00x is the panels' 2160.",RuntimeConfigFile::VrEyePixelsForScale(eyeScale));
+#else
     float eyeScale=RuntimeConfigFile::VrRenderScale();
     if(ImGui::SliderFloat("Resolution per eye (next launch)",&eyeScale,.25f,2.f,"%.2fx") &&
        RuntimeConfigFile::WriteSetting("vr","render_scale",std::to_string(eyeScale)))
         portConfig.vrRenderScale=eyeScale;
+#endif
     ImGui::TextDisabled("Internal resolution varies from 70 to 100 percent; game speed stays unchanged.");
     if(ImGui::CollapsingHeader("VR stick calibration and buttons")) {
         auto& stick=portConfig.vrStickCalibration;

@@ -11,7 +11,7 @@ The desktop VR menu and headset panel call the same DrawVrSettings function and 
 | VR controller mode | OpenXRSetControllerMode; PAD/KPAD source selection | Live |
 | Automatic Wii Remote search | SetWiiContinuousScanEnabled; Bluetooth polling opt-in | Live; legacy preference ignored |
 | VR frame interpolation | OpenXRSetFrameInterpolationFps; headset pacing | Live; guest simulation remains 60 Hz |
-| Resolution per eye | VrRenderScale; swapchain initialization | Next launch |
+| Resolution per eye | VrEyeResolutionScale (Linux), VrRenderScale (others); swapchain initialization | Next launch |
 | Adaptive resolution | OpenXR integration adaptive scale controller | Live |
 | Eye replay diagnostics | Aurora EFB replay flags | Live; hidden under advanced diagnostics |
 | HUD virtual screen | ApplyVrHudVirtualScreen; stereo HUD placement | Live |

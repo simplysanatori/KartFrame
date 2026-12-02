@@ -139,7 +139,7 @@ int main(int argc, char** argv) {
         Pointer p{true, (slider->rect.x0 + 4.0f) * px, slider->rect.Cy() * px, true, 0.0f};
         menu.Update(Build(s), {}, p);
         Check(s.slider < 2.0f, "a press at the slider's left end grabs it near 0");
-        p.x = (slider->rect.x0 + (slider->rect.W() - 92.0f) * 0.75f) * px;
+        p.x = (slider->rect.x0 + (slider->rect.W() - 132.0f) * 0.75f) * px;
         p.y += 60.0f; // dragging keeps hold even off the track
         menu.Update(Build(s), {}, p);
         Check(std::fabs(s.slider - 75.0f) <= 1.0f && s.slider == std::round(s.slider),

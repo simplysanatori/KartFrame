@@ -858,6 +858,12 @@ public:
             const float scale = std::strtof(env, nullptr);
             if (scale > 0.0f) config.resolution_scale = std::clamp(scale, 0.25f, 2.0f);
         }
+#ifdef MKW_EYE_RESOLUTION_SCALE
+        // The Frame: [vr] eye_resolution_scale of the panels' 2160, or the wrapper's KARTFRAME_EYE_PX.
+        config.eye_pixels = RuntimeConfigFile::ResolveVrEyePixels(
+            std::getenv("KARTFRAME_EYE_PX"), std::getenv("KARTFRAME_RENDER_SCALE"),
+            RuntimeConfigFile::VrEyeResolutionScale());
+#endif
 #if defined(_WIN32)
         config.required_extensions = {kRequiredAuroraBackend == BACKEND_VULKAN ? "XR_KHR_vulkan_enable2" : "XR_KHR_D3D12_enable"};
         config.optional_extensions = {"XR_KHR_win32_convert_performance_counter_time",

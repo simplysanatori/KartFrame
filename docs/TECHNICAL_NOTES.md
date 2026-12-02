@@ -102,7 +102,9 @@ They only apply to a launch from the Steam library, where `SteamAppId` is set. T
 
 ### Resolution
 
-1728 pixels per eye is what SteamVR's Auto resolution picks on the Frame (64 percent of the pixels of its 100 percent, which is the panel's 2160), and it is the floor for the shipped default (`render_scale = 1.0`). I measure lower values for the record but do not ship them.
+1728 pixels per eye is what SteamVR's Auto resolution picks on the Frame (64 percent of the pixels of its 100 percent, which is the panel's 2160), and it is the floor for the shipped default (`eye_resolution_scale = 0.8`). I measure lower values for the record but do not ship them.
+
+The scale is a fraction of the panel's 2160: pixels = 2160 x `[vr] eye_resolution_scale`, made even and held to 1024 to 4096 (`VrEyePixelsForScale`). The wrapper does the same sum in awk, asks SteamVR for exactly that (`resolutionOverride`) and exports it as `KARTFRAME_EYE_PX`; the game reads that variable and renders that size (width as asked, height in the runtime's aspect, held to its maximum), so SteamVR's recommended size and the game's agree and nothing scales twice. The game computes it itself from the config when the variable is absent (the mock, a run without the wrapper). Order: `KARTFRAME_EYE_PX`, then `KARTFRAME_RENDER_SCALE` (the scale for one launch), then `eye_resolution_scale`, then an old `render_scale` x 0.8, then 0.8. The old key was a fraction of 1728, so 1.0 there is 1728 and 1.25 is 2160; it is converted at read time and never rewritten. Windows and Quest keep `render_scale` as a fraction of the runtime's recommended size.
 
 ### Controls
 

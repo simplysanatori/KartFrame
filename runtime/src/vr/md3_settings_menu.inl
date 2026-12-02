@@ -652,19 +652,34 @@ Md3Tab Md3DisplayTab() {
     auto& rows = tab.rows;
     std::vector<std::string> resolutions;
     for (const auto& item : kResolutions) resolutions.emplace_back(item.label);
-    rows.push_back(Md3Menu("Resolution", IsHighFrameRateMode() ? "6x and 8x are off with desktop frame interpolation." : "The game's own render size.",
+    rows.push_back(Md3Menu("Game resolution", IsHighFrameRateMode() ? "6x and 8x are off with desktop frame interpolation." : "Sharpness of the menus and of Window and Flat races. Immersive races barely use it. Higher costs GPU time.",
                            resolutions, Md3ResolutionIndex, [](int i) {
                                const float scale = kResolutions[static_cast<size_t>(i)].scale;
                                if (IsHighFrameRateMode() && IsHighResolutionScale(scale)) return;
                                SetResolutionScale(scale);
                            }));
-    rows.push_back(Md3Restart(Md3Slider("Resolution per eye", "", 0.25f, 2.0f, 0.05f,
+#ifdef MKW_EYE_RESOLUTION_SCALE
+    rows.push_back(Md3Restart(Md3Slider("Resolution per eye", "Sharpness of Immersive races. 1.00x is the panels' native 2160. GPU work grows with the pixels: 1.00x is about 1.6x 0.80x.", 0.5f, 1.5f, 0.05f,
+                             [] { return RuntimeConfigFile::VrEyeResolutionScale(); },
+                             [](float v) {
+                                 if (RuntimeConfigFile::WriteSetting("vr", "eye_resolution_scale", std::to_string(v)))
+                                     RuntimeConfigFile::Mutable().vrEyeResolutionScale = v;
+                             },
+                             [](float v) {
+                                 char text[48];
+                                 std::snprintf(text, sizeof(text), "%.2fx \u00b7 %d", static_cast<double>(v),
+                                               RuntimeConfigFile::VrEyePixelsForScale(v));
+                                 return std::string(text);
+                             })));
+#else
+    rows.push_back(Md3Restart(Md3Slider("Resolution per eye", "Sharpness of Immersive races, as a share of the headset's own size.", 0.25f, 2.0f, 0.05f,
                              [] { return RuntimeConfigFile::VrRenderScale(); },
                              [](float v) {
                                  if (RuntimeConfigFile::WriteSetting("vr", "render_scale", std::to_string(v)))
                                      RuntimeConfigFile::Mutable().vrRenderScale = v;
                              },
                              Md3Format("%.2fx"))));
+#endif
     rows.push_back(Md3Switch("Adaptive resolution", "Experimental. Renders at 70 to 100 percent as needed.",
                              [] { return RuntimeConfigFile::Get().vrAdaptiveResolution; },
                              Md3VrBool("adaptive_resolution", RuntimeConfigFile::Mutable().vrAdaptiveResolution)));

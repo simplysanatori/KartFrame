@@ -357,12 +357,25 @@ bool OpenXRRuntime::EnumerateViewConfiguration() {
         destination.render_height = ScaledDimension(
             properties[eye].recommendedImageRectHeight,
             properties[eye].maxImageRectHeight, m_config.resolution_scale);
+        if (m_config.eye_pixels > 0) {
+            // An exact eye size (the Frame): the width asked for, the height in the runtime's aspect.
+            const double aspect = static_cast<double>(properties[eye].recommendedImageRectHeight) /
+                                  std::max(properties[eye].recommendedImageRectWidth, 1u);
+            destination.render_width = ScaledDimension(static_cast<uint32_t>(m_config.eye_pixels),
+                                                       properties[eye].maxImageRectWidth, 1.0f);
+            destination.render_height = ScaledDimension(
+                static_cast<uint32_t>(std::lround(m_config.eye_pixels * aspect)),
+                properties[eye].maxImageRectHeight, 1.0f);
+        }
     }
     // Lane AG: the runtime's size (SteamVR: its resolution setting, the wrapper's KARTFRAME_EYE_PX) and ours.
     std::ostringstream message;
     message << "view size: recommended " << properties[0].recommendedImageRectWidth << 'x'
             << properties[0].recommendedImageRectHeight << " (max " << properties[0].maxImageRectWidth << 'x'
-            << properties[0].maxImageRectHeight << "), render_scale " << m_config.resolution_scale << " -> eyes "
+            << properties[0].maxImageRectHeight << "), "
+            << (m_config.eye_pixels > 0 ? "eye size " + std::to_string(m_config.eye_pixels)
+                                        : "render_scale " + std::to_string(m_config.resolution_scale))
+            << " -> eyes "
             << m_view_configuration[0].render_width << 'x' << m_view_configuration[0].render_height;
     Log(OpenXRLogLevel::Info, message.str());
     return true;

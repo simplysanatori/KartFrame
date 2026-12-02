@@ -13,9 +13,9 @@ resolution_multiplier = 1.0
 [vr]
 enabled = true
 required = false
-# 1.0 renders the eyes at the size SteamVR's resolutionOverride (1728, set by the launch wrapper) asks for;
-# 1.25 is the panel's own 2160 per eye (more GPU time a frame; see Settings in docs/USER_GUIDE.md).
-render_scale = 1.000000
+# Pixels per eye as a fraction of the panels' own 2160: 1.0 is 2160, 0.8 is 1728 (SteamVR's Auto on the Frame).
+# The launch wrapper asks SteamVR for the same size. Higher costs GPU time a frame, see Settings in docs/USER_GUIDE.md.
+eye_resolution_scale = 0.800000
 # 1 = render at the headset's refresh rate (90 Hz by default), interpolated from the game's 60 fps.
 frame_interpolation_fps = 1
 frame_pacing = "auto"

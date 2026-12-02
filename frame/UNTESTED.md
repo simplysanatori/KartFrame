@@ -20,7 +20,7 @@ What is left:
 - The item box (roulette) drawing in the right place during a race.
 - Full-view 2D effects (Blooper ink, the black of a respawn) across the whole view. Deferred.
 - Resident geometry (`KARTFRAME_RESIDENT_GEOMETRY=1`, off by default): mock only (-2 % GPU a set).
-- Eye sizes above 1728 (`render_scale`, `KARTFRAME_EYE_PX`, `KARTFRAME_RENDER_SCALE`): not measured in the mock or
+- Eye sizes above 1728 (`eye_resolution_scale`, `KARTFRAME_EYE_PX`, `KARTFRAME_RENDER_SCALE`): not measured in the mock or
   the headset; at 2160 the packed image is 4320 wide, over SteamVR's 4096 maximum view rect (frame/perf/LANE_AG.md).
 - Heavy courses while focused (560+ draws a frame while driving): the one measured stretch (589 to 615 draws) was with
   the dashboard open and ran about 59 frames a second.

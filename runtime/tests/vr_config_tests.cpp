@@ -15,6 +15,7 @@ static RuntimeUserConfig Parse(const std::string& text) {
 }
 
 int main() {
+    namespace C = RuntimeConfigFile;
     const auto defaults = Parse("[vr]\n");
     Require(!defaults.vrWelcomeComplete && defaults.vrTutorialCompleted == 0);
     Require(defaults.vrHandHud && defaults.vrMenuShaderQuality == 3);
@@ -27,8 +28,28 @@ int main() {
     const auto bounded = Parse("[vr]\ndiorama_distance = -1\ndiorama_height = 99999\nmenu_shader_quality = 99\n");
     Require(bounded.vrDioramaDistance == 200 && bounded.vrDioramaHeight == 4000);
     Require(bounded.vrMenuShaderQuality == 3);
+    // [vr] eye_resolution_scale: a fraction of the panels' 2160. The old render_scale (a fraction of 1728) is
+    // converted when the new key is absent; the new key wins.
+    Require(!Parse("[vr]\n").vrEyeResolutionScale.has_value());
+    Require(C::VrEyePixelsForScale(C::kVrEyeResolutionScaleDefault) == 1728);
+    Require(C::VrEyePixelsForScale(1.0f) == 2160 && C::VrEyePixelsForScale(0.5f) == 1080);
+    Require(C::VrEyePixelsForScale(1.5f) == 3240 && C::VrEyePixelsForScale(0.85f) == 1836);
+    Require(C::VrEyePixelsForScale(0.1f) == 1024 && C::VrEyePixelsForScale(1.9f) == 4096);
+    const auto migrated = Parse("[vr]\nrender_scale = 1.000000\n");
+    Require(migrated.vrEyeResolutionScale && C::VrEyePixelsForScale(*migrated.vrEyeResolutionScale) == 1728);
+    Require(C::VrEyePixelsForScale(*Parse("[vr]\nrender_scale = 1.25\n").vrEyeResolutionScale) == 2160);
+    Require(C::VrEyePixelsForScale(*Parse("[vr]\nrender_scale = 0.5\n").vrEyeResolutionScale) == 1024);  // 864, floored
+    Require(Parse("[vr]\nrender_scale = 1.0\neye_resolution_scale = 0.6\n").vrEyeResolutionScale == 0.6f);
+    Require(Parse("[vr]\neye_resolution_scale = 0.9\n").vrEyeResolutionScale == 0.9f);
+    // A bad new key is ignored, and the old one does not stand in for it.
+    Require(!Parse("[vr]\nrender_scale = 1.0\neye_resolution_scale = 9\n").vrEyeResolutionScale.has_value());
+    // The game's size: KARTFRAME_EYE_PX, then KARTFRAME_RENDER_SCALE, then the config.
+    Require(C::ResolveVrEyePixels(nullptr, nullptr, 0.8f) == 1728);
+    Require(C::ResolveVrEyePixels("2048", "1.25", 0.8f) == 2048);
+    Require(C::ResolveVrEyePixels("", "1.25", 0.8f) == 2700);
+    Require(C::ResolveVrEyePixels("big", nullptr, 1.0f) == 2160);
+    Require(C::ResolveVrEyePixels("512", "0", 0.9f) == 1944);
     // [vr] foveated_rendering: eye-tracked foveation, index-matched to AuroraStereoFoveation::level.
-    namespace C = RuntimeConfigFile;
     for (std::string_view level : C::kVrFoveatedRenderingLevels) {
         Require(Parse("[vr]\nfoveated_rendering = \"" + std::string(level) + "\"\n").vrFoveatedRendering ==
                 std::string(level));
