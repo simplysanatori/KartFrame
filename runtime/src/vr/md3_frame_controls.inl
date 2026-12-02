@@ -85,7 +85,12 @@ void Md3PadLabels(frame::Mode mode, bool cockpit, pad::PadLabels& keys, pad::Pad
         const frame::Sources s = t[static_cast<size_t>(x)];
         return s ? frame::DescribeSources(s) : std::string();
     };
-    const auto join = [](std::string a, const std::string& b) { return a.empty() ? b : a + " or " + b; };
+    // "A or right stick", or "Right stick" alone.
+    const auto join = [](std::string a, std::string b) {
+        if (!a.empty()) return a + " or " + b;
+        if (!b.empty()) b[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(b[0])));
+        return b;
+    };
     for (frame::Target target : frame::TargetsOf(mode)) {
         const PadControl control = Md3ControlOf(target);
         if (control != PadControl::DPad) keys[control] = sources(target);

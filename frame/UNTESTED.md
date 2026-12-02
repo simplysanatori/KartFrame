@@ -74,7 +74,10 @@ What is left:
   for every source alone, with either trigger held and with the grips; Baiji VR's swap, cancel, countdown and Wii
   Remote cases for the state machine; a source never presses two controls after 500 random swaps);
   `mkw_vr_config_tests` (old and new Config.toml sections); `mkw_md3_menu_tests` (chip clicks, a disabled place, the
-  drawings stay in their area); `menu-rows-test.sh`; the F10 window in a mock run (see the session report).
+  drawings stay in their area); `menu-rows-test.sh` (68 rows); the F10 window in a mock run (XTEST clicks on
+  Controls, Edit controls and the GameCube X chip, then MOCK_XR_PRESS of the right bumper: the log has `Gamepad X <-
+  Right bumper` and `Gamepad R <- Y`, Config.toml `gc_x = ["right_bumper"]`, `gc_r = ["y"]`, the page shows the swap).
+  Not driven on the desktop: Cancel under the pointer (trigger or A), the countdown on screen, Reset to defaults.
 
 ## Crash reports
 

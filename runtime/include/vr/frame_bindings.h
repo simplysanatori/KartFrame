@@ -1,3 +1,4 @@
+// Copyright 2026 Dolphin Emulator Project (Assign, after Baiji VR's PadEdit::Press)
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
