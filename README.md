@@ -52,22 +52,25 @@ Other installers (then run step 3 yourself):
 ## First run
 
 1. Launch **KartFrame** from your Steam library.
-2. In menus, point with a controller and press the trigger or **A**.
+2. In menus, point with a controller and pull the trigger.
 
 ## Controls
 
+Gamepad mode, Face buttons by position (Baiji VR's layout):
+
 | Steam Frame | In the game |
 |---|---|
-| Right trigger, **A** | Accelerate |
-| Left trigger | Reverse |
-| **B** | Brake, back |
-| **X**, left bumper | Use item |
-| **Y** | Look back |
+| **B** | Accelerate (GameCube A) |
+| **A** | Brake, reverse, back (GameCube B) |
+| **Y** | Look back (GameCube X) |
+| Left trigger | Use item (GameCube L) |
+| Right trigger, both grips | Drift (GameCube R) |
 | Left stick | Steer |
-| Both grips, right bumper | Drift |
 | Right stick | Tricks; click for cockpit view |
 | Right **Menu** | Start |
 | Left **View**, held | VR settings panel |
+
+Face buttons by label, Wii Remote + Nunchuk mode and Edit controls: [user guide](docs/USER_GUIDE.md#controls).
 
 ## Update
 

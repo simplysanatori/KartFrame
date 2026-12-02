@@ -60,23 +60,35 @@ What is left:
   - Gamepad and Wii Remote + Nunchuk pages on the panel: the GameCube and Wii Remote + Nunchuk drawings, the chips,
     a line to the chip under the ray, chip tooltips;
   - choosing a chip with the trigger, then answering with each kind of source: A, B, X, Y, Menu, a bumper, a trigger,
-    the D-pad; a swap (e.g. GameCube X given the right bumper: R gets Y); the countdown and the 6 s give-up;
+    the D-pad; a swap (e.g. GameCube X given the right bumper: Z gets Y); the countdown and the 6 s give-up;
   - Cancel with the trigger on it, and A on it; the trigger anywhere else binds the trigger; the button that answered
     does not also click what is under the ray;
-  - in a race: the new bindings (a trigger on GameCube B reverses with the accelerator held; GameCube Y and Z when given
-    a button); Wii Remote + Nunchuk Menu pauses (Plus); the right trigger alone accelerates and A, rebound, no longer
-    does (the accelerate action is bound to both);
-  - the game's menus: the triggers still only point and select (they never confirm or go back);
-  - an old Config.toml from the headset (action layout) converted with the same buttons;
+  - in a race, Gamepad, the defaults (Baiji VR's): the Frame's B accelerates, A brakes and, held, reverses, the left
+    trigger uses items, the right trigger drifts (analog L and R follow the triggers), Y looks back; with the right
+    trigger and B held the kart drifts and does not reverse; a trigger given to GameCube B reverses with the accelerator
+    held; GameCube Y and Z when given a button;
+  - in a race, Wii Remote + Nunchuk: B accelerates, A or the right trigger drifts, the left bumper looks back, the left
+    trigger uses items, Menu pauses (Plus); the right bumper tricks (a button shake: Dolphin's 6 Hz, 10 cm, cut to 3.4 g,
+    only seen as numbers on the desktop) and shaking the controller still does; a View tap presses Minus and a hold
+    still opens the settings;
+  - Face buttons By label: A accelerates (GameCube A, Wii A), B brakes (GameCube B) or drifts (Wii B), X is GameCube X
+    and Wii 1, Y GameCube Y and Wii 2; the chips and the guide name those buttons; Edit controls under By label takes the
+    button pressed; flipping back gives the old buttons; the settings panel and the game menus' pointer do not swap;
+  - the game's menus: the triggers still only point and select; the Frame's B confirms and A goes back (By position);
+  - an old Config.toml from the headset: never changed, it becomes the new defaults; changed, the same buttons as
+    before;
   - the controls guide page with the game controller and callouts; the swap rows hidden with Frame controllers and
     shown with other VR controllers.
-  Tested on the desktop: `mkw_frame_controls_tests` (default and converted tables press what the old layout pressed,
-  for every source alone, with either trigger held and with the grips; Baiji VR's swap, cancel, countdown and Wii
-  Remote cases for the state machine; a source never presses two controls after 500 random swaps);
-  `mkw_vr_config_tests` (old and new Config.toml sections); `mkw_md3_menu_tests` (chip clicks, a disabled place, the
-  drawings stay in their area); `menu-rows-test.sh` (68 rows); the F10 window in a mock run (XTEST clicks on
-  Controls, Edit controls and the GameCube X chip, then MOCK_XR_PRESS of the right bumper: the log has `Gamepad X <-
-  Right bumper` and `Gamepad R <- Y`, Config.toml `gc_x = ["right_bumper"]`, `gc_r = ["y"]`, the page shows the swap).
+  Tested on the desktop: `mkw_frame_controls_tests` (changed old tables press what the old layout pressed, by position,
+  for every source alone, with either trigger held and with the grips; old defaults become the new ones; each Frame
+  button's game button in both Face buttons settings and both modes; analog L and R and the pad filter; the shake
+  wave; Baiji VR's swap, cancel, countdown and Wii Remote cases for the state machine, by label and by position; a
+  source never presses two controls after 500 random swaps); `mkw_vr_config_tests` (old and new Config.toml sections,
+  face_buttons, the tables read the same with either setting); `mkw_md3_menu_tests` (chip clicks, a disabled place, the
+  drawings stay in their area); `menu-rows-test.sh` (69 rows, Face buttons among them); the F10 window in a mock run
+  (XTEST clicks on Controls, Edit controls and the GameCube X chip, then MOCK_XR_PRESS of the right bumper: the log has
+  `Gamepad X <- Right bumper` and `Gamepad Z <- Y`, Config.toml `gc_x = ["right_bumper"]`, `gc_z = ["x"]` (slot X, the
+  Frame's Y by position)).
   Not driven on the desktop: Cancel under the pointer (trigger or A), the countdown on screen, Reset to defaults.
 
 ## Crash reports

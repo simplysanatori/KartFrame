@@ -47,28 +47,50 @@ If the game cannot find the disc files, the setup did not finish. Run `setup.sh 
 
 ## Controls
 
-The game sees a Wii wheel and pad. The Frame controllers are mapped like this.
+The game sees a Wii wheel and pad. The Frame controllers are mapped like Baiji VR's Steam Frame profiles. In Gamepad mode the game sees a GameCube controller:
 
-| Steam Frame | In the game |
+| Steam Frame | GameCube | In the game |
+|---|---|---|
+| **B** | A | Accelerate, and confirm in menus |
+| **A** | B | Brake; held, reverse; back in menus |
+| **Y** | X | Look back |
+| **X** | Y | |
+| Left trigger | L | Use item |
+| Right trigger | R | Drift |
+| Right bumper | Z | |
+| Right **Menu** | Start | Pause |
+| Left D-pad | D-pad | Menu navigation; directional tricks |
+| Left stick | Control stick | Steer, and move in menus |
+| Right stick | D-pad | Directional tricks |
+| Both grips | R | Drift |
+| Right stick click | | Switch between the first-person cockpit and the game's own camera |
+| Left **View** | B | Back. Held for half a second, it opens the VR settings panel. Pressed while the panel is open, it closes it |
+
+In Wii Remote + Nunchuk mode:
+
+| Steam Frame | Wii Remote + Nunchuk |
 |---|---|
-| Right trigger, **A** | Accelerate |
-| Left trigger | Reverse |
-| **B** | Brake, and back in menus |
-| **X**, left bumper | Use item |
-| **Y** | Look back |
-| Left stick | Steer, and move in menus |
-| Right stick | Directional tricks |
-| Left D-pad | Menu navigation; directional tricks, like the right stick |
-| Both grips, right bumper | Drift |
-| Right stick click | Switch between the first-person cockpit and the game's own camera |
-| Right **Menu** | Start |
-| Left **View** | Back. Held for half a second, it opens the VR settings panel. Pressed while the panel is open, it closes it |
+| **B** | A (accelerate) |
+| **A**, right trigger | B (drift) |
+| **Y** | 1 |
+| **X** | 2 |
+| Right bumper, or shaking the right controller | Shake (trick) |
+| Left bumper | Nunchuk C (look back) |
+| Left trigger | Nunchuk Z (use item) |
+| Right **Menu** | Plus (pause) |
+| Left D-pad | D-pad |
+| Left stick | Nunchuk stick (steer) |
+| Right stick up, down | 1, 2 |
+| Right controller | Pointer |
+| Left **View** | Minus. Held for half a second, it opens the VR settings panel |
 
-To change the buttons, open the settings, then Controls, then Edit controls. The page shows the game's controller: the GameCube controller in Gamepad mode, the Wii Remote and Nunchuk in Wii Remote + Nunchuk mode. Select one of its buttons, then press the Steam Frame button that should press it. If another of the game's buttons had that Steam Frame button, the two swap. Reset to defaults brings this table back. In Wii Remote + Nunchuk mode, **Menu** is Plus (pause).
+**Face buttons** (Controls tab): By position, the default, uses the Frame's **A**, **B**, **X** and **Y** by where they sit, as in the tables. By label uses the letter printed on them: **A** is GameCube A, **B** is B, **X** is X and **Y** is Y; on the Wii Remote **A** is A, **B** is B, **X** is 1 and **Y** is 2 (the right trigger stays B). It changes the game's buttons only, not the menus' own pointing.
 
-In menus and in the settings panel, point with a controller: the ray and the controllers are drawn in front of the screen, the trigger or **A** selects and **B** goes back.
+To change the buttons, open the settings, then Controls, then Edit controls. The page shows the game's controller: the GameCube controller in Gamepad mode, the Wii Remote and Nunchuk in Wii Remote + Nunchuk mode. Select one of its buttons, then press the Steam Frame button that should press it. If another of the game's buttons had that Steam Frame button, the two swap. Reset to defaults brings the tables above back.
 
-Hand steering (`hand_steering`, on by default): in the first-person cockpit, squeeze a grip near the wheel to hold it and steer by turning your hands, with one hand or both. The right bumper drifts there. Release both grips and the left stick steers again. Elsewhere the grips drift. The left trigger always brakes and reverses.
+In the game's menus, point with a controller and pull the trigger to select. In the settings panel, the trigger or **A** selects and **B** goes back.
+
+Hand steering (`hand_steering`, on by default): in the first-person cockpit, squeeze a grip near the wheel to hold it and steer by turning your hands, with one hand or both. The right trigger drifts there. Release both grips and the left stick steers again. Elsewhere the grips drift.
 
 Also:
 
