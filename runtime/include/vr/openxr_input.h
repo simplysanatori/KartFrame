@@ -137,6 +137,16 @@ public:
     // Rumble for the given hand (0 = left, 1 = right); amplitude 0..1.
     void ApplyHaptic(uint32_t hand, float amplitude, XrDuration duration);
 
+    // Eye-tracked foveation: the eye gaze pose (XR_EXT_eye_gaze_interaction, when the runtime enabled it),
+    // located in the app space at `time`. valid: active, and its orientation valid and tracked; the gaze
+    // looks along the pose's -Z. HasGaze: the action and its space exist.
+    struct GazeSample {
+        bool valid = false;
+        XrQuaternionf orientation{0.0f, 0.0f, 0.0f, 1.0f};
+    };
+    bool HasGaze() const noexcept { return m_gaze_space != XR_NULL_HANDLE; }
+    GazeSample LocateGaze(XrTime time) const;
+
     bool IsCreated() const noexcept { return m_created; }
     bool HasVirtualGamepad() const noexcept { return m_joystick_id != 0; }
     const std::string& LastError() const noexcept { return m_last_error; }
@@ -211,6 +221,8 @@ private:
     bool m_frame_layout = false;
     frame::ViewButton m_frame_view;
     XrPath m_hand_paths[kHands]{};
+    XrAction m_gaze_pose = XR_NULL_HANDLE;
+    XrSpace m_gaze_space = XR_NULL_HANDLE;
     XrSpace m_aim_spaces[kHands]{};
     XrSpace m_grip_spaces[kHands]{};
     XrPath m_input_profiles[kHands]{};

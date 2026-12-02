@@ -50,6 +50,9 @@ struct OpenXRRuntimeInfo {
     uint32_t max_layer_count = 0;
     bool supports_orientation_tracking = false;
     bool supports_position_tracking = false;
+    // XR_EXT_eye_gaze_interaction enabled, and what XrSystemEyeGazeInteractionPropertiesEXT says.
+    bool eye_gaze_extension = false;
+    bool supports_eye_gaze = false;
 };
 
 struct OpenXRReferenceSpaceChange {

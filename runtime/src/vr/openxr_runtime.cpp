@@ -253,7 +253,29 @@ bool OpenXRRuntime::CreateInstance() {
     create_info.enabledApiLayerCount = static_cast<uint32_t>(layer_names.size());
     create_info.enabledApiLayerNames = layer_names.data();
 
-    if (!Check(xrCreateInstance(&create_info, &m_instance), "xrCreateInstance")) {
+    XrResult create_result = xrCreateInstance(&create_info, &m_instance);
+    // Eye-tracked foveation's extension is never a reason to run without VR (Azahar VR's rule): a runtime
+    // that refuses the instance with it gets asked again without it.
+    if (XR_FAILED(create_result)) {
+        const auto gaze = std::find(m_enabled_extensions.begin(), m_enabled_extensions.end(),
+                                    std::string("XR_EXT_eye_gaze_interaction"));
+        if (gaze != m_enabled_extensions.end()) {
+            std::ostringstream message;
+            message << "xrCreateInstance with XR_EXT_eye_gaze_interaction failed (" << create_result
+                    << "); trying again without it";
+            Log(OpenXRLogLevel::Warning, message.str());
+            m_enabled_extensions.erase(gaze);
+            extension_names.clear();
+            for (const std::string& extension : m_enabled_extensions) {
+                extension_names.push_back(extension.c_str());
+            }
+            create_info.enabledExtensionCount = static_cast<uint32_t>(extension_names.size());
+            create_info.enabledExtensionNames = extension_names.data();
+            m_instance = XR_NULL_HANDLE;
+            create_result = xrCreateInstance(&create_info, &m_instance);
+        }
+    }
+    if (!Check(create_result, "xrCreateInstance")) {
         return false;
     }
 
@@ -275,9 +297,19 @@ bool OpenXRRuntime::InitializeSystem() {
     }
 
     XrSystemProperties properties{XR_TYPE_SYSTEM_PROPERTIES};
+    XrSystemEyeGazeInteractionPropertiesEXT eye_gaze{XR_TYPE_SYSTEM_EYE_GAZE_INTERACTION_PROPERTIES_EXT};
+    m_runtime_info.eye_gaze_extension = Contains(m_enabled_extensions, std::string("XR_EXT_eye_gaze_interaction"));
+    if (m_runtime_info.eye_gaze_extension) {
+        properties.next = &eye_gaze;
+    }
     if (!Check(xrGetSystemProperties(m_instance, m_system_id, &properties),
                "xrGetSystemProperties")) {
         return false;
+    }
+    m_runtime_info.supports_eye_gaze = m_runtime_info.eye_gaze_extension && eye_gaze.supportsEyeGazeInteraction == XR_TRUE;
+    if (m_runtime_info.eye_gaze_extension) {
+        Log(OpenXRLogLevel::Info, std::string("OpenXR eye gaze interaction enabled; the system reports eye gaze ") +
+                                      (m_runtime_info.supports_eye_gaze ? "supported" : "not supported"));
     }
     m_runtime_info.system_name = properties.systemName;
     m_runtime_info.vendor_id = properties.vendorId;

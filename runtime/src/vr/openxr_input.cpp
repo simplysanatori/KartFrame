@@ -384,6 +384,23 @@ bool OpenXRInput::CreateActions() {
         std::strncpy(info.localizedActionName,spec.localized,XR_MAX_LOCALIZED_ACTION_NAME_SIZE-1);
         if(!Check(xrCreateAction(m_action_set,&info,spec.action),spec.name)) return false;
     }
+    // Eye-tracked foveation (ported from Azahar VR's frame_xr/input/actions.cpp): the eye gaze pose, only
+    // when the runtime enabled XR_EXT_eye_gaze_interaction. Never a reason to fail the controllers.
+    const auto& extensions = m_runtime->EnabledExtensions();
+    if (std::find(extensions.begin(), extensions.end(), "XR_EXT_eye_gaze_interaction") != extensions.end()) {
+        XrActionCreateInfo info{XR_TYPE_ACTION_CREATE_INFO};
+        info.actionType = XR_ACTION_TYPE_POSE_INPUT;
+        std::strncpy(info.actionName, "eye_gaze", XR_MAX_ACTION_NAME_SIZE - 1);
+        std::strncpy(info.localizedActionName, "Eye gaze", XR_MAX_LOCALIZED_ACTION_NAME_SIZE - 1);
+        const XrResult result = xrCreateAction(m_action_set, &info, &m_gaze_pose);
+        m_runtime->ObserveResult(result);
+        if (XR_FAILED(result)) {
+            m_gaze_pose = XR_NULL_HANDLE;
+            std::ostringstream message;
+            message << "OpenXR eye gaze action refused (" << result << "); foveation stays at full rate";
+            Log(OpenXRLogLevel::Warning, message.str());
+        }
+    }
     return true;
 }
 
@@ -568,10 +585,49 @@ bool OpenXRInput::SuggestBindings() {
     };
     suggest("/interaction_profiles/khr/simple_controller", simple, false);
     if(!accepted) m_last_error="No supported controller interaction profile could be bound.";
+    // The eye gaze profile is not a controller: it never counts as one bound.
+    if (m_gaze_pose != XR_NULL_HANDLE) {
+        XrPath profile = XR_NULL_PATH;
+        XrPath pose = XR_NULL_PATH;
+        XrResult result = xrStringToPath(m_runtime->Instance(), "/interaction_profiles/ext/eye_gaze_interaction", &profile);
+        if (XR_SUCCEEDED(result)) {
+            result = xrStringToPath(m_runtime->Instance(), "/user/eyes_ext/input/gaze_ext/pose", &pose);
+        }
+        if (XR_SUCCEEDED(result)) {
+            const XrActionSuggestedBinding binding{m_gaze_pose, pose};
+            XrInteractionProfileSuggestedBinding info{XR_TYPE_INTERACTION_PROFILE_SUGGESTED_BINDING};
+            info.interactionProfile = profile;
+            info.countSuggestedBindings = 1;
+            info.suggestedBindings = &binding;
+            result = xrSuggestInteractionProfileBindings(m_runtime->Instance(), &info);
+            m_runtime->ObserveResult(result);
+        }
+        std::ostringstream message;
+        message << "OpenXR eye gaze binding " << (XR_SUCCEEDED(result) ? "accepted" : "refused");
+        if (XR_FAILED(result)) message << " (" << result << "); foveation stays at full rate";
+        Log(XR_SUCCEEDED(result) ? OpenXRLogLevel::Info : OpenXRLogLevel::Warning, message.str());
+        if (XR_FAILED(result)) {
+            xrDestroyAction(m_gaze_pose);
+            m_gaze_pose = XR_NULL_HANDLE;
+        }
+    }
     return accepted;
 }
 
 void OpenXRInput::CreatePoseSpaces() {
+    if (m_gaze_pose != XR_NULL_HANDLE) {
+        XrActionSpaceCreateInfo info{XR_TYPE_ACTION_SPACE_CREATE_INFO};
+        info.action = m_gaze_pose;
+        info.poseInActionSpace.orientation.w = 1.0f;
+        const XrResult result = xrCreateActionSpace(m_runtime->Session(), &info, &m_gaze_space);
+        m_runtime->ObserveResult(result);
+        if (XR_FAILED(result)) {
+            m_gaze_space = XR_NULL_HANDLE;
+            std::ostringstream message;
+            message << "OpenXR eye gaze space refused (" << result << "); foveation stays at full rate";
+            Log(OpenXRLogLevel::Warning, message.str());
+        }
+    }
     bool logged = false;
     for (uint32_t hand = 0; hand < kHandCount; ++hand) {
         for (auto [action, spaces] : {std::pair{m_aim_pose, m_aim_spaces}, std::pair{m_grip_pose, m_grip_spaces}}) {
@@ -595,7 +651,31 @@ void OpenXRInput::CreatePoseSpaces() {
     }
 }
 
+// The gaze at the set's display time in the app space, the space its eye poses are located in
+// (Azahar VR's Actions::LocateGaze locates it in the view space instead). Only a real gaze: active, with
+// its orientation valid and tracked.
+OpenXRInput::GazeSample OpenXRInput::LocateGaze(XrTime time) const {
+    GazeSample sample;
+    if (m_gaze_space == XR_NULL_HANDLE || m_runtime == nullptr || !m_created) return sample;
+    XrActionStateGetInfo get{XR_TYPE_ACTION_STATE_GET_INFO};
+    get.action = m_gaze_pose;
+    XrActionStatePose state{XR_TYPE_ACTION_STATE_POSE};
+    if (XR_FAILED(xrGetActionStatePose(m_runtime->Session(), &get, &state)) || !state.isActive) return sample;
+    XrSpaceLocation location{XR_TYPE_SPACE_LOCATION};
+    if (XR_FAILED(xrLocateSpace(m_gaze_space, m_runtime->AppSpace(), time, &location))) return sample;
+    constexpr XrSpaceLocationFlags kWanted =
+        XR_SPACE_LOCATION_ORIENTATION_VALID_BIT | XR_SPACE_LOCATION_ORIENTATION_TRACKED_BIT;
+    if ((location.locationFlags & kWanted) != kWanted) return sample;
+    sample.valid = true;
+    sample.orientation = location.pose.orientation;
+    return sample;
+}
+
 void OpenXRInput::DestroyPoseSpaces() {
+    if (m_gaze_space != XR_NULL_HANDLE) {
+        xrDestroySpace(m_gaze_space);
+        m_gaze_space = XR_NULL_HANDLE;
+    }
     for (uint32_t hand = 0; hand < kHandCount; ++hand) {
         for (XrSpace* space : {&m_aim_spaces[hand], &m_grip_spaces[hand]}) {
             if (*space != XR_NULL_HANDLE) {
@@ -736,7 +816,7 @@ void OpenXRInput::Destroy() {
     m_injected_throw_held = false;
     m_gamepad_rumble.Reset();
     m_options_previous=0;
-    m_aim_pose = m_grip_pose = XR_NULL_HANDLE;
+    m_aim_pose = m_grip_pose = m_gaze_pose = XR_NULL_HANDLE;
     m_hand_paths[0] = m_hand_paths[1] = XR_NULL_PATH;
     m_convert_now_to_xr_time = nullptr;
     for (auto& motion : m_motion) {

@@ -458,12 +458,17 @@ target_include_directories(mkw_frame_interpolation_pacing_tests PRIVATE "${CMAKE
 target_link_libraries(mkw_frame_interpolation_pacing_tests PRIVATE mkw::toml11)
 target_compile_features(mkw_frame_interpolation_pacing_tests PRIVATE cxx_std_20)
 add_test(NAME mkw_frame_interpolation_pacing_tests COMMAND mkw_frame_interpolation_pacing_tests)
-# [vr] settings the headset renderer reads: single_pass_eyes and the Quest's foveation.
+# [vr] settings the headset renderer reads: single_pass_eyes and eye-tracked foveation.
 add_executable(mkw_vr_config_tests tests/vr_config_tests.cpp)
 target_include_directories(mkw_vr_config_tests PRIVATE "${CMAKE_CURRENT_LIST_DIR}/include")
 target_link_libraries(mkw_vr_config_tests PRIVATE mkw::toml11)
 target_compile_features(mkw_vr_config_tests PRIVATE cxx_std_20)
 add_test(NAME mkw_vr_config_tests COMMAND mkw_vr_config_tests)
+# Eye-tracked foveation's gaze (include/vr/foveation_gaze.h): eye tangents, the forced gaze, the lost-gaze rule.
+add_executable(mkw_foveation_gaze_tests tests/foveation_gaze_tests.cpp)
+target_include_directories(mkw_foveation_gaze_tests PRIVATE "${CMAKE_CURRENT_LIST_DIR}/include")
+target_compile_features(mkw_foveation_gaze_tests PRIVATE cxx_std_20)
+add_test(NAME mkw_foveation_gaze_tests COMMAND mkw_foveation_gaze_tests)
 # Resident geometry (lane AC): aurora's geometry cache is self-contained, so its validation and block
 # bookkeeping are checked here without a GPU.
 add_executable(mkw_geometry_cache_tests tests/geometry_cache_tests.cpp

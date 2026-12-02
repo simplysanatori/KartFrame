@@ -6,6 +6,7 @@
 
 #include "vr/openxr_integration.h"
 #include "vr/menu_anchor.h"
+#include "vr/foveation_gaze.h"
 
 #include "runtime_config.h"
 #include "gx_thread.h"
@@ -880,6 +881,13 @@ public:
         } else {
             config.optional_extensions = {"XR_KHR_convert_timespec_time", "XR_VALVE_frame_controller_interaction",
                                           "XR_FB_display_refresh_rate", "XR_EXT_performance_settings"};
+            // Eye-tracked foveation: the eye gaze pose, asked for whenever the runtime offers it so the
+            // Display tab's row works live (KARTFRAME_EYE_GAZE=0 leaves it out). Never the META/FB
+            // foveation extensions: SteamVR on the Frame refuses the instance with them (Azahar VR).
+            const char* gaze_env = std::getenv("KARTFRAME_EYE_GAZE");
+            if (!(gaze_env != nullptr && gaze_env[0] == '0')) {
+                config.optional_extensions.push_back("XR_EXT_eye_gaze_interaction");
+            }
             AddHandMeshExtensions(config);
         }
         RT_LOG(RT_TAG_RUNTIME) << "OpenXR extensions asked for: "
@@ -1106,6 +1114,16 @@ public:
         return {headset_hz_.load(std::memory_order_relaxed), rendered_fps_.load(std::memory_order_relaxed)};
     }
 
+    OpenXRFoveationSupport FoveationSupport() const noexcept {
+        if (!running_.load(std::memory_order_relaxed)) return OpenXRFoveationSupport::NoEyeTracking;
+        if (!eye_gaze_extension_.load(std::memory_order_relaxed) ||
+            (!eye_gaze_supported_.load(std::memory_order_relaxed) && !gaze_seen_.load(std::memory_order_relaxed))) {
+            return OpenXRFoveationSupport::NoEyeTracking;
+        }
+        return aurora_stereo_foveation_available() ? OpenXRFoveationSupport::Ready
+                                                   : OpenXRFoveationSupport::NoDensityMaps;
+    }
+
     bool FrameInterpolationAvailable() const noexcept {
         return interpolation_available_.load(std::memory_order_acquire);
     }
@@ -1168,10 +1186,22 @@ private:
     void ApplyGraphicsRequirements(AuroraConfig& aurora_config) {
         aurora_config.desiredBackend = kRequiredAuroraBackend;
         aurora_config.xrInterop = true;
-#if defined(__ANDROID__)
         // Foveated rendering: fragment density maps are decided with the device. They put a flag on
-        // every render pipeline, so a session launched with foveation off does without them.
-        aurora_config.xrFragmentDensityMap = RuntimeConfigFile::VrFoveation() != "off";
+        // every render pipeline (aurora-main/patches/dawn), so they are asked for only when foveation
+        // may be used. On the Frame and Linux: whenever the headset's runtime enabled eye gaze, so the
+        // Display tab's level applies live, Off included (KARTFRAME_FDM=0|1 overrides, webgpu/gpu.cpp).
+        // Android keeps upstream's rule (a level other than off at launch), but there is no gaze there.
+#if defined(__ANDROID__)
+        aurora_config.xrFragmentDensityMap = RuntimeConfigFile::VrFoveatedRendering() != "off";
+#elif defined(MKW_OPENXR_LINUX_DESKTOP)
+        aurora_config.xrFragmentDensityMap = runtime_->RuntimeInfo().eye_gaze_extension;
+        eye_gaze_extension_.store(runtime_->RuntimeInfo().eye_gaze_extension, std::memory_order_relaxed);
+        eye_gaze_supported_.store(runtime_->RuntimeInfo().supports_eye_gaze, std::memory_order_relaxed);
+        gaze_seen_.store(false, std::memory_order_relaxed);
+        RT_LOG(RT_TAG_RUNTIME) << "OpenXR foveation: eye gaze "
+                               << (runtime_->RuntimeInfo().eye_gaze_extension ? "enabled" : "not offered")
+                               << ", so fragment density maps are "
+                               << (aurora_config.xrFragmentDensityMap ? "asked for" : "not asked for") << std::endl;
 #endif
 #if defined(_WIN32)
         if (kRequiredAuroraBackend != BACKEND_D3D12) return;
@@ -1835,6 +1865,7 @@ private:
             input_->Sync(set.xr_frame.predicted_display_time, PointerScreen(set, policy, immersive), panel_screen,
                          InputSeatFrame(immersive));
         }
+        SampleGaze(set);
         if (!set.expects_gpu_submission) {
             return CycleResult::Continue;  // nothing to render: no tracking, or should_render off
         }
@@ -2295,6 +2326,7 @@ private:
             input_->Sync(packet.xr_frame.predicted_display_time, PointerScreen(packet, policy, immersive),
                          panel_screen, InputSeatFrame(immersive));
         }
+        SampleGaze(packet);
         if (!packet.expects_gpu_submission) {
             // Nothing to render (no rendering requested or no tracking): keep the compositor fed.
             return KeepAlive();
@@ -2474,6 +2506,12 @@ private:
         }
         BuildCockpit(source, position_valid, units_per_meter, lean_back_radians, destination.cockpit);
         BuildHandHud(source, destination);
+        // The gaze sampled for this set (SampleGaze), relative to the eye poses above.
+        destination.gaze.valid = gaze_.valid;
+        for (uint32_t eye = 0; eye < kOpenXREyeCount; ++eye) {
+            destination.gaze.tangents[eye][0] = gaze_.tangents[eye][0];
+            destination.gaze.tangents[eye][1] = gaze_.tangents[eye][1];
+        }
     }
 
     static void ViewFromPose(const XrPosef& eye, const XrPosef& panel, float out[12]) noexcept {
@@ -2879,9 +2917,8 @@ private:
     }
 
     // Android: `adb shell setprop debug.wiicompiled.foveation <0-3>` overrides the foveation level
-    // (off, low, medium, high) within one session, for A/B timing; an empty value hands it back to
-    // the settings. Levels need a session launched with foveation on (see VrFoveation). Read about
-    // once a second.
+    // (off, low, medium, high, with the level's preset rings) within one session, for A/B timing; an
+    // empty value hands it back to the settings. Read about once a second.
     void PollFoveationOverride() noexcept {
 #if defined(__ANDROID__)
         if (foveation_poll_ != 0) {
@@ -2899,16 +2936,100 @@ private:
             return;
         }
         foveation_override_ = override_value;
-        const uint32_t level = override_value >= 0
-                                   ? static_cast<uint32_t>(override_value)
-                                   : RuntimeConfigFile::VrFoveationLevelIndex(RuntimeConfigFile::VrFoveation());
-        aurora_set_stereo_foveation(level);
-        RT_LOG(RT_TAG_RUNTIME) << "OpenXR: foveation " << RuntimeConfigFile::kVrFoveationLevels[level]
+        const uint32_t level =
+            override_value >= 0
+                ? static_cast<uint32_t>(override_value)
+                : RuntimeConfigFile::VrFoveatedRenderingLevelIndex(RuntimeConfigFile::VrFoveatedRendering());
+        const auto rings = override_value >= 0 ? RuntimeConfigFile::VrFoveationPreset(level)
+                                               : RuntimeConfigFile::VrFoveationRingsNow();
+        const AuroraStereoFoveation params{level, rings.innerRadius, rings.middleRadius, rings.middleRate,
+                                           rings.outerRate};
+        aurora_set_stereo_foveation(&params);
+        RT_LOG(RT_TAG_RUNTIME) << "OpenXR: foveation " << RuntimeConfigFile::kVrFoveatedRenderingLevels[level]
                                << (override_value >= 0 ? " (debug.wiicompiled.foveation)"
                                                        : " (debug.wiicompiled.foveation cleared)")
                                << (aurora_stereo_foveation_available() ? "" : "; unavailable in this session")
                                << std::endl;
 #endif
+    }
+
+    // Eye-tracked foveation: where each eye looks in the set about to be published, from the eye gaze
+    // pose at the set's display time in the app space and the set's own eye poses (after the eye
+    // offsets' hook, so the poses the eyes are rendered and submitted with). On the Frame those poses
+    // already follow the gaze (steamvr.gazeDepEyeToHeadEnable); the gaze is taken relative to each of
+    // them, so the rings land where that eye's image is looked at. KARTFRAME_GAZE=<x>,<y> forces a gaze
+    // (tangents of the head's view) for tests without eye tracking. Only while a level is on.
+    void SampleGaze(const OpenXRBackendFrame& set) noexcept {
+        AuroraStereoFoveation params{};
+        aurora_get_stereo_foveation(&params);
+        if (!forced_gaze_read_) {
+            forced_gaze_read_ = true;
+            forced_gaze_ = foveation::ForcedGazeInHead(std::getenv("KARTFRAME_GAZE"));
+            if (forced_gaze_) {
+                RT_LOG(RT_TAG_RUNTIME) << "OpenXR foveation: KARTFRAME_GAZE forces the gaze (" << forced_gaze_->x
+                                       << ", " << forced_gaze_->y << ", " << forced_gaze_->z
+                                       << " in the head's view)" << std::endl;
+            }
+        }
+        if (params.level == 0 || !set.xr_frame.views_valid) {
+            gaze_filter_.Reset();
+            gaze_ = {};
+            return;
+        }
+        const auto quat = [](const XrQuaternionf& q) { return foveation::Quat{q.x, q.y, q.z, q.w}; };
+        bool valid = false;
+        foveation::Vec3 direction{};
+        if (forced_gaze_) {
+            // The head's orientation: halfway between the eyes' (they turn together on every headset
+            // without the Frame's gaze-dependent eyes, and nearly so with them).
+            const auto& a = set.xr_frame.views[0].pose.orientation;
+            auto b = set.xr_frame.views[1].pose.orientation;
+            if (a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w < 0.0f) b = {-b.x, -b.y, -b.z, -b.w};
+            foveation::Quat head{a.x + b.x, a.y + b.y, a.z + b.z, a.w + b.w};
+            const float length = std::sqrt(head.x * head.x + head.y * head.y + head.z * head.z + head.w * head.w);
+            if (length > 0.0f) {
+                head = {head.x / length, head.y / length, head.z / length, head.w / length};
+                direction = foveation::Rotate(head, *forced_gaze_);
+                valid = true;
+            }
+        } else if (input_ != nullptr && input_->HasGaze()) {
+            const auto sample = input_->LocateGaze(set.xr_frame.predicted_display_time);
+            if (sample.valid) {
+                direction = foveation::GazeDirection(quat(sample.orientation));
+                valid = true;
+            }
+        }
+        float tangents[2][2]{};
+        for (uint32_t eye = 0; valid && eye < kOpenXREyeCount; ++eye) {
+            valid = foveation::EyeTangents(direction, quat(set.xr_frame.views[eye].pose.orientation),
+                                           tangents[eye][0], tangents[eye][1]);
+        }
+        if (valid && !forced_gaze_ && !gaze_seen_.exchange(true, std::memory_order_relaxed)) {
+            RT_LOG(RT_TAG_RUNTIME) << "OpenXR foveation: first valid eye gaze" << std::endl;
+        }
+        const auto now = std::chrono::steady_clock::now();
+        gaze_ = gaze_filter_.Update(valid, tangents, now);
+        // Azahar VR's "gaze valid" line, every 10 s while a level is on.
+        if (gaze_log_at_ == std::chrono::steady_clock::time_point{}) gaze_log_at_ = now;
+        if (now - gaze_log_at_ >= std::chrono::seconds(10)) {
+            gaze_log_at_ = now;
+            const auto counts = gaze_filter_.TakeCounts();
+            if (counts.samples > 0) {
+                std::ostringstream line;
+                line.setf(std::ios::fixed);
+                line.precision(3);
+                line << "OpenXR foveation gaze valid " << (100 * counts.valid / counts.samples) << "% of "
+                     << counts.samples << " sets, lost (full rate) " << counts.losses << " times";
+                if (gaze_.valid) {
+                    line << "; left eye tangents " << gaze_.tangents[0][0] << ", " << gaze_.tangents[0][1]
+                         << ", right " << gaze_.tangents[1][0] << ", " << gaze_.tangents[1][1];
+                }
+                line << (forced_gaze_ ? " (KARTFRAME_GAZE)"
+                         : input_ != nullptr && input_->HasGaze() ? ""
+                                                                  : " (no eye gaze action)");
+                RT_LOG(RT_TAG_RUNTIME) << line.str() << std::endl;
+            }
+        }
     }
 
     // Android: `adb shell setprop debug.wiicompiled.window_eyes 0` renders the immersive window's eyes
@@ -3224,6 +3345,16 @@ private:
     uint32_t window_eyes_poll_ = 0;
     bool window_eyes_forced_off_ = false;
 #endif
+    // Eye-tracked foveation: the session's eye gaze (OpenXRGetFoveationSupport) and the gaze the next
+    // published frame carries (SampleGaze, on the pacing thread).
+    std::atomic_bool eye_gaze_extension_{false};
+    std::atomic_bool eye_gaze_supported_{false};
+    std::atomic_bool gaze_seen_{false};
+    foveation::GazeFilter gaze_filter_;
+    foveation::GazeFilter::Gaze gaze_{};
+    std::optional<foveation::Vec3> forced_gaze_;
+    bool forced_gaze_read_ = false;
+    std::chrono::steady_clock::time_point gaze_log_at_{};
     std::unique_ptr<OpenXRInput> input_;
     std::thread pacing_thread_;
     std::atomic_bool stop_{false};
@@ -3428,6 +3559,14 @@ OpenXRFrameTiming OpenXRGetFrameTiming() noexcept {
     return OpenXRIntegration::Get().FrameTiming();
 #else
     return {};
+#endif
+}
+
+OpenXRFoveationSupport OpenXRGetFoveationSupport() noexcept {
+#if MKW_OPENXR_GRAPHICS_BACKEND
+    return OpenXRIntegration::Get().FoveationSupport();
+#else
+    return OpenXRFoveationSupport::NoEyeTracking;
 #endif
 }
 
