@@ -18,7 +18,42 @@ public sealed record TranslatedBuildShardOptions(
     int BaseShardCount = 72,
     int ModShardCount = 48,
     int RegistrationShardCount = 16,
-    RuntimeNativeIndex? NativeIndex = null);
+    RuntimeNativeIndex? NativeIndex = null,
+    // The mod profile whose translation RetroCppDirectory holds (a recomp.yml profile name or a
+    // pack descriptor id). Null or "retro-rewind" keeps upstream's Retro Rewind names.
+    string? ModProfile = null);
+
+/// <summary>
+/// The partition, registration and CMake names of one mod profile's shards. A build tree holds the
+/// base game and at most one mod; each mod gets names of its own, so trees of different packs never
+/// share a generated file name. Retro Rewind keeps the names upstream gave it (retro_mod,
+/// retro_portable_sensitive, retro_rewind_*, MKW_RETRO_*), which its build consumers know.
+/// </summary>
+public sealed record ModShardNames(
+    string ProfileId,
+    string Slug,
+    string PortableSensitivePartition,
+    string ModPartition,
+    string RegistrationProfile,
+    string Description,
+    string CMakePrefix)
+{
+    public const string RetroRewindProfile = "retro-rewind";
+
+    public bool IsRetroRewind => string.Equals(ProfileId, RetroRewindProfile, StringComparison.OrdinalIgnoreCase);
+
+    public static ModShardNames For(string? profile)
+    {
+        var id = string.IsNullOrWhiteSpace(profile) ? RetroRewindProfile : profile.Trim().ToLowerInvariant();
+        var slug = Regex.Replace(id, "[^a-z0-9]+", "_").Trim('_');
+        if (slug.Length == 0)
+            throw new ArgumentException($"Mod profile '{profile}' has no usable name.", nameof(profile));
+        var cmake = "MKW_MOD_" + slug.ToUpperInvariant();
+        return string.Equals(id, RetroRewindProfile, StringComparison.Ordinal)
+            ? new ModShardNames(id, slug, "retro_portable_sensitive", "retro_mod", "retro_rewind", "Retro Rewind", cmake)
+            : new ModShardNames(id, slug, $"mod_{slug}_portable_sensitive", $"mod_{slug}", $"mod_{slug}", $"mod {id}", cmake);
+    }
+}
 
 /// <summary>
 /// Per-shard compile-cost spread for one partition. Frozen membership does not
@@ -148,6 +183,7 @@ public static partial class TranslatedBuildShardEmitter
                 : Path.Combine(Path.GetDirectoryName(Path.GetFullPath(options.BaseMetadataPath))!, metadata.SourceBundlePath);
             baseSourceBundle = TranslationSourceBundle.Read(bundlePath);
         }
+        var names = ModShardNames.For(options.ModProfile);
         var nativeOverrides = ReadNativeOverrides(options.NativeSourceDirectory, options.NativeIndex);
         var retroEntries = ReadResolvedProfile(options.RetroResolvedProfilePath);
         var baseRecords = ReadBaseFunctions(metadata, options.BaseFunctionsDirectory, baseSourceBundle);
@@ -247,20 +283,20 @@ public static partial class TranslatedBuildShardEmitter
             Math.Min(24, Math.Max(1, portableSensitiveBase.Length)), baseTraits,
             "base profile", weightedSequential: false));
         shards.AddRange(WriteFunctionShards(
-            outputRoot, "retro_portable_sensitive", portableSensitiveBase,
+            outputRoot, names.PortableSensitivePartition, portableSensitiveBase,
             Math.Min(24, Math.Max(1, portableSensitiveBase.Length)), rrTraits,
-            "Retro Rewind profile", weightedSequential: false));
+            $"{names.Description} profile", weightedSequential: false));
         shards.AddRange(WriteFunctionShards(
-            outputRoot, "retro_mod", modRecords, options.ModShardCount, rrTraits,
-            "Retro Rewind mod", weightedSequential: false));
+            outputRoot, names.ModPartition, modRecords, options.ModShardCount, rrTraits,
+            $"{names.Description} mod", weightedSequential: false));
 
         var baseRegistration = WriteRegistrationShards(
             outputRoot, "base", activeBase, baseTraits, options.RegistrationShardCount).ToList();
         baseRegistration.Add(WriteIndirectDispatchTable(outputRoot, "base", baseTraits));
         var rrRegistrationRecords = activeBase.Concat(modRecords).OrderBy(static record => record.Address).ThenBy(static record => record.RegistrationKind, StringComparer.Ordinal).ToArray();
         var rrRegistration = WriteRegistrationShards(
-            outputRoot, "retro_rewind", rrRegistrationRecords, rrTraits, options.RegistrationShardCount).ToList();
-        rrRegistration.Add(WriteIndirectDispatchTable(outputRoot, "retro_rewind", rrTraits));
+            outputRoot, names.RegistrationProfile, rrRegistrationRecords, rrTraits, options.RegistrationShardCount).ToList();
+        rrRegistration.Add(WriteIndirectDispatchTable(outputRoot, names.RegistrationProfile, rrTraits));
 
         var extraRetroSources = ReadRetroExtraSources(options.RetroCppDirectory, modRecords);
         var cmakeManifestPath = Path.Combine(outputRoot, "shards.cmake");
@@ -276,7 +312,8 @@ public static partial class TranslatedBuildShardEmitter
             shards,
             baseRegistration,
             rrRegistration,
-            extraRetroSources);
+            extraRetroSources,
+            names);
         PruneStaleShardSources(outputRoot, shards, baseRegistration, rrRegistration);
 
         return new TranslatedBuildShardResult(
@@ -286,7 +323,7 @@ public static partial class TranslatedBuildShardEmitter
             sensitiveCallers.Count,
             modRecords.Count,
             shards.Count(shard => shard.Partition.StartsWith("base_", StringComparison.Ordinal)),
-            shards.Count(shard => shard.Partition == "retro_mod"),
+            shards.Count(shard => shard.Partition == names.ModPartition),
             cmakeManifestPath,
             baseCommonBoundaries?.Path,
             baseCommonBoundaries?.Reused ?? false,
@@ -1072,7 +1109,8 @@ public static partial class TranslatedBuildShardEmitter
         IReadOnlyList<ShardInfo> shards,
         IReadOnlyList<string> baseRegistration,
         IReadOnlyList<string> rrRegistration,
-        IReadOnlyList<string> retroExtras)
+        IReadOnlyList<string> retroExtras,
+        ModShardNames names)
     {
         var output = new StringBuilder();
         output.AppendLine("# Translator-owned stable shard graph; do not edit.");
@@ -1092,12 +1130,33 @@ public static partial class TranslatedBuildShardEmitter
             .Select(static shard => shard.Path);
         AppendCMakeList(output, "MKW_BASE_COMMON_SHARDS", Scheduled("base_common"), preserveOrder: true);
         AppendCMakeList(output, "MKW_BASE_PORTABLE_SENSITIVE_SHARDS", Scheduled("base_portable_sensitive"), preserveOrder: true);
-        AppendCMakeList(output, "MKW_RETRO_PORTABLE_SENSITIVE_SHARDS", Scheduled("retro_portable_sensitive"), preserveOrder: true);
-        AppendCMakeList(output, "MKW_RETRO_MOD_SHARDS", Scheduled("retro_mod"), preserveOrder: true);
         AppendCMakeList(output, "MKW_BASE_REGISTRATION_SOURCES", baseRegistration);
-        AppendCMakeList(output, "MKW_RETRO_REGISTRATION_SOURCES", rrRegistration);
-        AppendCMakeList(output, "MKW_RETRO_EXTRA_SOURCES", retroExtras);
-        output.AppendLine($"set(MKW_HAVE_RETRO_REWIND_SHARDS {(modCount > 0 ? "ON" : "OFF")})");
+        // Upstream's Retro Rewind names, which the Windows, Android and desktop CMake builds read.
+        // Another pack leaves them empty, so those builds see the base game only.
+        var legacy = names.IsRetroRewind;
+        AppendCMakeList(output, "MKW_RETRO_PORTABLE_SENSITIVE_SHARDS",
+            legacy ? Scheduled(names.PortableSensitivePartition) : [], preserveOrder: true);
+        AppendCMakeList(output, "MKW_RETRO_MOD_SHARDS", legacy ? Scheduled(names.ModPartition) : [], preserveOrder: true);
+        AppendCMakeList(output, "MKW_RETRO_REGISTRATION_SOURCES", legacy ? rrRegistration : []);
+        AppendCMakeList(output, "MKW_RETRO_EXTRA_SOURCES", legacy ? retroExtras : []);
+        output.AppendLine($"set(MKW_HAVE_RETRO_REWIND_SHARDS {(legacy && modCount > 0 ? "ON" : "OFF")})");
+        // The same lists under the profile's own names, for every pack (Retro Rewind included):
+        // MKW_MOD_PROFILES names the slugs, MKW_MOD_<SLUG>_* their shards and identity.
+        if (modCount > 0)
+        {
+            var prefix = names.CMakePrefix;
+            output.AppendLine($"set(MKW_MOD_PROFILES \"{names.Slug}\")");
+            output.AppendLine($"set({prefix}_ID \"{names.ProfileId}\")");
+            output.AppendLine($"set({prefix}_FUNCTION_COUNT {modCount})");
+            AppendCMakeList(output, $"{prefix}_PORTABLE_SENSITIVE_SHARDS", Scheduled(names.PortableSensitivePartition), preserveOrder: true);
+            AppendCMakeList(output, $"{prefix}_SHARDS", Scheduled(names.ModPartition), preserveOrder: true);
+            AppendCMakeList(output, $"{prefix}_REGISTRATION_SOURCES", rrRegistration);
+            AppendCMakeList(output, $"{prefix}_EXTRA_SOURCES", retroExtras);
+        }
+        else
+        {
+            output.AppendLine("set(MKW_MOD_PROFILES \"\")");
+        }
         WriteIfChanged(path, output.ToString());
     }
 
