@@ -1190,9 +1190,10 @@ private:
         // every render pipeline (aurora-main/patches/dawn), so they are asked for only when foveation
         // may be used. On the Frame and Linux: whenever the headset's runtime enabled eye gaze, so the
         // Display tab's level applies live, Off included (KARTFRAME_FDM=0|1 overrides, webgpu/gpu.cpp).
-        // Android keeps upstream's rule (a level other than off at launch), but there is no gaze there.
+        // Android has no eye gaze here (the Quest 3 has no eye tracking), so no density maps either: their
+        // pipeline flag and the recompile would buy nothing (debug.wiicompiled.fdm 1 still asks for them).
 #if defined(__ANDROID__)
-        aurora_config.xrFragmentDensityMap = RuntimeConfigFile::VrFoveatedRendering() != "off";
+        aurora_config.xrFragmentDensityMap = false;
 #elif defined(MKW_OPENXR_LINUX_DESKTOP)
         aurora_config.xrFragmentDensityMap = runtime_->RuntimeInfo().eye_gaze_extension;
         eye_gaze_extension_.store(runtime_->RuntimeInfo().eye_gaze_extension, std::memory_order_relaxed);
@@ -2974,6 +2975,14 @@ private:
         if (params.level == 0 || !set.xr_frame.views_valid) {
             gaze_filter_.Reset();
             gaze_ = {};
+            // While Off, still look for the first gaze when the system did not report eye gaze support:
+            // it is what enables the Display tab's row (FoveationSupport).
+            if (!eye_gaze_supported_.load(std::memory_order_relaxed) && !gaze_seen_.load(std::memory_order_relaxed) &&
+                input_ != nullptr && input_->HasGaze() &&
+                input_->LocateGaze(set.xr_frame.predicted_display_time).valid) {
+                gaze_seen_.store(true, std::memory_order_relaxed);
+                RT_LOG(RT_TAG_RUNTIME) << "OpenXR foveation: first valid eye gaze (level off)" << std::endl;
+            }
             return;
         }
         const auto quat = [](const XrQuaternionf& q) { return foveation::Quat{q.x, q.y, q.z, q.w}; };
