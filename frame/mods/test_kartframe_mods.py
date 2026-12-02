@@ -108,6 +108,34 @@ d = (km.MODS / "deluxe-x" / "profile.yml").read_text()
 check("descriptor: overlay and Riivolution option", "overlay_root: ../sd" in d and 'xml: "riivolution/Deluxe.xml"' in d and "choice: 1" in d)
 check("descriptor: online-only code writes", '- "0x800EDE84+76"' in d and "enable_retro_wfc: false" in d)
 
+# Add from file, then Update: a pack from the player's own file is never replaced by a download
+def fake_build(pack_id):
+    (km.MODS / pack_id / "bin").mkdir(parents=True, exist_ok=True)
+    (km.MODS / pack_id / "bin" / "kartframe").write_text("")
+km.build = fake_build
+disc = TMP / "blue-files"
+(disc / "files" / "Binaries").mkdir(parents=True)
+(disc / "files" / "Binaries" / "Code.pul").write_bytes(pul())
+(disc / "riivolution").mkdir()
+rc = km.run_job("add", "deluxe-x", "blue", str(disc))
+st = km.read_json(km.MODS / "deluxe-x" / "state.json", {})
+check("add from file: a disc edition installs", rc == 0 and st.get("edition") == "blue" and st.get("version") == "local")
+rc = km.run_job("update", "deluxe-x", None, None)
+check("update leaves a pack from the player's file as it is", rc == 0 and not (km.MODS / "deluxe-x" / "error").exists()
+      and km.read_json(km.MODS / "deluxe-x" / "state.json", {}).get("installed") == st.get("installed"))
+rrf = TMP / "rr-files"
+(rrf / "RetroRewind6" / "Binaries").mkdir(parents=True)
+(rrf / "RetroRewind6" / "Binaries" / "Code.pul").write_bytes(pul())
+(rrf / "RetroRewind6" / "xml").mkdir()
+(rrf / "RetroRewind6" / "xml" / "RetroRewind6.xml").write_text("<wiidisc/>")
+(rrf / "RetroRewind6" / "version.txt").write_text("6.13.5\n")
+(rrf / "riivolution").mkdir()
+rc = km.run_job("add", "retro-rewind", None, str(rrf))
+check("Retro Rewind from a folder keeps its own version", rc == 0 and km.read_json(km.MODS / "retro-rewind" / "state.json", {}).get("version") == "6.13.5")
+km.remove("retro-rewind")
+import shutil  # noqa: E402
+shutil.rmtree(km.MODS / "deluxe-x")
+
 # Choosing the game, removing a pack, the status file
 check("select refuses a pack that is not built", raises(lambda: km.select("deluxe-x")))
 (km.MODS / "deluxe-x" / "bin").mkdir(parents=True)

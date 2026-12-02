@@ -625,6 +625,7 @@ def run_job(action, pack_id, edition_id, source_file):
             raise ModError("This edition is not in the catalogue.")
         changed_edition = state.get("edition") not in (None, edition_id)
         sd = mdir / "sd"
+        mdir.mkdir(parents=True, exist_ok=True)
         work = Path(tempfile.mkdtemp(prefix="work-", dir=mdir))
         try:
             old_pul = state.get("code_pul_sha256")
@@ -632,7 +633,9 @@ def run_job(action, pack_id, edition_id, source_file):
             if action == "remove":
                 return remove(pack_id)
             feed = edition["install"].get("type") == "retro_rewind_feed"
-            newer = action == "update" and not feed and edition.get("version") != version
+            # Only a download the catalogue can fetch is replaced; a pack from the player's own file stays.
+            newer = (action == "update" and not feed and edition["install"].get("type") != "link"
+                     and bool(edition.get("version")) and edition.get("version") != version)
             if changed_edition or action == "add" or not sd.is_dir() or newer:
                 # A new tree, swapped in once it is complete; the build tree stays for reuse.
                 staging = mdir / "sd.new"
@@ -648,6 +651,10 @@ def run_job(action, pack_id, edition_id, source_file):
                     else:
                         get_disc_image(pack_id, edition, src, staging, work)
                     version = edition.get("version") or "local"
+                    if feed:  # Retro Rewind's files say their own version; the feed updates from there
+                        vfile = staging / (edition["layout"].get("root", ".").strip("/") or ".") / "version.txt"
+                        found = vfile.read_text().strip() if vfile.is_file() else ""
+                        version = found if re.fullmatch(r"\d+(\.\d+)+", found) else None
                 elif feed:
                     version = get_retro_rewind(pack_id, edition, staging, work, None)
                 else:
