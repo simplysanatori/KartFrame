@@ -257,6 +257,10 @@ std::string SettingsMenu::Signature(const std::vector<Tab>& tabs, const std::vec
         case Row::Kind::Segmented:
         case Row::Kind::Menu:
             s += std::to_string(row.get_index ? row.get_index() : -1);
+            for (const auto& o : row.option_tooltips) {
+                s += o;
+                s += '/';
+            }
             for (const auto& o : row.options) {
                 s += o;
                 s += ',';
@@ -638,6 +642,17 @@ void SettingsMenu::Draw(const std::vector<Tab>& tabs, const std::vector<Row>& he
             if (y0 + h > height_dp - 8.0f) y0 = std::max(8.0f, b.control.y0 - 4.0f - h);
             const int hv = hover.part == Item::Part::MenuOption ? hover.segment : -1;
             kit.Menu({b.control.x0, y0, b.control.x1, y0 + h}, row.options, row.get_index ? row.get_index() : -1, hv);
+            // The option under the pointer: its own tooltip, to the left of the menu, level with it.
+            if (hv >= 0 && hv < static_cast<int>(row.option_tooltips.size()) &&
+                !row.option_tooltips[static_cast<std::size_t>(hv)].empty()) {
+                const std::string& text = row.option_tooltips[static_cast<std::size_t>(hv)];
+                constexpr float kTipW = 420.0f;
+                float widest = 0.0f;
+                for (const auto& l : kit.TooltipLines(text, kTipW - 20.0f)) widest = std::max(widest, kit.TextWidth(Type::Tooltip, l));
+                const float w = widest + 20.0f;
+                const float iy = y0 + 8.0f + Kit::MenuItemHeight() * static_cast<float>(hv);
+                kit.TooltipWrapped(b.control.x0 - 8.0f - w * 0.5f, iy, text, false, kTipW);
+            }
         }
     }
 }

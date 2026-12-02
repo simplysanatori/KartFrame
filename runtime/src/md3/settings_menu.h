@@ -40,6 +40,7 @@ struct Row {
     std::function<std::string(float)> format;
     // Segmented, Menu
     std::vector<std::string> options;
+    std::vector<std::string> option_tooltips; ///< Menu: a tooltip per option, beside the open menu (may be empty)
     std::function<int()> get_index;
     std::function<void(int)> set_index;
     // Button
