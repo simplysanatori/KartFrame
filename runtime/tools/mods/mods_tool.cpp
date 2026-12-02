@@ -1222,11 +1222,13 @@ void Cancel(const std::string& id) {
     const Json job = RunningJob(id);
     if (!job.IsNull()) {
         const pid_t pid = static_cast<pid_t>(job["pid"].AsInt());
-        kill(-pid, SIGTERM);
-        for (int i = 0; i < 50 && !RunningJob(id).IsNull(); ++i) usleep(100 * 1000);
-        if (!RunningJob(id).IsNull()) kill(-pid, SIGKILL);
-        RemoveFile(ModDir(id) / "job.json");
+        const uint64_t start = ProcStart(pid);
+        // job.json first, so the page never sees a job.json without its process (that reads as a crash).
         Progress(id, 0, "cancelled", "Cancelled");
+        RemoveFile(ModDir(id) / "job.json");
+        kill(-pid, SIGTERM);
+        for (int i = 0; i < 50 && ProcStart(pid) == start; ++i) usleep(100 * 1000);
+        if (ProcStart(pid) == start) kill(-pid, SIGKILL);
         CleanWork(ModDir(id));
     }
     WriteStatus();
@@ -1471,6 +1473,9 @@ int Main(int argc, char** argv) {
         std::cerr << e.what() << std::endl;
         return 3;
     } catch (const std::exception& e) {
+        // Exit 1 means the reason is on the pack's row (a remove or cancel that failed, say).
+        const bool known = dynamic_cast<const ModError*>(&e) != nullptr;
+        if (cmd != "status" && cmd != "catalog" && id != "base") RecordError(id, known ? e.what() : "Could not finish: " + std::string(e.what()) + ".");
         std::cerr << e.what() << std::endl;
         return 1;
     }

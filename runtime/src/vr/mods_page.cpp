@@ -176,6 +176,12 @@ const Status& Current() {
     for (Pack& pack : c.status.packs) {
         const fs::path dir = home / "mods" / pack.id;
         pack.working = JobAlive(dir / "job.json");
+        // A job.json whose process is gone without a word (killed, out of memory): said on the row now, as
+        // the helper's next status would say it.
+        if (!pack.working && pack.error.empty() && fs::exists(dir / "job.json", ec)) {
+            pack.state = "failed";
+            pack.error = "The last job stopped before it finished.";
+        }
         if (const auto err = c.startErrors.find(pack.id); err != c.startErrors.end()) {
             pack.state = "failed";
             pack.error = err->second;

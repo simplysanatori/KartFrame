@@ -478,8 +478,8 @@ int main() {
         fs::remove_all(mods / "deluxe-x");
     }
     {
-        // Install of an edition without a download: the job fails, and the row says why (tonight's bug was a
-        // job that failed with nothing on the page).
+        // Install of an edition without a download: the job fails, and the row says why (the headset bug of
+        // 2026-12-01 was a job that failed with nothing on the page).
         rc = RunMain({"install", "deluxe-x", "--edition", "blue"});
         Check("a failing job: the start itself succeeds", rc == 0);
         Check("a failing job: it ends", WaitJob("deluxe-x"));

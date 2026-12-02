@@ -1,6 +1,6 @@
 // The game's side of the Mods page (vr/mods_page.cpp) against the real kartframe-mods: status.toml, the
 // progress of a running job, and a helper that cannot start or stops without a word, which has to show on
-// the pack's row (tonight's bug: Install did nothing and the page said nothing).
+// the pack's row (the headset bug of 2026-12-01: Install did nothing and the page said nothing).
 
 #include "vr/mods_page.h"
 
@@ -87,6 +87,8 @@ int main() {
     Put(home / "mods" / "deluxe-x" / "job.json", "{\"pid\": " + std::to_string(getpid()) + ", \"start\": 1}");
     kf::mods::Invalidate();
     Check("a job.json whose process is another one (pid reused) is not a running job", Find("deluxe-x") && !Find("deluxe-x")->working);
+    Check("and its row says the job stopped (before the helper's next status)",
+          Find("deluxe-x")->state == "failed" && Find("deluxe-x")->error.find("stopped") != std::string::npos);
     fs::remove_all(home / "mods" / "deluxe-x");
 
     // The helper does not exist: the row says so.
