@@ -73,6 +73,9 @@ Lane G additions:
 - `MOCK_XR_HANDS=1`: controllers held in front of the player; `MOCK_XR_PRESS=<path>@<s>/<every s>`
   (several separated by `;`): scripted presses on the Frame controller profile (mockrun sets
   MOCK_XR_PROFILE for it), e.g. `/user/hand/right/input/a/click@20/1.5` to walk through menus.
+- `MOCK_XR_HAND_MOVE=<dx>,<dy>,<dz>@<from s>/<to s>`: the right hand moves that far (metres) between the
+  two times and stays there, e.g. to carry the settings panel with a held grip
+  (`/user/hand/right/input/squeeze/value` in MOCK_XR_PRESS).
 
 
 Lane H additions:

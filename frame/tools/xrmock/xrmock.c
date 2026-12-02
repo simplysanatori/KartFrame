@@ -86,6 +86,7 @@
 //                             spaces at chest height, pointing ahead), instead of all at the head;
 //                             =high raises the right one to eye height in the middle (in front of the menu screen)
 //   MOCK_XR_AIM=<yaw>,<pitch>  degrees: the right hand turned (yaw + left, pitch + up; 0,0 points straight ahead)
+//   MOCK_XR_HAND_MOVE=<dx>,<dy>,<dz>@<from s>/<to s>  the right hand moved that far (m) between the times, then held
 //   MOCK_XR_PRESS=<path>@<start s>/<every s>[;...]  scripted presses for the current profile
 //                             (MOCK_XR_PROFILE): the action bound to <path> (e.g.
 //                             /user/hand/right/input/a/click) is held for 150 ms every <every> s from
@@ -417,6 +418,17 @@ static XrResult XRAPI_CALL mLocateSpace(XrSpace sp, XrSpace base, XrTime t, XrSp
             const float y = yaw_deg * 3.14159265f / 180.0f, p = pitch_deg * 3.14159265f / 180.0f;
             const float cy = cosf(y * 0.5f), sy = sinf(y * 0.5f), cp = cosf(p * 0.5f), sp = sinf(p * 0.5f);
             loc->pose.orientation = (XrQuaternionf){cy * sp, cp * sy, -sy * sp, cy * cp};
+        }
+        // MOCK_XR_HAND_MOVE=<dx>,<dy>,<dz>@<from s>/<to s>: the right hand moves that far (metres) between the two
+        // times, evenly, and stays there (a grab of the settings panel carried across the room).
+        const char* move = getenv("MOCK_XR_HAND_MOVE");
+        float mx = 0, my = 0, mz = 0, from = 0, to = 0;
+        if (gSpaceHand[id] && move && sscanf(move, "%f,%f,%f@%f/%f", &mx, &my, &mz, &from, &to) == 5 && to > from) {
+            const double secs = (double)(t - gTimeOffset - gT0) / 1e9;
+            const float k = secs <= from ? 0.0f : secs >= to ? 1.0f : (float)((secs - from) / (to - from));
+            loc->pose.position.x += mx * k;
+            loc->pose.position.y += my * k;
+            loc->pose.position.z += mz * k;
         }
     }
     return XR_SUCCESS;
