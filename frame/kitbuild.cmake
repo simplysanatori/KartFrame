@@ -2,12 +2,19 @@
 # and the translator's shard lists. Run with the toolchain's own cmake (no other tool is needed):
 #
 #   cmake -DKIT=<kit> -DWORKSPACE=<dir holding generated/> -DBUILD=<build dir> -DTOOLCHAIN=<root>
-#         [-DJOBS=3] -P kitbuild.cmake
+#         [-DJOBS=3] [-DPROFILE=<pack slug>] -P kitbuild.cmake
 #   <toolchain>/bin/ninja -C <build> -j<jobs>      -> <build>/kartframe
 #
 # kit.json says how each kind of source is compiled and how everything links. Placeholders in it:
 # {kit}, {sysroot} (the kit's own sysroot, so host headers are never read), {workspace}. The
 # shard lists come from generated/build_shards/shards.cmake (the translator's own manifest).
+#
+# PROFILE (frame/setup.sh --profile) builds a Pulsar pack's game instead of the base game: the translation
+# then holds the base game and that one pack (MKW_MOD_PROFILES), and the pack's lists replace the base
+# product's (its portable-sensitive shards, its registration and dispatch, its mod shards). The pack's
+# extra sources (mod_data_patches.cpp, which registers itself from a static initializer, and its blob
+# assembly) are linked as objects, never inside the --start-lib group, where nothing would pull them in.
+# The product provider is the kit's own base_product object: it reads the pack's registration.
 cmake_minimum_required(VERSION 3.25)
 
 foreach(v KIT WORKSPACE BUILD TOOLCHAIN)
@@ -79,6 +86,40 @@ endif()
 file(WRITE "${BUILD}/shards_relocated.cmake" "${manifest_text}")
 include("${BUILD}/shards_relocated.cmake")
 
+set(MOD_EXTRA_CPP "")
+set(MOD_EXTRA_ASM "")
+if(DEFINED PROFILE AND NOT PROFILE STREQUAL "")
+    if(NOT PROFILE IN_LIST MKW_MOD_PROFILES)
+        message(FATAL_ERROR "the translation at ${WORKSPACE} has no pack '${PROFILE}' (it has: '${MKW_MOD_PROFILES}')")
+    endif()
+    string(TOUPPER "${PROFILE}" profile_upper)
+    set(mod_prefix "MKW_MOD_${profile_upper}")
+    if(NOT ${mod_prefix}_SHARDS OR NOT ${mod_prefix}_REGISTRATION_SOURCES)
+        message(FATAL_ERROR "pack '${PROFILE}' has no translated shards or registration in ${manifest}")
+    endif()
+    # The slots kit.json names for the base product, pointed at the pack's lists.
+    set(KIT_PRODUCT_LIST ${${mod_prefix}_REGISTRATION_SOURCES})
+    foreach(src IN LISTS ${mod_prefix}_EXTRA_SOURCES)
+        if(src MATCHES "\\.S$")
+            # ELF section syntax and this machine's blob paths, as the base blob below.
+            get_filename_component(src_name "${src}" NAME_WE)
+            get_filename_component(src_dir "${src}" DIRECTORY)
+            file(READ "${src}" mod_blob)
+            string(REPLACE ".section .rdata,\"dr\"" ".section .rodata,\"a\",@progbits" mod_blob "${mod_blob}")
+            string(REGEX REPLACE "\\.incbin \"[^\"]*/${src_name}/"
+                ".incbin \"${src_dir}/${src_name}/" mod_blob "${mod_blob}")
+            if(NOT mod_blob MATCHES "\\.note\\.GNU-stack")
+                string(APPEND mod_blob "\n.section .note.GNU-stack,\"\",@progbits\n")
+            endif()
+            file(WRITE "${BUILD}/${src_name}_elf.S" "${mod_blob}")
+            list(APPEND MOD_EXTRA_ASM "${BUILD}/${src_name}_elf.S")
+        else()
+            list(APPEND MOD_EXTRA_CPP "${src}")
+        endif()
+    endforeach()
+    message(STATUS "kitbuild: pack ${PROFILE} (${${mod_prefix}_ID})")
+endif()
+
 # ---- the data blob assembly: ELF section syntax and this machine's blob paths (as runtime/cmake/PublicProducts.cmake)
 set(blob_in "${WORKSPACE}/generated/data_sections_init_blobs.S")
 set(blob_out "${BUILD}/data_sections_init_blobs_elf.S")
@@ -101,7 +142,14 @@ function(slot_sources out slot)
     foreach(i RANGE ${last})
         string(JSON entry GET "${KJ}" sources ${slot} ${i})
         if(entry MATCHES "^@(.+)$")
-            list(APPEND res ${${CMAKE_MATCH_1}})
+            set(list_name "${CMAKE_MATCH_1}")
+            if(DEFINED mod_prefix AND list_name STREQUAL "MKW_BASE_REGISTRATION_SOURCES")
+                list(APPEND res ${KIT_PRODUCT_LIST})
+            elseif(DEFINED mod_prefix AND list_name STREQUAL "MKW_BASE_PORTABLE_SENSITIVE_SHARDS")
+                list(APPEND res ${${mod_prefix}_PORTABLE_SENSITIVE_SHARDS})
+            else()
+                list(APPEND res ${${list_name}})
+            endif()
         else()
             kit_sub(entry "${entry}")
             if(EXISTS "${entry}")
@@ -116,6 +164,9 @@ endfunction()
 slot_sources(SRC_RUNTIME runtime)
 slot_sources(SRC_PRODUCT product)
 slot_sources(SRC_TRANSLATED translated)
+if(DEFINED mod_prefix)
+    list(APPEND SRC_TRANSLATED ${${mod_prefix}_SHARDS})
+endif()
 list(LENGTH SRC_PRODUCT n_product)
 list(LENGTH SRC_TRANSLATED n_translated)
 if(n_translated EQUAL 0 OR n_product EQUAL 0)
@@ -133,9 +184,13 @@ string(APPEND ninja "pool heavy\n  depth = ${JOBS}\n\n")
 set(PCH_MIN_SOURCES 8)
 
 set(all_objects "")
-function(add_kind kind sources compiler)
+function(add_kind kind sources compiler)  # [name]: rules and objects under another name, same flags
     json_args(flags compile ${kind} flags)
-    string(JSON want_pch GET "${KJ}" compile ${kind} pch)
+    set(flagkind "${kind}")
+    if(ARGC GREATER 3)
+        set(kind "${ARGV3}")
+    endif()
+    string(JSON want_pch GET "${KJ}" compile ${flagkind} pch)
     list(LENGTH sources count)
     set(extra "")
     set(pch_dep "")
@@ -176,8 +231,15 @@ endforeach()
 add_kind(runtime "${runtime_cpp}" "${cxx}")
 add_kind(product "${SRC_PRODUCT}" "${cxx}")
 add_kind(translated "${SRC_TRANSLATED}" "${cxx}")
+list(APPEND runtime_asm ${MOD_EXTRA_ASM})
 add_kind(asm "${runtime_asm}" "${cc}")
-foreach(k runtime product translated asm)
+set(kinds runtime product translated asm)
+if(MOD_EXTRA_CPP)
+    # Same flags as the translated shards (they are translator output too), own rule and PCH.
+    add_kind(translated "${MOD_EXTRA_CPP}" "${cxx}" "modextra")
+    list(APPEND kinds modextra)
+endif()
+foreach(k IN LISTS kinds)
     string(APPEND ninja "${NINJA_${k}}")
 endforeach()
 
@@ -195,7 +257,7 @@ foreach(i RANGE ${last})
         endforeach()
         set(game_objs ${KIND_OBJECTS_runtime} ${KIND_OBJECTS_asm})
     elseif(in STREQUAL "{game:product}")
-        foreach(o ${KIND_OBJECTS_product})
+        foreach(o ${KIND_OBJECTS_product} ${KIND_OBJECTS_modextra})
             string(APPEND rsp "${o}\n")
         endforeach()
     elseif(in STREQUAL "{game:translated}")
@@ -223,10 +285,11 @@ foreach(i RANGE ${lastf})
 endforeach()
 string(JSON out_name GET "${KJ}" link output)
 file(WRITE "${BUILD}/link.rsp" "${flag_lines}-o\n${BUILD}/${out_name}\n${rsp}")
-set(all_game ${KIND_OBJECTS_runtime} ${KIND_OBJECTS_asm} ${KIND_OBJECTS_product} ${KIND_OBJECTS_translated})
+set(all_game ${KIND_OBJECTS_runtime} ${KIND_OBJECTS_asm} ${KIND_OBJECTS_product} ${KIND_OBJECTS_modextra} ${KIND_OBJECTS_translated})
 string(REPLACE ";" " " all_game_s "${all_game}")
 string(REPLACE ";" " " kit_files_s "${kit_files}")
 string(APPEND ninja "rule link\n  command = ${cxx} @${BUILD}/link.rsp\n  description = LINK ${out_name}\n  pool = console\n\n")
 string(APPEND ninja "build ${BUILD}/${out_name}: link ${all_game_s} | ${kit_files_s} ${BUILD}/link.rsp\n\ndefault ${BUILD}/${out_name}\n")
 file(WRITE "${BUILD}/build.ninja" "${ninja}")
-message(STATUS "kitbuild: ${n_translated} translated + ${n_product} product shards, pool ${JOBS}, ${BUILD}/build.ninja")
+list(LENGTH MOD_EXTRA_CPP n_modextra)
+message(STATUS "kitbuild: ${n_translated} translated + ${n_product} product shards + ${n_modextra} pack sources, pool ${JOBS}, ${BUILD}/build.ninja")
