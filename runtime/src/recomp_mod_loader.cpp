@@ -327,6 +327,27 @@ const std::vector<RiivolutionOptionSelection>& RiivolutionOptionSelections() {
     return RiivolutionSelections();
 }
 
+namespace {
+std::optional<ProductRegistration>& ProductSlot() {
+    static std::optional<ProductRegistration> product;
+    return product;
+}
+} // namespace
+
+void RegisterProduct(const char* id, const char* displayName, unsigned int flags) {
+    if (!id || id[0] == '\0') {
+        return;
+    }
+    std::lock_guard<std::mutex> lock(ModMutex());
+    ProductSlot() = ProductRegistration{id, (displayName && displayName[0]) ? displayName : id, flags};
+}
+
+const ProductRegistration* RegisteredProduct() noexcept {
+    // Written only by static initializers of the translated mod, before main.
+    const auto& product = ProductSlot();
+    return product ? &*product : nullptr;
+}
+
 void RegisterMemoryReservation(uint32_t start, uint32_t end, std::string name) {
     if (end <= start) {
         return;

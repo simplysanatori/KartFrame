@@ -6,6 +6,8 @@ const Descriptor& Active() noexcept {
     static constexpr Descriptor descriptor{
         Kind::RetroRewind,
         "Retro Rewind",
+        "retro-rewind",
+        true,
     };
     return descriptor;
 }

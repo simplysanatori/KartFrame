@@ -730,7 +730,7 @@ if(MKW_BUILD_PRODUCTS)
     # The same textured Touch Plus models used on Quest are the desktop
     # fallback. Copy only redistributable converted assets, never game data.
     if(NOT MKW_PLATFORM_ANDROID)
-        foreach(product IN ITEMS WiiCompiled RetroRewind)
+        foreach(product IN ITEMS WiiCompiled RetroRewind ${MKW_MOD_EXECUTABLES})
             if(TARGET ${product})
                 add_custom_command(TARGET ${product} POST_BUILD
                     COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:${product}>/resources/quest_touch_plus")
