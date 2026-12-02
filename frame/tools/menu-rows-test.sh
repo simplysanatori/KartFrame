@@ -25,6 +25,10 @@ done
 OUT=$(mktemp -d)
 trap 'rm -rf "$OUT"' EXIT
 # The mock's eye gaze and KARTFRAME_FDM_DRYRUN make the eye-tracked foveation rows usable without density maps.
+# The Mods tab reads $KARTFRAME_HOME/mods/status.toml: the bundled catalogue, nothing installed.
+export KARTFRAME_HOME=$OUT/home
+mkdir -p "$KARTFRAME_HOME"
+KARTFRAME_MODS_OFFLINE=1 python3 -I "$REPO/frame/mods/kartframe_mods.py" status --write >/dev/null
 KARTFRAME_MENU_ROW_TEST=$OUT/rows.txt MOCK_XR_PROFILE=${MOCK_XR_PROFILE:-/interaction_profiles/valve/frame_controller} \
   MOCK_XR_GAZE=${MOCK_XR_GAZE:-0,0} KARTFRAME_FDM_DRYRUN=${KARTFRAME_FDM_DRYRUN:-1} \
   bash "$HERE/mockrun.sh" --seconds 14 "${ARGS[@]}" >"$OUT/mockrun.txt" 2>&1 || { tail -5 "$OUT/mockrun.txt" >&2; exit 1; }

@@ -38,10 +38,24 @@ CultureInfo.DefaultThreadCurrentUICulture = CultureInfo.InvariantCulture;
 
 var command = args.Length > 0 ? args[0] : "info";
 var (projectOption, tailWithoutProject) = ExtractOption(args.Skip(1).ToArray(), "--project");
-var (profileOption, tail) = ExtractOption(tailWithoutProject, "--profile");
+var (profileFileOption, tailWithoutProfileFile) = ExtractOption(tailWithoutProject, "--profile-file");
+var (profileOption, tail) = ExtractOption(tailWithoutProfileFile, "--profile");
 var project = !string.IsNullOrWhiteSpace(projectOption)
     ? TranslationProjectConfig.Load(projectOption)
     : null;
+// A pack descriptor (the profile of an installed Pulsar pack, written by the app) joins the project
+// before anything reads its profiles, so the base translation's mod awareness and every mod step
+// see it like a recomp.yml profile. It also selects itself unless --profile names another.
+if (!string.IsNullOrWhiteSpace(profileFileOption))
+{
+    if (project is null)
+    {
+        Console.Error.WriteLine("--profile-file needs --project.");
+        return 1;
+    }
+    var fileProfile = project.AddProfileFile(profileFileOption);
+    profileOption ??= fileProfile.Name;
+}
 var profile = project?.GetProfile(profileOption);
 if (profile is not null)
 {
@@ -229,7 +243,9 @@ int RunEmitBuildShards(string[] argsTail)
     var output = OptionValue(argsTail, "--out") ?? Path.Combine(root, "generated", "build_shards");
     var nativeSources = OptionValue(argsTail, "--native-source-dir") ?? Path.Combine(root, "runtime", "src");
     var resolvedProfile = OptionValue(argsTail, "--resolved-profile");
-    var retroCpp = OptionValue(argsTail, "--retro-cpp-dir");
+    // --mod-cpp-dir is the generic spelling; --retro-cpp-dir stays for upstream's scripts.
+    var retroCpp = OptionValue(argsTail, "--mod-cpp-dir") ?? OptionValue(argsTail, "--retro-cpp-dir");
+    var modProfile = OptionValue(argsTail, "--mod-profile") ?? profile?.Name;
 
     try
     {
@@ -242,7 +258,8 @@ int RunEmitBuildShards(string[] argsTail)
             nativeSourcePath,
             string.IsNullOrWhiteSpace(resolvedProfile) ? null : Path.GetFullPath(resolvedProfile),
             string.IsNullOrWhiteSpace(retroCpp) ? null : Path.GetFullPath(retroCpp),
-            NativeIndex: nativeIndex));
+            NativeIndex: nativeIndex,
+            ModProfile: modProfile));
         Console.WriteLine("[translator] emitted stable translated build graph");
         Console.WriteLine($"  base functions: {result.BaseFunctionCount:N0}");
         Console.WriteLine($"  shared base functions: {result.SharedBaseFunctionCount:N0}");
@@ -1741,6 +1758,7 @@ int RunTranslateModCore(string[] argsTail, string? outputDirectoryOverride)
         return 1;
     }
     var modName = OptionValue(argsTail, "--mod-name")
+        ?? profile?.DisplayName
         ?? (!string.IsNullOrWhiteSpace(modRoot) ? Path.GetFileName(Path.GetFullPath(modRoot)) : "Pulsar Mod");
     var region = OptionValue(argsTail, "--region") ?? profile?.Region ?? "P";
     var moduleGuestBase = OptionValue(argsTail, "--module-guest-base") is { } moduleBaseText
@@ -1937,7 +1955,15 @@ int RunTranslateModCore(string[] argsTail, string? outputDirectoryOverride)
     }
 
     LogModPhase("mod C++ emission");
-    var dvdOverlayRoots = ModDvdOverlayRoots.Discover(modRoot);
+    var dvdOverlayRoots = ModDvdOverlayRoots.Resolve(modRoot, profile?.OverlayRoot);
+    var productRegistration = profile is null
+        ? null
+        : new ModProductRegistration(
+            profile.Name,
+            modName,
+            (profile.Product == "retro-rewind" ? ModProductRegistration.RetroRewindFlag : 0u) |
+            (requestedRetroWfc ? ModProductRegistration.RetroWfcFlag : 0u),
+            profile.OnlineOnlyCodeWrites);
     var riivolutionOptions = profile?.Riivolution?.Options
         .Select(option => new ModRiivolutionOption(option.Section, option.Option, option.Choice))
         .ToList();
@@ -1970,7 +1996,8 @@ int RunTranslateModCore(string[] argsTail, string? outputDirectoryOverride)
             "mod_data_patches_blobs"),
         profile?.Riivolution?.Xml,
         riivolutionOptions,
-        targetOs: modTargetOs);
+        targetOs: modTargetOs,
+        product: productRegistration);
 
     if (emitCpp && cppFailureCount == 0)
     {
@@ -2351,6 +2378,49 @@ int EmitModCpp(
         }
 
         hookLrBases.Add((target, checked(patch.CommandAddress + 4u)));
+    }
+
+    // A plain branch into the pack leaves LR as the patched function's last call set it. A hook that
+    // moves LR on (mflr; addi; mtlr, then blr or bctr: Mario Kart Wii Deluxe's minimap hook) resumes at
+    // that call's return address plus an offset, inside the function: every call site before the patch
+    // in the original code (the pack's other branches cut the patched copy short) is a possible LR base.
+    byte[]? originalMemory = null;
+    uint originalBase = 0;
+    foreach (var patch in patchPlan.ExecutablePatches.Where(p => p.CommandId == KamekCommandId.Branch && p.Arguments.Count > 0))
+    {
+        var target = KamekAddress.Resolve(patch.Arguments[0], patchPlan.ModuleGuestBase);
+        var caller = baseFunctions.FindContaining(patch.CommandAddress);
+        if (caller is null || !AnalyzeHook(target).MaySkipReturn)
+        {
+            continue;
+        }
+
+        if (originalMemory is null)
+        {
+            var project = RequireProject();
+            var rel = relFile.Value ?? throw new InvalidOperationException("Kamek mod translation requires the project's REL.");
+            var image = new ProgramImageBuilder().Build(dolFile.Value, rel.BuildImage(project.Inputs.Rel!.LoadAddress),
+                project.Memory.Base, project.Memory.Size);
+            originalMemory = image.Memory.ToArray();
+            originalBase = image.MemoryBase;
+        }
+        for (var address = caller.Start; address < patch.CommandAddress; address += 4)
+        {
+            var offset = (long)address - originalBase;
+            if (offset < 0 || offset + 4 > originalMemory.Length)
+            {
+                break;
+            }
+            var word = BinaryPrimitives.ReadUInt32BigEndian(originalMemory.AsSpan((int)offset, 4));
+            var opcode = word >> 26;
+            var xo = (word >> 1) & 0x3FFu;
+            var setsLink = (word & 1u) != 0 &&
+                (opcode is 16 or 18 || (opcode == 19 && xo is 16 or 528));
+            if (setsLink)
+            {
+                hookLrBases.Add((target, checked(address + 4u)));
+            }
+        }
     }
 
     var linkedHookLrBasesByTarget = hookLrBases
@@ -3605,7 +3675,7 @@ static void WriteUsage(TextWriter writer, IReadOnlyList<string> commands)
     {
         writer.WriteLine(CommandUsage(name));
     }
-    writer.WriteLine("Every command also accepts [--project path] [--profile name] [--prefer-cached-inputs] [--help].");
+    writer.WriteLine("Every command also accepts [--project path] [--profile name] [--profile-file pack.yml] [--prefer-cached-inputs] [--help].");
 }
 
 static string[] KnownCommands() => new[]
@@ -3679,6 +3749,8 @@ static (string? Positional, CommandOption[] Options)? CommandSpec(string command
         new("--native-source-dir", "path"),
         new("--resolved-profile", "path"),
         new("--retro-cpp-dir", "path"),
+        new("--mod-cpp-dir", "path"),
+        new("--mod-profile", "id"),
         new("--out", "generated/build_shards")
     }),
     _ => null
@@ -3706,7 +3778,7 @@ static string CommandUsage(string command)
 
 // Options every command tolerates. --project and --profile are consumed before
 // dispatch, so they only reach a command's tail when they were repeated.
-static string[] GlobalValueOptions() => new[] { "--project", "--profile" };
+static string[] GlobalValueOptions() => new[] { "--project", "--profile", "--profile-file" };
 
 static string[] GlobalFlagOptions() => new[] { "--prefer-cached-inputs" };
 

@@ -2,6 +2,7 @@ using System.Globalization;
 using YamlDotNet.Serialization;
 using YamlDotNet.Serialization.NamingConventions;
 using Translator.Core.Loading;
+using Translator.Core.Mods;
 
 namespace Translator.Cli.Configuration;
 
@@ -16,7 +17,7 @@ internal sealed class TranslationProjectConfig
         ProjectTranslation translation,
         ProjectRuntime runtime,
         ProjectOutput output,
-        IReadOnlyDictionary<string, ProjectProfile> profiles)
+        Dictionary<string, ProjectProfile> profiles)
     {
         SourcePath = sourcePath;
         WorkspaceRoot = workspaceRoot;
@@ -26,7 +27,7 @@ internal sealed class TranslationProjectConfig
         Translation = translation;
         Runtime = runtime;
         Output = output;
-        Profiles = profiles;
+        _profiles = profiles;
     }
 
     public string SourcePath { get; }
@@ -37,7 +38,8 @@ internal sealed class TranslationProjectConfig
     public ProjectTranslation Translation { get; }
     public ProjectRuntime Runtime { get; }
     public ProjectOutput Output { get; }
-    public IReadOnlyDictionary<string, ProjectProfile> Profiles { get; }
+    public IReadOnlyDictionary<string, ProjectProfile> Profiles => _profiles;
+    private readonly Dictionary<string, ProjectProfile> _profiles;
 
     public static TranslationProjectConfig Load(string path)
     {
@@ -117,23 +119,7 @@ internal sealed class TranslationProjectConfig
         var profiles = new Dictionary<string, ProjectProfile>(StringComparer.OrdinalIgnoreCase);
         foreach (var (name, profileDto) in dto.Profiles ?? new Dictionary<string, ProfileDto>())
         {
-            profiles[name] = new ProjectProfile(
-                name,
-                profileDto.Enabled ?? true,
-                ResolveOptionalPath(workspaceRoot, profileDto.CodePul),
-                ResolveOptionalPath(workspaceRoot, profileDto.ModRoot),
-                profileDto.Region,
-                ParseOptionalUInt32(profileDto.ModuleGuestBase, $"profiles.{name}.module_guest_base"),
-                ParseOptionalUInt32(profileDto.ModuleLinkBase, $"profiles.{name}.module_link_base"),
-                ResolveOptionalPath(workspaceRoot, profileDto.Output),
-                profileDto.EnableRetroWfc ?? false,
-                profileDto.RetroWfcPayload,
-                ParseOptionalUInt32(
-                    profileDto.RetroWfcLegacyBootstrapHook,
-                    $"profiles.{name}.retro_wfc_legacy_bootstrap_hook"),
-                profileDto.RequiresGameId,
-                NormalizeHash(profileDto.RequiresDolSha256),
-                ResolveRiivolution(profileDto.Riivolution, name));
+            profiles[name] = BuildProfile(name, profileDto, workspaceRoot, $"profiles.{name}");
         }
 
         var config = new TranslationProjectConfig(
@@ -148,6 +134,109 @@ internal sealed class TranslationProjectConfig
             profiles);
         config.ValidateInputs();
         return config;
+    }
+
+    /// <summary>
+    /// Adds the profile described by a pack descriptor (a YAML file of its own, written next to an
+    /// installed pack), so one project file serves any number of Pulsar packs without being edited.
+    /// The descriptor carries the same keys as a <c>profiles.&lt;name&gt;</c> entry plus <c>id</c>;
+    /// its relative paths resolve against the descriptor's own directory. A descriptor whose id
+    /// names a profile already in the project replaces it.
+    /// </summary>
+    public ProjectProfile AddProfileFile(string path)
+    {
+        var sourcePath = Path.GetFullPath(path);
+        if (!File.Exists(sourcePath))
+        {
+            throw new FileNotFoundException("Pack profile descriptor not found.", sourcePath);
+        }
+
+        // The app keeps its own records in the descriptor too (version, edition, ...); the
+        // translator reads the profile keys and passes over the rest.
+        var deserializer = new DeserializerBuilder()
+            .WithNamingConvention(UnderscoredNamingConvention.Instance)
+            .IgnoreUnmatchedProperties()
+            .Build();
+        var dto = deserializer.Deserialize<ProfileFileDto>(File.ReadAllText(sourcePath))
+            ?? throw new InvalidDataException($"Pack profile descriptor is empty: {sourcePath}");
+        if ((dto.SchemaVersion ?? 1) != 1)
+        {
+            throw new InvalidDataException($"Unsupported pack profile schema_version {dto.SchemaVersion}; expected 1.");
+        }
+
+        var id = Require(dto.Id, "id").Trim();
+        if (!IsValidProfileId(id))
+        {
+            throw new InvalidDataException(
+                $"Pack profile id '{id}' must be lower-case letters, digits and single dashes (e.g. deluxe-x).");
+        }
+        if (string.Equals(id, "base", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidDataException("Pack profile id 'base' is reserved for the unmodded game.");
+        }
+
+        var profile = BuildProfile(id, dto, Path.GetDirectoryName(sourcePath)!, sourcePath);
+        _profiles[id] = profile;
+        return profile;
+    }
+
+    public static bool IsValidProfileId(string id) =>
+        id.Length is > 0 and <= 40 &&
+        id.All(static c => c is (>= 'a' and <= 'z') or (>= '0' and <= '9') or '-') &&
+        !id.StartsWith('-') && !id.EndsWith('-') && !id.Contains("--", StringComparison.Ordinal);
+
+    private static ProjectProfile BuildProfile(string name, ProfileDto profileDto, string baseDirectory, string field)
+    {
+        var product = (profileDto.Product ?? string.Empty).Trim().ToLowerInvariant();
+        if (product.Length > 0 && product is not ("pulsar" or "retro-rewind"))
+        {
+            throw new InvalidDataException($"{field}.product must be 'pulsar' or 'retro-rewind', not '{profileDto.Product}'.");
+        }
+        return new ProjectProfile(
+            name,
+            profileDto.Enabled ?? true,
+            ResolveOptionalPath(baseDirectory, profileDto.CodePul),
+            ResolveOptionalPath(baseDirectory, profileDto.ModRoot),
+            profileDto.Region,
+            ParseOptionalUInt32(profileDto.ModuleGuestBase, $"{field}.module_guest_base"),
+            ParseOptionalUInt32(profileDto.ModuleLinkBase, $"{field}.module_link_base"),
+            ResolveOptionalPath(baseDirectory, profileDto.Output),
+            profileDto.EnableRetroWfc ?? false,
+            profileDto.RetroWfcPayload,
+            ParseOptionalUInt32(
+                profileDto.RetroWfcLegacyBootstrapHook,
+                $"{field}.retro_wfc_legacy_bootstrap_hook"),
+            profileDto.RequiresGameId,
+            NormalizeHash(profileDto.RequiresDolSha256),
+            ResolveRiivolution(profileDto.Riivolution, name),
+            string.IsNullOrWhiteSpace(profileDto.Name) ? null : profileDto.Name.Trim(),
+            product.Length > 0 ? product : (string.Equals(name, "retro-rewind", StringComparison.OrdinalIgnoreCase) ? "retro-rewind" : "pulsar"),
+            string.IsNullOrWhiteSpace(profileDto.OverlayRoot) ? null : profileDto.OverlayRoot.Trim().Replace('\\', '/'),
+            ParseCodeWriteRanges(profileDto.OnlineOnlyCodeWrites, $"{field}.online_only_code_writes"));
+    }
+
+    // "0x800EE3A8" (one word) or "0x800EE3A8+8" (a byte count): ranges of the game's code the pack
+    // rewrites at run time for online play only.
+    private static IReadOnlyList<ModCodeWriteRange> ParseCodeWriteRanges(List<string>? values, string field)
+    {
+        if (values is null || values.Count == 0)
+        {
+            return [];
+        }
+        var ranges = new List<ModCodeWriteRange>();
+        foreach (var raw in values)
+        {
+            var text = (raw ?? string.Empty).Trim();
+            var plus = text.IndexOf('+');
+            var start = ParseUInt32(plus < 0 ? text : text[..plus], null, field);
+            var length = plus < 0 ? 4u : ParseUInt32(text[(plus + 1)..], null, field);
+            if (length == 0 || length > 0x1000 || start < 0x80000000u || (ulong)start + length > 0x81800000ul)
+            {
+                throw new InvalidDataException($"{field}: '{raw}' is not a range of the game's code.");
+            }
+            ranges.Add(new ModCodeWriteRange(start, start + length));
+        }
+        return ranges;
     }
 
     public ProjectProfile? GetProfile(string? name)
@@ -473,8 +562,12 @@ internal sealed class TranslationProjectConfig
         public string? BaseManifest { get; init; }
     }
 
-    private sealed class ProfileDto
+    private class ProfileDto
     {
+        public string? Name { get; init; }
+        public string? Product { get; init; }
+        public string? OverlayRoot { get; init; }
+        public List<string>? OnlineOnlyCodeWrites { get; init; }
         public bool? Enabled { get; init; }
         public string? CodePul { get; init; }
         public string? ModRoot { get; init; }
@@ -488,6 +581,12 @@ internal sealed class TranslationProjectConfig
         public string? RequiresGameId { get; init; }
         public string? RequiresDolSha256 { get; init; }
         public RiivolutionDto? Riivolution { get; init; }
+    }
+
+    private sealed class ProfileFileDto : ProfileDto
+    {
+        public int? SchemaVersion { get; init; }
+        public string? Id { get; init; }
     }
 
     private sealed class RiivolutionDto
@@ -547,7 +646,21 @@ internal sealed record ProjectProfile(
     uint? RetroWfcLegacyBootstrapHook,
     string? RequiresGameId,
     string? RequiresDolSha256,
-    ProjectRiivolution? Riivolution);
+    ProjectRiivolution? Riivolution,
+    // What the player sees ("Retro Rewind", "Mario Kart Wii Deluxe"); the profile name when absent.
+    string? DisplayName = null,
+    // Which runtime product the build becomes: "retro-rewind" keeps upstream's Retro Rewind
+    // behaviour (IsRetroRewind), "pulsar" is a generic Pulsar pack.
+    string Product = "pulsar",
+    // The pack directory the runtime mounts, relative to the game executable; the mod root's own
+    // folder name (upstream's layout, the pack beside the executable) when absent.
+    string? OverlayRoot = null,
+    // Game code the pack rewrites at run time for online play only (login/authentication patches):
+    // the runtime lets those writes reach guest memory instead of stopping the game.
+    IReadOnlyList<ModCodeWriteRange>? OnlineOnlyCodeWrites = null)
+{
+    public string Slug => Name.Replace('-', '_').ToLowerInvariant();
+}
 internal sealed record ProjectRiivolution(
     string Xml,
     IReadOnlyList<ProjectRiivolutionOption> Options);

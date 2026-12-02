@@ -126,11 +126,36 @@ public sealed class ModDataPatchWriterTests
         }
     }
 
+    [Fact]
+    public void ProductRegistrationCarriesTheOnlineOnlyCodeWrites()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "mkw-mod-data-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var cppPath = Path.Combine(root, "cpp", "mod_data_patches.cpp");
+            var product = new ModProductRegistration("deluxe-x", "Mario Kart Wii Deluxe", 0u,
+                [new ModCodeWriteRange(0x800D1518u, 0x800D151Cu), new ModCodeWriteRange(0x800EDE84u, 0x800EDED0u)]);
+            Write(cppPath, new byte[16], null, product: product);
+            var cpp = File.ReadAllText(cppPath);
+            Assert.Contains("RecompMod::RegisterProduct(\"deluxe-x\", \"Mario Kart Wii Deluxe\", 0u);", cpp, StringComparison.Ordinal);
+            Assert.Contains("RecompMod::RegisterOnlineOnlyCodeWrite(0x800D1518u, 0x800D151Cu);", cpp, StringComparison.Ordinal);
+            Assert.Contains("RecompMod::RegisterOnlineOnlyCodeWrite(0x800EDE84u, 0x800EDED0u);", cpp, StringComparison.Ordinal);
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+            {
+                Directory.Delete(root, recursive: true);
+            }
+        }
+    }
+
     private static void Write(
         string path,
         byte[] moduleImage,
         byte[]? digest,
-        string? publishedBlobDirectory = null)
+        string? publishedBlobDirectory = null,
+        ModProductRegistration? product = null)
     {
         var plan = new KamekPatchPlan { ModuleGuestBase = 0x81700000u, Classifications = [] };
         var manifest = new BaseManifest("test", 1, "RMCP01", "P", "hash", 0, [], [], "ranges.json");
@@ -148,6 +173,7 @@ public sealed class ModDataPatchWriterTests
             0x81700000u,
             0x81700000u,
             false,
-            publishedBlobDirectory: publishedBlobDirectory);
+            publishedBlobDirectory: publishedBlobDirectory,
+            product: product);
     }
 }

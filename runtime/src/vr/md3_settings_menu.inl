@@ -939,9 +939,11 @@ Md3Tab Md3SystemTab(bool desktop) {
     return tab;
 }
 
+#include "vr/md3_mods_tab.inl"
+
 std::vector<Md3Tab> BuildMd3Tabs(Md3Surface& surface, bool desktop) {
     std::vector<Md3Tab> tabs;
-    tabs.reserve(8);
+    tabs.reserve(9);
     tabs.push_back(Md3RaceTab(desktop));
     tabs.push_back(Md3DioramaTab());
     tabs.push_back(Md3FirstPersonTab());
@@ -950,6 +952,7 @@ std::vector<Md3Tab> BuildMd3Tabs(Md3Surface& surface, bool desktop) {
     tabs.push_back(Md3DisplayTab());
     tabs.push_back(Md3AudioTab(desktop));
     tabs.push_back(Md3SystemTab(desktop));
+    tabs.push_back(Md3ModsTab());
     return tabs;
 }
 
@@ -1556,7 +1559,7 @@ void RunMd3Render(const std::string& dir) {
                               "06-display", "07-audio", "08-system"};
     g_md3RaceOverride = 1;
     auto tabs = BuildMd3Tabs(surface, false);
-    for (int t = 0; t < static_cast<int>(tabs.size()); ++t) Md3WritePage(dir + "/" + names[t] + ".ppm", tabs, t, header);
+    for (int t = 0; t < static_cast<int>(std::min(tabs.size(), std::size(names))); ++t) Md3WritePage(dir + "/" + names[t] + ".ppm", tabs, t, header);
     g_md3RaceOverride = 0;
     Md3WritePage(dir + "/02b-diorama-menus.ppm", BuildMd3Tabs(surface, false), 1, header);
     g_md3RaceOverride = 1;
@@ -1625,6 +1628,7 @@ void RunMd3Render(const std::string& dir) {
     for (int i = 0; i < 42; ++i) g_md3Edit.edit.Update(0, 0.1f, false); // into the countdown
     Md3WritePage(dir + "/12c-edit-controls-wii-remote-listening.ppm", BuildMd3EditPage(), 0, Md3EditHeader());
     g_md3Edit = {};
+    RunMd3ModsRender(dir, header);
     RT_LOG(RT_TAG_RUNTIME) << "menu render: pages written to " << dir << std::endl;
 }
 

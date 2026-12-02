@@ -1,0 +1,71 @@
+#pragma once
+// The Mods page's data and actions (the md3 Mods tab, vr/md3_mods_tab.inl). The work itself is done by
+// frame/mods/kartframe_mods.py (KARTFRAME_MODS_TOOL, set by kartframe.sh): downloads, checks and pack builds
+// run there, detached from the game. The game reads what it writes: $KARTFRAME_HOME/mods/status.toml and,
+// while a job runs, mods/<id>/progress ("<percent> <stage> <text>").
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace kf::mods {
+
+struct Edition {
+    std::string id, name, tooltip, format, version;
+    uint64_t size = 0;
+    bool direct = false; ///< KartFrame can download it (else: a link and Add from file)
+};
+
+struct Pack {
+    std::string id, name;
+    std::string state;   ///< none, installed, working, failed
+    std::string edition; ///< the installed edition
+    std::string version; ///< the installed version
+    std::string error, link;
+    std::string linkLabel; ///< the link's button ("Get from the Deluxe Discord")
+    bool update = false;   ///< the catalogue has a newer release of the installed edition
+    std::vector<Edition> editions;
+    bool working = false; ///< a job runs now (mods/<id>/job.json)
+    int percent = 0;
+    std::string stage, text; ///< the progress line
+};
+
+struct Status {
+    bool available = false;      ///< $KARTFRAME_HOME/mods/status.toml is there (kartframe.sh writes it)
+    std::string selected = "base"; ///< what starts next (mods/selected)
+    std::vector<Pack> packs;
+    uint64_t generation = 0; ///< changes whenever anything shown changed
+};
+
+/// The current view: status.toml and the progress of running jobs, re-read at most twice a second.
+const Status& Current();
+/// Re-read on the next Current().
+void Invalidate();
+
+/// The id of the game that is running ("base", "retro-rewind", "deluxe-x").
+std::string RunningId();
+
+/// Starts the helper with these arguments (install <id> --edition E, add <id> <file>, update, remove,
+/// cancel), detached. False when there is no helper.
+bool RunHelper(const std::vector<std::string>& args);
+
+/// Files the player may add: their Downloads folder and $KARTFRAME_HOME/mods/incoming (zips, disc
+/// images, and folders that hold a riivolution/ folder), newest first.
+struct Candidate {
+    std::string path, name;
+    uint64_t size = 0;
+    bool folder = false;
+};
+std::vector<Candidate> FileCandidates();
+
+/// Writes mods/selected (kartframe.sh starts that game next). False when it could not.
+bool WriteSelection(const std::string& id);
+
+/// Opens a page the catalogue names: in Steam's browser when the game runs under Steam, else the
+/// desktop's. Only links of the current status are opened.
+bool OpenLink(const std::string& url);
+
+/// "5.6 GB", "940 MB".
+std::string SizeText(uint64_t bytes);
+
+} // namespace kf::mods

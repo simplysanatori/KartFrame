@@ -4,6 +4,7 @@
 #include <cstdlib>
 #include <iomanip>
 #include <iostream>
+#include <deque>
 #include <mutex>
 #include <optional>
 #include <sstream>
@@ -327,6 +328,57 @@ const std::vector<RiivolutionOptionSelection>& RiivolutionOptionSelections() {
     return RiivolutionSelections();
 }
 
+namespace {
+struct CodeWriteRange {
+    uint32_t start;
+    uint32_t end;
+    std::atomic<bool> logged{false};
+    CodeWriteRange(uint32_t s, uint32_t e) : start(s), end(e) {}
+};
+// Filled by static initializers before main, read-only afterwards.
+std::deque<CodeWriteRange>& OnlineOnlyCodeWrites() {
+    static std::deque<CodeWriteRange> ranges;
+    return ranges;
+}
+
+bool IsOnlineOnlyCodeWrite(uint32_t address, size_t length) {
+    const uint64_t end = static_cast<uint64_t>(address) + length;
+    for (auto& range : OnlineOnlyCodeWrites()) {
+        if (address >= range.start && end <= range.end) {
+            if (!range.logged.exchange(true)) {
+                RT_LOG(RT_TAG_MOD) << "pack wrote game code at 0x" << std::hex << std::uppercase << address << std::dec
+                                   << " (online only): kept in memory, the translated code is unchanged" << std::endl;
+            }
+            return true;
+        }
+    }
+    return false;
+}
+
+std::optional<ProductRegistration>& ProductSlot() {
+    static std::optional<ProductRegistration> product;
+    return product;
+}
+} // namespace
+
+void RegisterProduct(const char* id, const char* displayName, unsigned int flags) {
+    if (!id || id[0] == '\0') {
+        return;
+    }
+    std::lock_guard<std::mutex> lock(ModMutex());
+    ProductSlot() = ProductRegistration{id, (displayName && displayName[0]) ? displayName : id, flags};
+}
+
+void RegisterOnlineOnlyCodeWrite(uint32_t start, uint32_t end) {
+    if (end > start) OnlineOnlyCodeWrites().emplace_back(start, end);
+}
+
+const ProductRegistration* RegisteredProduct() noexcept {
+    // Written only by static initializers of the translated mod, before main.
+    const auto& product = ProductSlot();
+    return product ? &*product : nullptr;
+}
+
 void RegisterMemoryReservation(uint32_t start, uint32_t end, std::string name) {
     if (end <= start) {
         return;
@@ -393,7 +445,7 @@ bool HandleExecutableWrite(uint32_t address, size_t length, uint64_t value) {
         return false;
     }
 
-    if (IsKnownBaseRelLoaderWrite(*hit)) {
+    if (IsKnownBaseRelLoaderWrite(*hit) || IsOnlineOnlyCodeWrite(address, length)) {
         return false;
     }
 

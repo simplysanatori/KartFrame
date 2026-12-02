@@ -48,6 +48,7 @@ First person / Motion detail: vr.first_person_motion_level
 First person / Seat: vr.first_person_seat
 First person / View rotation: vr.first_person_rotation
 First person / World scale: vr.first_person_units_per_meter
+Mods / Deluxe Edition: mods.edition_deluxe_x
 Race / Default camera: vr.default_camera
 Race / HUD on a screen: vr.hud_virtual_screen
 Race / HUD on left hand: vr.hand_hud

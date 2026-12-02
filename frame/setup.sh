@@ -7,6 +7,9 @@
 #   setup.sh translate <assets> <outdir>   translator pipeline -> <outdir>/{generated,build/base}
 #   setup.sh build                         compile the translation against the kit, link kartframe, install
 #   setup.sh status                        what is done
+#   setup.sh --profile <id> [<descriptor>] build a Pulsar pack (the Mods page): $KARTFRAME_HOME/mods/<id>/{build,bin}
+#                                          from its pack descriptor (default mods/<id>/profile.yml); needs the
+#                                          extracted game and the kit; resumable like the base build
 #
 # Steps of `setup.sh <iso>` (about 20 minutes unattended, mostly the compile):
 #   1. extract    nodtool verifies RMCP01 and the main.dol / StaticR.rel hashes; -> $KARTFRAME_HOME/game
@@ -25,6 +28,7 @@
 #   KARTFRAME_CACHE       downloads (default ~/.cache/kartframe)
 #   KARTFRAME_JOBS        parallel shard compiles (default 3, fewer when RAM is short)
 #   KARTFRAME_THREADS     translator threads (default nproc)
+#   KARTFRAME_PROGRESS    file to keep "<percent> <stage> <text>" in while a pack builds (the Mods page reads it)
 set -euo pipefail
 
 NODTOOL_VERSION=v2.0.0-alpha.10   # the version upstream's NodToolProvider.cs pins
@@ -54,6 +58,12 @@ step() { printf '[setup] %s\n' "$*"; }
 sha256_of() { sha256sum "$1" | awk '{print $1}'; }
 now() { date +%s.%N; }
 elapsed() { awk -v a="$1" -v b="$(now)" 'BEGIN{printf "%.1fs", b-a}'; }
+# progress <percent> <stage> <text...>: one line, replaced atomically, when KARTFRAME_PROGRESS is set.
+progress() {
+    [[ -n ${KARTFRAME_PROGRESS:-} ]] || return 0
+    local pct=$1 stage=$2; shift 2
+    printf '%s %s %s\n' "$pct" "$stage" "$*" > "$KARTFRAME_PROGRESS.tmp" && mv -f "$KARTFRAME_PROGRESS.tmp" "$KARTFRAME_PROGRESS"
+}
 
 # sha256 pin for inputs.<dol|rel> in recomp.yml
 pin() {
@@ -210,10 +220,13 @@ default_jobs() {
 }
 
 cmd_build() {
-    [[ $# -eq 0 ]] || fail "usage: setup.sh build"
+    local id="" slug="" dest=$home/bin
+    if [[ ${1:-} == --profile ]]; then id=${2:?usage: setup.sh build [--profile <id>]}; shift 2; fi
+    [[ $# -eq 0 ]] || fail "usage: setup.sh build [--profile <id>]"
     local kit tc fp jobs out bld t0 t1 tr
     kit=$(kit_dir) || fail "no kit at ${KARTFRAME_KIT:-$here/kit} (set KARTFRAME_KIT)"
     out=$home/build
+    if [[ -n $id ]]; then out=$home/mods/$id/build; dest=$home/mods/$id/bin; slug=${id//-/_}; fi
     [[ -f $out/generated/build_shards/shards.cmake ]] || fail "no translation in $out (run setup.sh translate first)"
     tc=$(toolchain_root)
     t0=$(now)
@@ -224,22 +237,27 @@ cmd_build() {
     step "build: kit ${fp:0:12}, toolchain $("$tc/bin/clang++" --version | sed -n 's/.*version \(\S*\).*/\1/p'), $jobs parallel compiles"
     mkdir -p "$bld"
     "$tc/bin/cmake" -DKIT="$kit" -DWORKSPACE="$out" -DBUILD="$bld" -DTOOLCHAIN="$tc" -DJOBS="$jobs" \
+        ${slug:+-DPROFILE="$slug"} \
         -P "$kit/kitbuild.cmake" > "$bld/kitbuild.log" 2>&1 || { cat "$bld/kitbuild.log" >&2; fail "kitbuild.cmake failed"; }
     t1=$(now)
-    nice -n 5 "$tc/bin/ninja" -C "$bld" -j"$jobs" 2>&1 | tee "$bld/ninja.log" | awk '
-        /^\[[0-9]+\/[0-9]+\]/ { n++; if (n % 10 == 0 || /LINK|PCH/) print "[setup] " $1 " " $2 " " $3; fflush() ; next }
+    # The compile is most of a pack build: 40-99 % of the Mods page's progress row.
+    nice -n 5 "$tc/bin/ninja" -C "$bld" -j"$jobs" 2>&1 | tee "$bld/ninja.log" | awk -v pf="${KARTFRAME_PROGRESS:-}" '
+        /^\[[0-9]+\/[0-9]+\]/ {
+            n++; split(substr($1, 2), f, "/"); sub(/\]$/, "", f[2])
+            if (pf != "" && f[2] > 0) { printf "%d compile Building · %s of %s\n", 40 + int(59 * f[1] / f[2]), f[1], f[2] > (pf ".tmp"); close(pf ".tmp"); system("mv -f \"" pf ".tmp\" \"" pf "\"") }
+            if (n % 10 == 0 || /LINK|PCH/) print "[setup] " $1 " " $2 " " $3; fflush() ; next }
         { print }' || fail "compile or link failed; the log is $bld/ninja.log (rerun setup.sh to resume)"
     [[ -x $bld/kartframe ]] || fail "no kartframe was produced; see $bld/ninja.log"
     step "compile and link: $(elapsed "$t1")"
 
     # Install: the binary, what the game wants beside it, and the record of which kit it was built for.
-    mkdir -p "$home/bin"
-    cp -f "$bld/kartframe" "$home/bin/kartframe.new" && mv -f "$home/bin/kartframe.new" "$home/bin/kartframe"
+    mkdir -p "$dest"
+    cp -f "$bld/kartframe" "$dest/kartframe.new" && mv -f "$dest/kartframe.new" "$dest/kartframe"
     local r
     for r in "$kit"/resources/*; do
-        rm -rf "${home:?}/bin/$(basename "$r")"; cp -a "$r" "$home/bin/"
+        rm -rf "${dest:?}/$(basename "$r")"; cp -a "$r" "$dest/"
     done
-    printf '%s\n' "$fp" > "$home/bin/kartframe.fingerprint"
+    printf '%s\n' "$fp" > "$dest/kartframe.fingerprint"
     tr=$(translator_bin)
     {
         echo "kit_fingerprint=$fp"
@@ -248,9 +266,110 @@ cmd_build() {
         echo "game_id=$(sed -n 's/^game_id=//p' "$home/game/.complete" 2>/dev/null)"
         echo "jobs=$jobs"
         echo "built=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-        echo "binary_sha256=$(sha256_of "$home/bin/kartframe")"
-    } > "$home/bin/kartframe.build.txt"
-    step "build done in $(elapsed "$t0"): $home/bin/kartframe"
+        echo "binary_sha256=$(sha256_of "$dest/kartframe")"
+        if [[ -n $id ]]; then
+            echo "profile=$id"
+            echo "code_pul_sha256=$(cat "$out/code_pul.sha256" 2>/dev/null)"
+            echo "descriptor_sha256=$(cat "$out/descriptor.sha256" 2>/dev/null)"
+        fi
+    } > "$dest/kartframe.build.txt"
+    step "build done in $(elapsed "$t0"): $dest/kartframe"
+}
+
+# ---- Pulsar packs ---------------------------------------------------------------------------------
+# A pack's build tree is a workspace of its own (mods/<id>/build), laid out like the base one: the base
+# translation in it knows the pack's patched addresses (translate-recursive --profile-file), which a
+# base tree made without the pack never does, so the base install's translation cannot stand in for it.
+# Within a pack, a new Code.pul that patches the same translated functions (an update, another
+# edition of the same pack) keeps that base translation (check-base-mod-awareness) and only the
+# pack's own code is translated again.
+
+# yaml_value <file> <key>: a top-level scalar of the pack descriptor
+yaml_value() { sed -n "s/^$2:[[:space:]]*\"\{0,1\}\([^\"]*\)\"\{0,1\}[[:space:]]*$/\1/p" "$1" | head -n1; }
+
+cmd_translate_pack() {
+    [[ $# -eq 2 ]] || fail "usage: setup.sh translate-pack <id> <descriptor>"
+    local id=$1 desc mdir out tr threads t0 t1 entry slug
+    desc=$(cd "$(dirname "$2")" && pwd)/$(basename "$2")
+    [[ $(yaml_value "$desc" id) == "$id" ]] || fail "$desc does not describe pack '$id'"
+    slug=${id//-/_}
+    mdir=$home/mods/$id; out=$mdir/build
+    [[ -f $home/game/main.dol && -f $home/game/StaticR.rel ]] || fail "extract the game first (setup.sh <iso>)"
+    tr=$(translator_bin)
+    threads=${KARTFRAME_THREADS:-$(nproc)}
+    mkdir -p "$out"
+    rm -f "$out/projects" "$out/Assets" "$out/runtime"
+    local ws; ws=$(workspace_src)
+    ln -s "$ws/projects" "$out/projects"
+    ln -s "$home/game" "$out/Assets"
+    ln -s "$ws/runtime" "$out/runtime"
+    local gen=$out/generated functions=$out/generated/functions meta=$out/generated/base_translation_output.json
+    local basedir=$out/build/base project=$out/projects/mkwii/recomp.yml modout=$out/build/mods/${slug}_full_cpp
+    local code_pul key
+    code_pul=$(dirname "$desc")/$(yaml_value "$desc" code_pul)
+    [[ -f $code_pul ]] || fail "the pack has no Code.pul at $code_pul"
+    entry=$(awk '/^translation:/{t=1} t && /^[[:space:]]*-[[:space:]]*0[xX][0-9a-fA-F]+[[:space:]]*$/{gsub(/[[:space:]-]/,""); print; exit}' "$recomp")
+    key=$(printf '%s\n%s\n%s\n' "$(sha256_of "$tr")" "$(sha256_of "$home/game/.complete")" "$(sha256_of "$recomp")" | sha256sum | awk '{print $1}')
+
+    t0=$(now); t1=$t0
+    if [[ -f $out/translate-base.key && $(cat "$out/translate-base.key") == "$key" && -f $meta && -d $basedir ]] &&
+       "$tr" check-base-mod-awareness --project "$project" --profile-file "$desc" --translation-output-metadata "$meta" >/dev/null; then
+        step "base translation: kept (the pack patches the same translated functions)"
+    else
+        progress 2 translate "Translating the game for the pack"
+        rm -rf "$gen" "$out/build" "$out/translate-base.key"
+        mkdir -p "$gen" "$basedir"
+        step "translate-recursive $entry (aware of $id)"
+        "$tr" translate-recursive "$entry" --project "$project" --profile-file "$desc" --outdir "$functions" \
+            --output-metadata "$meta" --production-source-bundle "$gen/base_translation_sources.bin" \
+            --no-function-files --prune-stale --threads "$threads"
+        step "translate-recursive: $(elapsed "$t1")"; t1=$(now)
+        "$tr" emit-base-manifest --project "$project" --out "$basedir" \
+            --functions-dir "$functions" --translation-output-metadata "$meta" --region P
+        printf '%s\n' "$key" > "$out/translate-base.key"
+    fi
+    progress 25 translate "Translating the pack's code"
+    "$tr" translate-mod --project "$project" --profile-file "$desc" \
+        --base-manifest "$basedir/$(awk '$1 == "base_manifest_stem:" {print $2; exit}' "$recomp")_manifest.json" \
+        --base-translation-output-metadata "$meta" --out "$modout" --emit-cpp --target-os linux --threads "$threads"
+    step "translate-mod: $(elapsed "$t1")"; t1=$(now)
+    progress 35 translate "Preparing the build"
+    "$tr" generate-data-init --project "$project" --target-os linux
+    "$tr" emit-build-shards --project "$project" --profile-file "$desc" --base-metadata "$meta" \
+        --base-functions-dir "$functions" --native-source-dir "$out/runtime/src" --out "$gen/build_shards" \
+        --resolved-profile "$modout/resolved_dispatch_profile.json" --mod-cpp-dir "$modout/cpp"
+    sha256_of "$code_pul" > "$out/code_pul.sha256"
+    sha256_of "$desc" > "$out/descriptor.sha256"
+    step "pack translate done in $(elapsed "$t0"): $out"
+}
+
+cmd_pack() {
+    [[ $# -ge 1 && $# -le 2 ]] || fail "usage: setup.sh --profile <id> [<descriptor>]"
+    local id=$1 desc=${2:-$home/mods/$1/profile.yml} t0 kit fp
+    [[ $id =~ ^[a-z0-9]+(-[a-z0-9]+)*$ ]] || fail "'$id' is not a pack id"
+    [[ -f $desc ]] || fail "no pack descriptor at $desc"
+    kit=$(kit_dir) || fail "no kit at ${KARTFRAME_KIT:-$here/kit} (set KARTFRAME_KIT)"
+    fp=$(verify_kit "$kit")
+    t0=$(now)
+    step "pack $id (kit ${fp:0:12})"
+    local out=$home/mods/$id/build bin=$home/mods/$id/bin
+    local want; want=$(printf '%s\n%s\n%s\n' "$(sha256_of "$(translator_bin)")" "$(sha256_of "$desc")" "$fp" | sha256sum | awk '{print $1}')
+    if [[ -f $out/translate.done && $(cat "$out/translate.done") == "$want" &&
+          $(cat "$out/code_pul.sha256" 2>/dev/null) == "$(sha256_of "$(dirname "$desc")/$(yaml_value "$desc" code_pul)" 2>/dev/null)" ]]; then
+        step "translate: already done for this pack, kit and translator"
+    else
+        rm -f "$out/translate.done"
+        cmd_translate_pack "$id" "$desc"
+        printf '%s\n' "$want" > "$out/translate.done"
+    fi
+    if [[ -x $bin/kartframe && $(cat "$bin/kartframe.fingerprint" 2>/dev/null) == "$fp" && $bin/kartframe -nt $out/translate.done ]]; then
+        step "build: already done"
+    else
+        progress 40 compile "Building"
+        cmd_build --profile "$id"
+    fi
+    progress 100 done "Ready"
+    step "pack $id finished in $(elapsed "$t0"): $bin/kartframe"
 }
 
 # portable.txt keeps the game's own data (Config.toml, NAND, Cache, Logs) under $home/UserData; the
@@ -323,8 +442,10 @@ case "${1:-}" in
     extract)   shift; cmd_extract "$@" ;;
     translate) shift; cmd_translate "$@" ;;
     build)     shift; cmd_build "$@" ;;
+    translate-pack) shift; cmd_translate_pack "$@" ;;
+    --profile) shift; cmd_pack "$@" ;;
     status)    cmd_status ;;
     seed)      cmd_seed ;;
-    ""|-h|--help) sed -n '2,29p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+    ""|-h|--help) sed -n '2,31p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
     *)         cmd_all "$@" ;;
 esac

@@ -21,8 +21,18 @@
 
 namespace kf::md3 {
 
+/// A trailing button of an Item row.
+struct RowAction {
+    std::string label;
+    char32_t icon = 0;
+    ButtonStyle style = ButtonStyle::Tonal;
+    std::string tooltip; ///< over the button while the pointer is on it
+    bool enabled = true;
+    std::function<void()> action;
+};
+
 struct Row {
-    enum class Kind { Section, Switch, Slider, Segmented, Menu, Button, Text, Custom };
+    enum class Kind { Section, Switch, Slider, Segmented, Menu, Button, Text, Custom, Item };
     Kind kind = Kind::Text;
     std::string label;
     std::string support; ///< a supporting line under the label (may be empty)
@@ -40,6 +50,7 @@ struct Row {
     std::function<std::string(float)> format;
     // Segmented, Menu
     std::vector<std::string> options;
+    std::vector<std::string> option_tooltips; ///< Menu: a tooltip per option, beside the open menu (may be empty)
     std::function<int()> get_index;
     std::function<void(int)> set_index;
     // Button
@@ -48,6 +59,11 @@ struct Row {
     char32_t icon = 0;
     // Section: a collapsible one hides the rows after it, up to the next section, while closed.
     bool* expanded = nullptr;
+    // Item: a list item (as Azahar VR's CTGP-7 row): the label and `support` (its status) on the
+    // left, `actions` right-aligned on the same line (40 dp, 8 dp apart, the text ending 24 dp
+    // before the first); `support_error` draws the status in the error colour.
+    std::vector<RowAction> actions;
+    bool support_error = false;
     // Custom: `height` dp drawn by `draw` (the controller guide); `support` holds what it shows, so
     // a change redraws it.
     float height = 0.0f;
@@ -65,6 +81,10 @@ struct Row {
     std::function<void(int)> click;
     std::function<void(Kit&, const Rect&, int hover, int held)> draw_hits;
 };
+
+/// A Material 3 linear progress row (24 dp, a Custom row): the indicator, a 4 dp gap, the track, the
+/// stop dot, and the percentage as text after it. Never without a number: below 0 shows 0%.
+Row ProgressRow(int percent);
 
 struct Tab {
     std::string label;
@@ -136,6 +156,8 @@ private:
     Rect HeaderButton(const std::vector<Row>& header, int i) const;
     Rect RailItem(int i, int count) const;
     float SliderT(const Row& row, float value) const;
+    /// An Item row's buttons in `box`, in the order of its actions (laid out right to left).
+    std::vector<Rect> ItemButtons(const Row& row, const Rect& box) const;
     float SliderValue(const Row& row, const Rect& control, float x_dp) const;
     void Draw(const std::vector<Tab>& tabs, const std::vector<Row>& header,
               const std::vector<RowBox>& rows, const Item& hover);
@@ -153,6 +175,7 @@ private:
     int drag_row = -1; ///< a slider being dragged
     int open_menu = -1; ///< the row whose drop-down menu is open
     int tip_row = -1;   ///< the row whose tooltip shows
+    int tip_action = -1; ///< an Item row's button whose tooltip shows (else the row's)
     int focus_row = -1; ///< the row last pressed: thumbstick steps go to it when the pointer is off the rows
     std::string last_signature;
     mutable float rail_w = 96.0f; ///< the rail's width: none for a single page (a dialog)

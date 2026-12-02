@@ -19,6 +19,7 @@
 #include <algorithm>
 #include <cctype>
 #include <fstream>
+#include <iterator>
 #include <iostream>
 #include <mutex>
 #include <sstream>
@@ -158,17 +159,38 @@ struct RiivoXmlSet {
     std::vector<fs::path> xmlFiles;
 };
 
+// Where a pinned XML's absolute external paths resolve: the overlay root when the XML is
+// <root>/riivolution/<name>.xml (the root is an SD card image), else the root's parent (the root
+// is a pack folder on the card, upstream's Retro Rewind layout).
+fs::path RiivoSdRootForConfiguredXml(const fs::path& overlayRoot, const fs::path& packRelativeXml) {
+    const fs::path relative = packRelativeXml.lexically_normal();
+    auto first = relative.begin();
+    if (first != relative.end() && std::next(first) != relative.end() &&
+        std::next(std::next(first)) == relative.end()) {
+        std::string head = RiivoGenericText(*first);
+        std::transform(head.begin(), head.end(), head.begin(),
+                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        if (head == "riivolution") {
+            return overlayRoot;
+        }
+    }
+    return overlayRoot.parent_path();
+}
+
 std::optional<RiivoXmlSet> RiivoFindXmls(const fs::path& overlayRoot) {
     std::error_code ec;
 
     // Distribution-pinned XML from recomp.yml: a path relative to the pack
     // folder. The pack folder sits inside the virtual SD root (e.g.
     // <sd>/RetroRewind6), so externals resolve against the root's parent.
+    // A pack whose XML sits in Riivolution's own place, <sd>/riivolution/x.xml
+    // (Mario Kart Wii Deluxe), is mounted at the SD root itself.
     const std::string& configured = RecompMod::RiivolutionXml();
     if (!configured.empty()) {
         const fs::path configuredXml = overlayRoot / PathFromUtf8(configured);
         if (fs::is_regular_file(configuredXml, ec)) {
-            return RiivoXmlSet{overlayRoot.parent_path(), {configuredXml}};
+            return RiivoXmlSet{RiivoSdRootForConfiguredXml(overlayRoot, PathFromUtf8(configured)),
+                               {configuredXml}};
         }
     }
 

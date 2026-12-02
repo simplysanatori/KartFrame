@@ -60,8 +60,9 @@ std::string Lower(std::string_view text) {
     return RuntimeHle::Lower(text);
 }
 
+// Retro WFC's server conventions: Retro Rewind, or another pack built with a Retro WFC payload.
 bool RetroRewindProfileActive() {
-    return RuntimeProduct::IsRetroRewind();
+    return RuntimeProduct::UsesRetroWfc();
 }
 
 bool StartsWith(std::string_view text, std::string_view prefix) {

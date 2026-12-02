@@ -12,7 +12,7 @@
 #
 # The tarball has no top level folder: kit/, toolchain/, translator/, setup.sh, kartframe.sh,
 # install.sh, uninstall.sh, collect-logs.sh, steam-cef.py, art/ (art.py, logo, icon, set/), frame-controller-models.py,
-# Config.frame.toml, tools/{vrtiming.py,session-report.py,crash-report.py}, VERSION, README.md, AGENTS.md, docs/,
+# Config.frame.toml, tools/{vrtiming.py,session-report.py,crash-report.py}, mods/{kartframe_mods.py,catalog.json}, VERSION, README.md, AGENTS.md, docs/,
 # LICENSE, THIRD-PARTY-NOTICES.md, licenses/, and tools/sentry-dsn when there is a Sentry DSN (frame/sentry-dsn.sh:
 # KARTFRAME_SENTRY_DSN or ~/.config/kartframe-dev/sentry-dsn; without one the release has no Send Report).
 # frame/install.sh unpacks it into the program folder.
@@ -51,6 +51,7 @@ done
 for f in README.md AGENTS.md LICENSE THIRD-PARTY-NOTICES.md docs/RELEASE_NOTES_1.0.0.md docs/CHANGELOG.md docs/TECHNICAL_NOTES.md docs/USER_GUIDE.md \
          frame/setup.sh frame/kartframe.sh frame/install.sh frame/uninstall.sh frame/collect-logs.sh frame/steam-cef.py \
          frame/frame-controller-models.py frame/Config.frame.toml frame/art/art.py frame/art/logo.png frame/art/icon-512.png frame/art/CREDITS.md frame/art/set/p.png frame/art/set/wide.png frame/art/set/hero.png frame/tools/vrtiming.py frame/tools/session-report.py frame/tools/crash-report.py frame/sentry-dsn.sh \
+         frame/mods/kartframe_mods.py frame/mods/catalog.json \
          frame/boundary-check.sh frame/release-allowlist.txt frame/tools/privacy-check.sh; do
     [[ -f $repo/$f ]] || fail "missing $f"
 done
@@ -83,6 +84,8 @@ install -m 0755 "$here/art/art.py" "$stage/art/art.py"
 install -m 0644 "$here/art/logo.png" "$here/art/icon-512.png" "$here/art/CREDITS.md" "$stage/art/"
 install -m 0644 "$here"/art/set/*.png "$stage/art/set/"
 install -m 0644 "$here/tools/vrtiming.py" "$here/tools/session-report.py" "$here/tools/crash-report.py" "$stage/tools/"
+mkdir -p "$stage/mods"
+install -m 0644 "$here/mods/kartframe_mods.py" "$here/mods/catalog.json" "$stage/mods/"
 printf '%s\n' "$VERSION" > "$stage/VERSION"
 . "$here/sentry-dsn.sh"
 [[ -z $KARTFRAME_SENTRY_DSN ]] || printf '%s\n' "$KARTFRAME_SENTRY_DSN" > "$stage/tools/sentry-dsn"

@@ -27,7 +27,8 @@ public static class ModDataPatchWriter
         string? publishedBlobDirectory = null,
         string? riivolutionXml = null,
         IReadOnlyList<ModRiivolutionOption>? riivolutionOptions = null,
-        AssemblyTargetOs? targetOs = null)
+        AssemblyTargetOs? targetOs = null,
+        ModProductRegistration? product = null)
     {
         var blobAssemblyPath = Path.Combine(
             Path.GetDirectoryName(path) ?? ".",
@@ -189,6 +190,15 @@ public static class ModDataPatchWriter
         if (emitRetroWfcInitializer)
         {
             sb.AppendLine("        RecompMod::RegisterPostRelInitializer(&RunRetroWfcInitializer);");
+        }
+        if (product is not null)
+        {
+            sb.AppendLine(
+                $"        RecompMod::RegisterProduct(\"{EscapeCxxStringLiteral(product.Id)}\", \"{EscapeCxxStringLiteral(product.DisplayName)}\", {product.Flags}u);");
+            foreach (var range in product.OnlineOnlyCodeWrites ?? [])
+            {
+                sb.AppendLine($"        RecompMod::RegisterOnlineOnlyCodeWrite(0x{range.Start:X8}u, 0x{range.End:X8}u);");
+            }
         }
         foreach (var root in dvdOverlayRoots)
         {

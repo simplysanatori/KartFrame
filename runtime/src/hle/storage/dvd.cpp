@@ -831,6 +831,12 @@ extern "C" void DVDInit_8015EA1C()
     ScanDirectory(rootPath / "sys", "/sys/");
 
     const auto& overlays = RuntimeRiivolution::Overlays();
+    if (overlays.empty() && RuntimeProduct::IsModded() && !RuntimeProduct::IsRetroRewind()) {
+        RT_LOG(RT_TAG_DVD) << "WARNING: no overlay root was found for "
+                     << RuntimeProduct::Active().displayName
+                     << ". The pack's files will not apply; reinstall it from the Mods page."
+                  << std::endl;
+    }
     if (overlays.empty() && RuntimeProduct::IsRetroRewind()) {
         RT_LOG(RT_TAG_DVD) << "WARNING: no Retro Rewind overlay root was found. "
                      "File replacements (menu archives, karts, drivers, courses) will not apply "

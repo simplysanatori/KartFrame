@@ -87,6 +87,26 @@ void RegisterRiivolutionOption(const char* sectionName, const char* optionName, 
 const std::string& RiivolutionXml();
 const std::vector<RiivolutionOptionSelection>& RiivolutionOptionSelections();
 
+// What the translated pack calls itself, emitted by translate-mod from the profile (recomp.yml or a
+// pack descriptor). The product provider (src/product/base_product.cpp) reads it back, so one
+// prebuilt provider serves the base game and every pack. Flags as ModProductRegistration in the
+// translator: kProductRetroRewind keeps upstream's Retro Rewind behaviour, kProductRetroWfc marks a
+// pack built with a Retro WFC payload.
+inline constexpr unsigned int kProductRetroRewind = 1u;
+inline constexpr unsigned int kProductRetroWfc = 2u;
+struct ProductRegistration {
+    std::string id;
+    std::string displayName;
+    unsigned int flags = 0;
+};
+void RegisterProduct(const char* id, const char* displayName, unsigned int flags);
+// Null when no pack registered one (the base game, or a mod translated without a profile).
+const ProductRegistration* RegisteredProduct() noexcept;
+// Game code [start, end) the pack rewrites at run time for online play only (its pack descriptor's
+// online_only_code_writes). Translated code never reads those words, so the write only reaches guest
+// memory: it is let through (logged once) instead of stopping the game, and the patch does not apply.
+void RegisterOnlineOnlyCodeWrite(uint32_t start, uint32_t end);
+
 void RegisterMemoryReservation(uint32_t start, uint32_t end, std::string name);
 const std::vector<MemoryReservation>& MemoryReservations();
 
