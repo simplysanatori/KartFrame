@@ -1192,10 +1192,11 @@ private:
     void ApplyGraphicsRequirements(AuroraConfig& aurora_config) {
         aurora_config.desiredBackend = kRequiredAuroraBackend;
         aurora_config.xrInterop = true;
-        // Foveated rendering: fragment density maps are decided with the device. They put a flag on
-        // every render pipeline (aurora-main/patches/dawn), so they are asked for only when foveation
-        // may be used. On the Frame and Linux: whenever the headset's runtime enabled eye gaze, so the
-        // Display tab's level applies live, Off included (KARTFRAME_FDM=0|1 overrides, webgpu/gpu.cpp).
+        // Foveated rendering: a shading rate attachment, else fragment density maps, is decided with the
+        // device. Either puts its state on every render pipeline (aurora-main/patches/dawn), so it is
+        // asked for only when foveation may be used. On the Frame and Linux: whenever the headset's
+        // runtime enabled eye gaze, so the Display tab's level applies live, Off included
+        // (KARTFRAME_FDM=0|1 overrides, KARTFRAME_FOVEATION_PATH=vrs|fdm picks one, webgpu/gpu.cpp).
         // Android has no eye gaze here (the Quest 3 has no eye tracking), so no density maps either: their
         // pipeline flag and the recompile would buy nothing (debug.wiicompiled.fdm 1 still asks for them).
 #if defined(__ANDROID__)
@@ -1207,7 +1208,7 @@ private:
         gaze_seen_.store(false, std::memory_order_relaxed);
         RT_LOG(RT_TAG_RUNTIME) << "OpenXR foveation: eye gaze "
                                << (runtime_->RuntimeInfo().eye_gaze_extension ? "enabled" : "not offered")
-                               << ", so fragment density maps are "
+                               << ", so foveation (a shading rate attachment, else fragment density maps) is "
                                << (aurora_config.xrFragmentDensityMap ? "asked for" : "not asked for") << std::endl;
 #endif
 #if defined(_WIN32)

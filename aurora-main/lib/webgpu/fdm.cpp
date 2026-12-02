@@ -2,6 +2,7 @@
 
 #include "../internal.hpp"
 #include "gpu.hpp"
+#include "vrs.hpp"
 #include "../android_debug.hpp"
 
 #include <algorithm>
@@ -77,6 +78,8 @@ void device_created() noexcept {
                                      g_offsetGranularityX, g_offsetGranularityY)
              : g_requested && offset_wanted() ? std::string("offsets unavailable (a map per gaze texel)")
                                               : std::string("offsets off (a map per gaze texel)"));
+  } else if (g_requested && vrs::available()) {
+    Log.info("Fragment density maps: off, the device foveates with its shading rate attachment");
   } else if (g_requested) {
     Log.warn("Fragment density maps: unavailable; the device lacks VK_EXT_fragment_density_map for "
              "non-subsampled images, or Dawn does not render through dynamic rendering");

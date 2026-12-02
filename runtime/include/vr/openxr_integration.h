@@ -80,7 +80,8 @@ void OpenXRSetFrameInterpolationFps(uint32_t target) noexcept;
 bool OpenXRFrameInterpolationAvailable() noexcept;
 // Eye-tracked foveated rendering in this session (the Display tab's row): NoEyeTracking without VR, or
 // when the headset gives no gaze (XR_EXT_eye_gaze_interaction not enabled, or the system says it has
-// none and no gaze was seen yet); NoDensityMaps when the GPU device has no fragment density maps
+// none and no gaze was seen yet); NoDensityMaps when the GPU device has neither a shading rate
+// attachment nor fragment density maps
 // (decided at launch); Ready otherwise. Any thread.
 enum class OpenXRFoveationSupport { NoEyeTracking, NoDensityMaps, Ready };
 OpenXRFoveationSupport OpenXRGetFoveationSupport() noexcept;

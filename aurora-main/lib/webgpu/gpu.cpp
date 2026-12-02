@@ -20,6 +20,7 @@
 
 #include "../android_debug.hpp"
 #include "fdm.hpp"
+#include "vrs.hpp"
 #include "../gfx/common.hpp"
 #include "../internal.hpp"
 #include "../window.hpp"
@@ -876,17 +877,28 @@ bool initialize(AuroraBackend auroraBackend) {
                                              g_deviceLostReason.store(reason, std::memory_order_relaxed);
                                              g_deviceLost.store(true, std::memory_order_release);
                                            });
-    // Foveated eye rendering (fdm.hpp). `adb shell setprop debug.wiicompiled.fdm 0` (Android) or
-    // KARTFRAME_FDM=0 (elsewhere) keeps the density maps off, and their pipeline flag with them,
-    // whatever the host asked; 1 asks for them anyway.
+    // Foveated eye rendering: a shading rate attachment (vrs.hpp) where the device has one, else
+    // fragment density maps (fdm.hpp); Dawn enables one of the two. `adb shell setprop
+    // debug.wiicompiled.fdm 0` (Android) or KARTFRAME_FDM=0 (elsewhere) keeps both off, and their
+    // pipeline state with them, whatever the host asked; 1 asks for them anyway.
+    // KARTFRAME_FOVEATION_PATH=vrs|fdm (debug.wiicompiled.foveation_path 1|2 on Android) asks for that
+    // one only. Android asks for the density maps only unless told: no Quest has run the attachment.
 #if defined(__ANDROID__)
     const int fdmOverride = android_debug::property_int("debug.wiicompiled.fdm", -1);
+    const int pathProperty = android_debug::property_int("debug.wiicompiled.foveation_path", 2);
+    const bool pathVrs = pathProperty != 2;
+    const bool pathFdm = pathProperty != 1;
 #else
     const char* fdmEnv = std::getenv("KARTFRAME_FDM");
     const int fdmOverride = fdmEnv != nullptr && (fdmEnv[0] == '0' || fdmEnv[0] == '1') ? fdmEnv[0] - '0' : -1;
+    const char* pathEnv = std::getenv("KARTFRAME_FOVEATION_PATH");
+    const bool pathVrs = pathEnv == nullptr || std::strcmp(pathEnv, "fdm") != 0;
+    const bool pathFdm = pathEnv == nullptr || std::strcmp(pathEnv, "vrs") != 0;
 #endif
-    fdm::request(g_backendType == wgpu::BackendType::Vulkan &&
-                 (fdmOverride >= 0 ? fdmOverride == 1 : g_config.xrFragmentDensityMap));
+    const bool foveation = g_backendType == wgpu::BackendType::Vulkan &&
+                           (fdmOverride >= 0 ? fdmOverride == 1 : g_config.xrFragmentDensityMap);
+    vrs::request(foveation && pathVrs);
+    fdm::request(foveation && pathFdm);
     const auto future =
         g_adapter.RequestDevice(&deviceDescriptor, wgpu::CallbackMode::WaitAnyOnly,
                                 [](wgpu::RequestDeviceStatus status, wgpu::Device device, wgpu::StringView message) {
@@ -924,6 +936,7 @@ bool initialize(AuroraBackend auroraBackend) {
       }
       Log.report(level, "WebGPU message: {}", message);
     });
+    vrs::device_created();
     fdm::device_created();
   }
   g_queue = g_device.GetQueue();

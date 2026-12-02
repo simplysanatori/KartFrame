@@ -50,6 +50,7 @@ import hashlib, sys
 patch, repo = sys.argv[1], sys.argv[2]
 files = [patch + "/apply.py", patch + "/aurora_vulkan_hooks.h", patch + "/aurora_vulkan_interop.inc",
          patch + "/aurora_fdm.h", patch + "/aurora_fdm.inc",
+         patch + "/aurora_vrs.h", patch + "/aurora_vrs.inc",
          repo + "/aurora-main/include/aurora/dawn_vulkan_abi.h",
          repo + "/aurora-main/include/aurora/dawn_fdm_abi.h"]
 parts = []
@@ -122,7 +123,7 @@ cat > "$PACKAGE/aurora-dawn.json" <<JSON
   "SourceSha256": "$ARCHIVE_SHA256",
   "PatchSha256": "$PATCH_HASH",
   "AuroraVulkanAbi": 1,
-  "AuroraFdmAbi": 2,
+  "AuroraFdmAbi": 3,
   "Target": "linux-aarch64",
   "Compiler": "$CC_ID",
   "Flags": "${FLAGS[*]}",

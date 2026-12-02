@@ -15,6 +15,7 @@
 #include "stereo_interpolation.hpp"
 #include "stereo_overlay.hpp"
 #include "webgpu/fdm.hpp"
+#include "webgpu/vrs.hpp"
 #include "webgpu/gpu.hpp"
 #include <webgpu/webgpu_cpp.h>
 #endif
@@ -675,6 +676,10 @@ struct StereoEyeTarget {
   gfx::foveation::MapCache densityCache;
   // With moved maps (webgpu::fdm::offsets_available) the eye has one map, and this is where it sits.
   gfx::foveation::Offset densityOffset{};
+  // With a shading rate attachment (webgpu::vrs) instead: the key of the rates the foveated view holds
+  // (valid once ratesBound), rebuilt and uploaded whenever the gaze's rate texel or the rings change.
+  gfx::foveation::MapKey rateKey{};
+  bool ratesBound = false;
 
   const webgpu::TextureWithSampler& output() const noexcept { return resolvedColor.texture ? resolvedColor : color; }
 };
@@ -699,6 +704,10 @@ void release_eye_density_map(StereoEyeTarget& target) noexcept {
   target.densityCache.clear(maps);
   target.densityMap = 0;
   target.densityKey = {};
+  // The rate image's binding holds the foveated view the same way.
+  webgpu::vrs::clear(target.foveatedView);
+  target.ratesBound = false;
+  target.rateKey = {};
 }
 
 // The eye targets outlive a frame, so the mirror samples them through a bind
@@ -819,6 +828,9 @@ struct FoveationLog {
   uint64_t noGazeFrames = 0;
   uint64_t outsideFrames = 0;
   uint64_t bindFailures = 0;
+  // Shading rate attachment: rate sets built and uploaded (both eyes), and Dawn's counts at the last line.
+  uint64_t rateUploads = 0;
+  webgpu::vrs::Stats vrsLast{};
   gfx::foveation::Centre leftCentre{};
   gfx::foveation::Offset leftOffset{};
   bool offsets = false;
@@ -849,6 +861,25 @@ struct FoveationLog {
     uint64_t foveated = 0;
     uint64_t split = 0;
     gfx::take_stereo_foveation_pass_counts(foveated, split);
+    if (webgpu::vrs::available()) {
+      const webgpu::vrs::Stats vrs = webgpu::vrs::stats();
+      if (gazeFrames + noGazeFrames + outsideFrames > 0) {
+        const auto& left = g_stereoEyeTargets[0].rateKey;
+        Log.info("Foveation (shading rate attachment, {} px per rate): gaze in {} of {} eye frames ({} outside the "
+                 "eye, {} without a gaze); rates built {} times, uploaded {} times, passes with the rates {}; eyes "
+                 "foveated in one pass {}, split (full rate) {}; left eye gaze texel {},{} of {}x{}{}",
+                 left.texel, gazeFrames, gazeFrames + noGazeFrames + outsideFrames, outsideFrames, noGazeFrames,
+                 rateUploads, vrs.uploads - vrsLast.uploads, vrs.passes - vrsLast.passes, foveated, split,
+                 left.centre.x, left.centre.y, gfx::foveation::map_size(left.width, left.texel),
+                 gfx::foveation::map_size(left.height, left.texel),
+                 bindFailures > 0 ? fmt::format("; {} rate uploads refused", bindFailures) : std::string{});
+      }
+      vrsLast = vrs;
+      windowStart = now;
+      gazeFrames = noGazeFrames = outsideFrames = bindFailures = rateUploads = 0;
+      maps = {};
+      return;
+    }
     if (gazeFrames + noGazeFrames + outsideFrames > 0) {
       Log.info("Foveation: gaze in {} of {} eye frames ({} outside the eye, {} without a gaze); maps {} made, "
                "{} reused, {} evicted, {} failed; ready after {:.1f} ms on average, {:.1f} ms at most; {} eye "
@@ -879,7 +910,8 @@ FoveationLog g_foveationLog;
 wgpu::TextureView foveated_eye_view(uint32_t eyeIndex, const AuroraStereoFrame& input) {
   auto& target = g_stereoEyeTargets[eyeIndex];
   const auto params = gfx::foveation::unpack(gfx::get_stereo_foveation());
-  const bool available = webgpu::fdm::available();
+  const bool vrs = webgpu::vrs::available();
+  const bool available = vrs || webgpu::fdm::available();
   const bool dryRun = !available && fdm_dry_run();
   if (eyeIndex == 0) {
     g_foveationLog.maybe_log(std::chrono::steady_clock::now());
@@ -900,9 +932,47 @@ wgpu::TextureView foveated_eye_view(uint32_t eyeIndex, const AuroraStereoFrame& 
     return {};
   }
   ++g_foveationLog.gazeFrames;
-  const uint32_t texel = dryRun ? 32u : webgpu::fdm::texel_size();
   const uint32_t width = target.color.size.width;
   const uint32_t height = target.color.size.height;
+  if (vrs) {
+    // A rate per 8 x 8 px (the device's texel): the rings round the gaze's rate texel, rebuilt and
+    // written in the command stream when that texel or the rings change, used by the very next submit.
+    const uint32_t rateTexel = webgpu::vrs::texel_size();
+    const gfx::foveation::MapKey key{
+        .width = width,
+        .height = height,
+        .texel = rateTexel,
+        .params = params,
+        .centre = gfx::foveation::centre_texel(u, v, width, height, rateTexel),
+    };
+    if (eyeIndex == 0) {
+      g_foveationLog.leftCentre = key.centre;
+    }
+    if (!target.foveatedView) {
+      const wgpu::TextureViewDescriptor descriptor{
+          .label = eyeIndex == 0 ? "Foveated left eye" : "Foveated right eye",
+          .usage = wgpu::TextureUsage::RenderAttachment,
+      };
+      target.foveatedView = target.color.texture.CreateView(&descriptor);
+    }
+    if (!target.ratesBound || !(key == target.rateKey)) {
+      static thread_local gfx::foveation::Rates rates;
+      gfx::foveation::build_rates(key, rates);
+      ++g_foveationLog.rateUploads;
+      if (!webgpu::vrs::set_rates(target.foveatedView, rates.width, rates.height, rates.bytes.data())) {
+        if (g_foveationLog.bindFailures++ == 0) {
+          Log.warn("{} eye foveation: the {}x{} eye's shading rates could not be set", eyeIndex == 0 ? "Left" : "Right",
+                   width, height);
+        }
+        target.ratesBound = false;
+        return {};
+      }
+      target.rateKey = key;
+      target.ratesBound = true;
+    }
+    return target.foveatedView;
+  }
+  const uint32_t texel = dryRun ? 32u : webgpu::fdm::texel_size();
   // Moved maps: one map per eye and ring setting, which the gaze moves per render pass, so a new gaze
   // shows in the very pass it was sampled for, with no upload to wait for.
   const bool offsets = dryRun ? fdm_dry_run_mode() == 2 : webgpu::fdm::offsets_available();
@@ -4251,9 +4321,10 @@ void aurora_get_stereo_foveation(AuroraStereoFoveation* params) {
   const auto p = aurora::gfx::foveation::unpack(aurora::gfx::get_stereo_foveation());
   *params = {p.level, p.innerPct, p.middlePct, p.middleRate, p.outerRate};
 }
-// KARTFRAME_FDM_DRYRUN counts as available, so the menus' rows can be exercised without density maps.
+// A shading rate attachment or density maps; KARTFRAME_FDM_DRYRUN counts as available, so the menus' rows
+// can be exercised without either.
 bool aurora_stereo_foveation_available() {
-  return aurora::webgpu::fdm::available() || aurora::fdm_dry_run();
+  return aurora::webgpu::vrs::available() || aurora::webgpu::fdm::available() || aurora::fdm_dry_run();
 }
 void aurora_set_stereo_hud_screen(bool enabled, float width, float distance) {
   aurora::gfx::set_stereo_hud_screen(enabled, width, distance);

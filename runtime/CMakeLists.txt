@@ -486,6 +486,17 @@ if(MKW_PLATFORM_LINUX AND EXISTS "${MKW_DAWN_PACKAGE_DIR}/aurora-dawn.json")
     add_test(NAME mkw_fdm_allocation_tests COMMAND mkw_fdm_allocation_tests)
     set_tests_properties(mkw_fdm_allocation_tests PROPERTIES SKIP_RETURN_CODE 77)
   endif()
+  # The shading rate attachment (aurora-main/patches/dawn/aurora_vrs.inc, ABI 3): pipelines and passes on
+  # this machine's GPU drawing at the rates bound to a view; exit 77 = the GPU has no attachment rates.
+  if(NOT _mkw_dawn_manifest_error AND _mkw_dawn_fdm_abi GREATER_EQUAL 3)
+    add_executable(mkw_vrs_attachment_tests tests/vrs_attachment_tests.cpp)
+    target_include_directories(mkw_vrs_attachment_tests PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../aurora-main/include"
+                               "${CMAKE_CURRENT_LIST_DIR}/../aurora-main/lib")
+    target_link_libraries(mkw_vrs_attachment_tests PRIVATE dawn::webgpu_dawn)
+    target_compile_features(mkw_vrs_attachment_tests PRIVATE cxx_std_20)
+    add_test(NAME mkw_vrs_attachment_tests COMMAND mkw_vrs_attachment_tests)
+    set_tests_properties(mkw_vrs_attachment_tests PROPERTIES SKIP_RETURN_CODE 77)
+  endif()
 endif()
 # Resident geometry (lane AC): aurora's geometry cache is self-contained, so its validation and block
 # bookkeeping are checked here without a GPU.

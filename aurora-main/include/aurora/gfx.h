@@ -108,7 +108,8 @@ void aurora_set_stereo_single_pass_eyes(bool enabled);
 bool aurora_get_stereo_single_pass_eyes();
 
 // Eye-tracked foveated rendering of the immersive eyes. Each eye's render pass
-// runs under a fragment density map that shades fully inside an inner ring
+// runs under a shading rate attachment (or, on a device without one, a
+// fragment density map) that shades fully inside an inner ring
 // around the point the eyes look at (AuroraStereoFrame::gaze), at middleRate
 // up to a middle ring and at outerRate beyond it. Without a gaze the eyes are
 // drawn at full rate; there is no fixed centre. Only an eye drawn in a single

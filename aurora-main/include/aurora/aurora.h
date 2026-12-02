@@ -301,10 +301,11 @@ typedef struct {
   // Enables renderer features needed by an external XR compositor. The normal
   // desktop path is unchanged when false.
   bool xrInterop;
-  // Asks for fragment density maps on the Vulkan device, for eye-tracked
-  // foveated rendering (aurora_set_stereo_foveation). Only a Dawn built with
-  // Aurora's patches has them. Every render pipeline is then built to run under
-  // a density map, so set it only when foveation may be used.
+  // Asks for eye-tracked foveated rendering on the Vulkan device
+  // (aurora_set_stereo_foveation): a fragment shading rate attachment where the
+  // device has one, else fragment density maps. Only a Dawn built with Aurora's
+  // patches has them. Every render pipeline is then built to run under one, so
+  // set it only when foveation may be used.
   bool xrFragmentDensityMap;
   // Optional OpenXR-selected D3D adapter. Supplying the runtime's LUID before
   // device creation keeps Dawn and the compositor on the same physical GPU.

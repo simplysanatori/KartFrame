@@ -5,9 +5,10 @@
 #include <cstdint>
 #include <vector>
 
-// Eye-tracked foveated rendering for the immersive eyes: the fragment density map an eye's render pass
-// runs under (webgpu/fdm.hpp). Each texel says how finely the framebuffer area it covers is shaded: fully
-// around the point the eyes look at, more coarsely in two rings around it.
+// Eye-tracked foveated rendering for the immersive eyes: the shading rate image (webgpu/vrs.hpp) or the
+// fragment density map (webgpu/fdm.hpp) an eye's render pass runs under. Each texel says how finely the
+// framebuffer area it covers is shaded: fully around the point the eyes look at, more coarsely in two
+// rings around it.
 //
 // The ring model, its presets and its rates are ported from Azahar VR (src/video_core/renderer_vulkan/
 // vk_foveation.h, tag v1.5.0; Copyright 2026 AzaharVR contributors, licensed under GPLv3 or any later
@@ -264,6 +265,74 @@ inline void build_offset_map(const MapKey& key, Map& map) {
       uint8_t* texelBytes = &map.rg8[(static_cast<size_t>(y) * map.width + x) * 2];
       texelBytes[0] = value.x;
       texelBytes[1] = value.y;
+    }
+  }
+}
+
+// The shading rate attachment (VK_KHR_fragment_shading_rate, webgpu/vrs.hpp): one byte per rate texel,
+// log2(fragment width) << 2 | log2(fragment height), so the menu's rates 1x1, 1x2, 2x2, 2x4 and 4x4 are
+// 0, 1, 5, 6 and 10 (Azahar VR's RateByte).
+inline constexpr uint8_t rate_byte(uint32_t rate) noexcept {
+  switch (rate) {
+  case 0:
+    return 0;
+  case 1:
+    return (0u << 2) | 1u;
+  case 2:
+    return (1u << 2) | 1u;
+  case 3:
+    return (1u << 2) | 2u;
+  default:
+    return (2u << 2) | 2u;
+  }
+}
+// The fragment width and height a rate byte asks for.
+inline constexpr uint32_t rate_width(uint8_t rate) noexcept { return 1u << ((rate >> 2) & 3u); }
+inline constexpr uint32_t rate_height(uint8_t rate) noexcept { return 1u << (rate & 3u); }
+
+// The rate at a normalised ellipse distance `d` from the gaze point (as density_at).
+inline uint8_t rate_at(const Params& p, float d) noexcept {
+  if (p.level == 0) {
+    return 0;
+  }
+  const float inner = static_cast<float>(p.innerPct) * 0.01f;
+  const float middle = std::max(inner, static_cast<float>(p.middlePct) * 0.01f);
+  if (d <= inner) {
+    return 0;
+  }
+  return rate_byte(d <= middle ? p.middleRate : p.outerRate);
+}
+
+struct Rates {
+  uint32_t width = 0;
+  uint32_t height = 0;
+  // One byte per texel, rows packed top to bottom.
+  std::vector<uint8_t> bytes;
+};
+
+// The rate image for an eye of key.width by key.height pixels, key.texel pixels per rate texel (the
+// device's attachment texel: 8 on the Frame's Turnip), with the rings of key.params around the centre of
+// texel key.centre (centre_texel at that texel size): the same rings as build, at the finer grain. The
+// image covers the whole eye, its last row and column possibly overhanging it. key.offset is unused.
+inline void build_rates(const MapKey& key, Rates& rates) {
+  rates.width = map_size(key.width, key.texel);
+  rates.height = map_size(key.height, key.texel);
+  rates.bytes.assign(static_cast<size_t>(rates.width) * rates.height, 0);
+  if (key.params.level == 0 || key.width == 0 || key.height == 0 || key.texel == 0) {
+    return;
+  }
+  const float t = static_cast<float>(key.texel);
+  const float w = static_cast<float>(key.width);
+  const float h = static_cast<float>(key.height);
+  const float cu = (static_cast<float>(key.centre.x) + 0.5f) * t / w;
+  const float cv = (static_cast<float>(key.centre.y) + 0.5f) * t / h;
+  for (uint32_t y = 0; y < rates.height; ++y) {
+    const float v = std::min((static_cast<float>(y) + 0.5f) * t, h) / h;
+    const float dy = (v - cv) * 2.0f;
+    for (uint32_t x = 0; x < rates.width; ++x) {
+      const float u = std::min((static_cast<float>(x) + 0.5f) * t, w) / w;
+      const float dx = (u - cu) * 2.0f;
+      rates.bytes[static_cast<size_t>(y) * rates.width + x] = rate_at(key.params, std::sqrt(dx * dx + dy * dy));
     }
   }
 }

@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 #include <stdint.h>
-// Versioned C ABI for the fragment density maps the patched Dawn attaches to Aurora's immersive
-// eye render passes (VK_EXT_fragment_density_map through dynamic rendering, see
-// patches/dawn/aurora_fdm.inc). The Quest build links that Dawn statically and
-// AuroraDawnProvider.cmake defines AURORA_DAWN_FDM_ABI when the package carries it. Devices and
-// texture views are WGPUDevice and WGPUTextureView handles.
-#define AURORA_DAWN_FDM_ABI 2
+// Versioned C ABI for the foveation the patched Dawn puts on Aurora's immersive eye render passes:
+// fragment density maps (VK_EXT_fragment_density_map through dynamic rendering, see
+// patches/dawn/aurora_fdm.inc) or, since ABI 3, a fragment shading rate attachment
+// (VK_KHR_fragment_shading_rate, patches/dawn/aurora_vrs.inc). A device gets one of the two, never
+// both. The Quest build links that Dawn statically and AuroraDawnProvider.cmake defines
+// AURORA_DAWN_FDM_ABI when the package carries it. Devices and texture views are WGPUDevice and
+// WGPUTextureView handles.
+#define AURORA_DAWN_FDM_ABI 3
 
 #if defined(AURORA_DAWN_FDM_IMPLEMENTATION)
 #define AURORA_DAWN_FDM_API DAWN_NATIVE_EXPORT
@@ -78,6 +80,41 @@ typedef struct {
   uint32_t dedicatedMaps;
 } AuroraDawnFdmTestStats;
 AURORA_DAWN_FDM_API void AuroraDawnFdmTestStatsGet(void* device, AuroraDawnFdmTestStats* stats);
+
+// Fragment shading rate attachment (ABI 3).
+typedef struct {
+  // VK_KHR_fragment_shading_rate is enabled with pipeline and attachment rates (and the density maps
+  // are then off).
+  uint32_t enabled;
+  // The framebuffer pixels one rate texel covers (the device's smallest: 8 x 8 on Turnip).
+  uint32_t texelWidth;
+  uint32_t texelHeight;
+  // The largest fragment the device shades as one (4 x 4 on Turnip).
+  uint32_t maxFragmentWidth;
+  uint32_t maxFragmentHeight;
+} AuroraDawnVrsCaps;
+// Asks the next Vulkan device Dawn creates for a fragment shading rate attachment, ahead of the density
+// maps: when the device can take it on a dynamic rendering pass the maps stay off. Call it before
+// requesting the device.
+AURORA_DAWN_FDM_API void AuroraDawnVrsRequest(int enable);
+// Returns caps->enabled.
+AURORA_DAWN_FDM_API int AuroraDawnVrsQuery(void* device, AuroraDawnVrsCaps* caps);
+// Every render pass whose first color attachment is `view` gets these rates: `width` by `height` texels
+// (reaching the whole view at the texel size), one byte each in packed rows, log2(fragment width) << 2 |
+// log2(fragment height) (0 = 1x1, 5 = 2x2, 10 = 4x4). The view's rate image is made on first use (and
+// again when its size changes); the bytes reach it in the command stream, ahead of the passes of the
+// queue's next submit, with no submit and no CPU wait of their own. rates NULL unbinds and frees the
+// image. The binding keeps the view alive until it is unbound. Returns 0 on failure (no device support,
+// too small).
+AURORA_DAWN_FDM_API int AuroraDawnVrsSetRates(void* device, void* view, uint32_t width, uint32_t height,
+                                              const uint8_t* rates);
+typedef struct {
+  // Rate uploads recorded, render passes that got a rate attachment, views bound now.
+  uint64_t uploads;
+  uint64_t passes;
+  uint32_t images;
+} AuroraDawnVrsStats;
+AURORA_DAWN_FDM_API void AuroraDawnVrsStatsGet(void* device, AuroraDawnVrsStats* stats);
 #ifdef __cplusplus
 }
 #endif

@@ -471,5 +471,167 @@ TEST(FoveationCache, FailedUploadsDrawAtFullRate) {
   EXPECT_EQ(cache.size(), 0u);
 }
 
+// The shading rate attachment (VK_KHR_fragment_shading_rate): a rate per 8 x 8 px on the Frame's Turnip
+// (its only attachment texel), the eye at 2160 (eye_resolution_scale 1.00) and 1728 (0.80).
+constexpr uint32_t kRateTexel = 8;
+
+Rates build_rate_image(const Params& params, const EyeFov& fov, float tanX, float tanY, uint32_t eye) {
+  float u = 0.f, v = 0.f;
+  EXPECT_TRUE(gaze_uv(fov, tanX, tanY, u, v));
+  const MapKey key{.width = eye,
+                   .height = eye,
+                   .texel = kRateTexel,
+                   .params = params,
+                   .centre = centre_texel(u, v, eye, eye, kRateTexel)};
+  Rates rates;
+  build_rates(key, rates);
+  return rates;
+}
+
+uint8_t rate(const Rates& rates, uint32_t x, uint32_t y) { return rates.bytes[size_t(y) * rates.width + x]; }
+
+// Where the full-rate texels sit: their mean column and row, and how many.
+struct FullRate {
+  double x = 0, y = 0;
+  size_t count = 0;
+};
+FullRate full_rate(const Rates& rates) {
+  FullRate out;
+  for (uint32_t y = 0; y < rates.height; ++y) {
+    for (uint32_t x = 0; x < rates.width; ++x) {
+      if (rate(rates, x, y) == 0) {
+        out.x += x;
+        out.y += y;
+        ++out.count;
+      }
+    }
+  }
+  if (out.count > 0) {
+    out.x /= double(out.count);
+    out.y /= double(out.count);
+  }
+  return out;
+}
+
+TEST(FoveationRates, BytesAreLog2WidthAndHeight) {
+  EXPECT_EQ(rate_byte(0), 0);  // 1x1
+  EXPECT_EQ(rate_byte(1), 1);  // 1x2
+  EXPECT_EQ(rate_byte(2), 5);  // 2x2
+  EXPECT_EQ(rate_byte(3), 6);  // 2x4
+  EXPECT_EQ(rate_byte(4), 10); // 4x4
+  for (uint32_t r = 0; r <= kMaxRateIndex; ++r) {
+    // The same fragment as the density map's texel asks for, axis by axis.
+    const Density d = rate_density(r);
+    EXPECT_EQ(rate_width(rate_byte(r)), d.x == kFullDensity ? 1u : d.x == kHalfDensity ? 2u : 4u) << r;
+    EXPECT_EQ(rate_height(rate_byte(r)), d.y == kFullDensity ? 1u : d.y == kHalfDensity ? 2u : 4u) << r;
+  }
+}
+
+TEST(FoveationRates, ImageCoversTheEyeAtTheRateTexel) {
+  Rates rates = build_rate_image(preset(3), frame_left_eye(), 0.f, 0.f, 2160);
+  EXPECT_EQ(rates.width, 270u);
+  EXPECT_EQ(rates.height, 270u);
+  EXPECT_EQ(rates.bytes.size(), 270u * 270u);
+  rates = build_rate_image(preset(3), frame_left_eye(), 0.f, 0.f, 1728);
+  EXPECT_EQ(rates.width, 216u);
+  // An eye that is not a multiple of the texel gets an overhanging last column and row.
+  const MapKey odd{.width = 1730, .height = 1890, .texel = kRateTexel, .params = preset(2), .centre = {100, 100}};
+  build_rates(odd, rates);
+  EXPECT_EQ(rates.width, 217u);
+  EXPECT_EQ(rates.height, 237u);
+}
+
+TEST(FoveationRates, OffIsFullRateEverywhere) {
+  const Rates rates = build_rate_image(preset(0), frame_left_eye(), 0.3f, -0.2f, 2160);
+  EXPECT_TRUE(std::all_of(rates.bytes.begin(), rates.bytes.end(), [](uint8_t r) { return r == 0; }));
+}
+
+// The point of the attachment: whatever the gaze, its own 8 px texel and the inner ring around it are at
+// full rate (a density map gave Turnip one density per 576 x 448 px tile, so the gaze was usually 2x2).
+TEST(FoveationRates, GazeIsAlwaysAtFullRate) {
+  const EyeFov fov = frame_left_eye();
+  for (uint32_t eye : {2160u, 1728u}) {
+    for (uint32_t level = 1; level <= 3; ++level) {
+      const Params p = preset(level);
+      for (float tx = -0.9f; tx <= 0.9f; tx += 0.15f) {
+        for (float ty = -0.9f; ty <= 0.9f; ty += 0.15f) {
+          float u = 0.f, v = 0.f;
+          ASSERT_TRUE(gaze_uv(fov, tx, ty, u, v));
+          if (u < 0.f || u >= 1.f || v < 0.f || v >= 1.f) continue;
+          const Rates rates = build_rate_image(p, fov, tx, ty, eye);
+          const uint32_t gx = uint32_t(u * eye) / kRateTexel, gy = uint32_t(v * eye) / kRateTexel;
+          ASSERT_EQ(rate(rates, gx, gy), 0) << eye << " level " << level << " gaze " << tx << "," << ty;
+          // The inner ring's radius, less a texel, around it is full rate too.
+          const uint32_t reach = (p.innerPct * eye / 200u) / kRateTexel - 1u;
+          if (gx + reach < rates.width) EXPECT_EQ(rate(rates, gx + reach, gy), 0);
+          if (gx >= reach) EXPECT_EQ(rate(rates, gx - reach, gy), 0);
+          if (gy + reach < rates.height) EXPECT_EQ(rate(rates, gx, gy + reach), 0);
+          if (gy >= reach) EXPECT_EQ(rate(rates, gx, gy - reach), 0);
+        }
+      }
+    }
+  }
+}
+
+// High at 2160: full rate out to 20 % of half the eye (216 px), 2x2 out to 45 % (486 px), 4x4 beyond,
+// measured across from the gaze texel to within a texel.
+TEST(FoveationRates, RingsSitAtThePresetsRadii) {
+  const uint32_t eye = 2160;
+  const MapKey key{.width = eye, .height = eye, .texel = kRateTexel, .params = preset(3), .centre = {100, 135}};
+  Rates rates;
+  build_rates(key, rates);
+  const float centre = (100 + 0.5f) * kRateTexel;
+  uint32_t firstHalf = 0, firstQuarter = 0;
+  for (uint32_t x = 100; x < rates.width; ++x) {
+    const uint8_t r = rate(rates, x, 135);
+    if (r == rate_byte(2) && firstHalf == 0) firstHalf = x;
+    if (r == rate_byte(4) && firstQuarter == 0) firstQuarter = x;
+  }
+  EXPECT_NEAR((firstHalf + 0.5f) * kRateTexel - centre, 0.20f * eye / 2, kRateTexel);
+  EXPECT_NEAR((firstQuarter + 0.5f) * kRateTexel - centre, 0.45f * eye / 2, kRateTexel);
+  // Low: 1x2 between the rings and 2x2 beyond.
+  build_rates(MapKey{.width = eye, .height = eye, .texel = kRateTexel, .params = preset(1), .centre = {135, 135}},
+              rates);
+  EXPECT_EQ(rate(rates, 135, 135), 0);
+  EXPECT_EQ(rate(rates, 135 + 0.70f * eye / 2 / kRateTexel, 135), rate_byte(1));
+  EXPECT_EQ(rate(rates, 0, 0), rate_byte(2));
+}
+
+TEST(FoveationRates, NeverFinerAwayFromTheGaze) {
+  const uint32_t eye = 1728;
+  for (uint32_t level = 1; level <= 3; ++level) {
+    const MapKey key{.width = eye, .height = eye, .texel = kRateTexel, .params = preset(level), .centre = {60, 90}};
+    Rates rates;
+    build_rates(key, rates);
+    const auto area = [](uint8_t r) { return rate_width(r) * rate_height(r); };
+    for (uint32_t x = 61; x < rates.width; ++x) {
+      EXPECT_GE(area(rate(rates, x, 90)), area(rate(rates, x - 1, 90))) << level << " " << x;
+    }
+    for (uint32_t y = 91; y < rates.height; ++y) {
+      EXPECT_GE(area(rate(rates, 60, y)), area(rate(rates, 60, y - 1))) << level << " " << y;
+    }
+  }
+}
+
+// Orientation on the Frame's real, asymmetric left eye: straight ahead is well above the middle row, a
+// gaze down moves the full-rate area down the image (higher rows), a gaze up moves it up, right is right.
+TEST(FoveationRates, FullRateFollowsTheGazeOnTheFramesEye) {
+  const EyeFov fov = frame_left_eye();
+  for (uint32_t eye : {2160u, 1728u}) {
+    const FullRate ahead = full_rate(build_rate_image(preset(3), fov, 0.f, 0.f, eye));
+    const FullRate down = full_rate(build_rate_image(preset(3), fov, 0.f, std::tan(-20.f * kDegrees), eye));
+    const FullRate up = full_rate(build_rate_image(preset(3), fov, 0.f, std::tan(20.f * kDegrees), eye));
+    const FullRate right = full_rate(build_rate_image(preset(3), fov, std::tan(20.f * kDegrees), 0.f, eye));
+    const double rows = eye / kRateTexel;
+    ASSERT_GT(ahead.count, 0u);
+    // tanUp / (tanUp - tanDown) = 0.403 of the rows.
+    EXPECT_NEAR(ahead.y / rows, 0.403, 1.5 / rows);
+    EXPECT_GT(down.y, ahead.y + 0.1 * rows);
+    EXPECT_LT(up.y, ahead.y - 0.1 * rows);
+    EXPECT_GT(right.x, ahead.x + 0.1 * rows);
+    EXPECT_NEAR(down.x, ahead.x, 1.0);
+  }
+}
+
 } // namespace
 } // namespace aurora::gfx::foveation

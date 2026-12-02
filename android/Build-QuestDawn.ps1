@@ -81,6 +81,8 @@ $patchFiles = @(
     (Join-Path $patchDir 'aurora_vulkan_interop.inc'),
     (Join-Path $patchDir 'aurora_fdm.h'),
     (Join-Path $patchDir 'aurora_fdm.inc'),
+    (Join-Path $patchDir 'aurora_vrs.h'),
+    (Join-Path $patchDir 'aurora_vrs.inc'),
     (Join-Path $repo 'aurora-main\include\aurora\dawn_vulkan_abi.h'),
     (Join-Path $repo 'aurora-main\include\aurora\dawn_fdm_abi.h')
 )
@@ -156,7 +158,7 @@ $manifestJson = [ordered]@{
     SourceSha256 = $archiveHash
     PatchSha256 = $patchHash
     AuroraVulkanAbi = 1
-    AuroraFdmAbi = 2
+    AuroraFdmAbi = 3
     Ndk = $ndkVersion
     Flags = ($flags -join ' ')
     CacheKey = $cacheKey
