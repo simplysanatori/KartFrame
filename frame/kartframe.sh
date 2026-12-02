@@ -23,8 +23,9 @@
 #                           Auto here; its 100 % is the panels' 2160). [vr] render_scale scales it
 #   KARTFRAME_RENDER_SCALE  one launch's [vr] render_scale (eyes = SteamVR's size x this; 1.25 = 2160 at 1728)
 #   KARTFRAME_FDM_LAYER=0   sets DISABLE_VULKAN_FDM_INJECTION_LAYER=1 (A/B: Valve's FDM layer off)
-#   KARTFRAME_SYSMEM=0      leaves Turnip in tiled mode; default 1 sets TU_DEBUG=sysmem (measured: the
-#                           race holds 120 Hz at 1728 only with it)
+#   KARTFRAME_SYSMEM        1 sets TU_DEBUG=sysmem (measured: the race holds 120 Hz at 1728 only with it), 0 leaves
+#                           Turnip in tiled mode. Unset: sysmem only while [vr] foveated_rendering is off, because
+#                           Turnip applies the fragment density maps only when it renders in tiles
 #   KARTFRAME_PACING        passed through to the game (auto | inline | pipelined)
 #   KARTFRAME_END_PHASE     when in the refresh each frame is handed to SteamVR (default "after": just
 #                           after the compositor's update, timed from the grid tools/vrtiming.py
@@ -72,7 +73,6 @@ if [ -f "$KFHOME/session.env" ]; then
 fi
 [ "$KARTFRAME_SENTRY_TEST_CRASH" = 1 ] && { export KARTFRAME_SENTRY_TEST_CRASH; log "KARTFRAME_SENTRY_TEST_CRASH=1: the game crashes 5 s after start (test)"; }
 [ "$KARTFRAME_FDM_LAYER" = 0 ] && { export DISABLE_VULKAN_FDM_INJECTION_LAYER=1; log "A/B: Valve FDM layer disabled"; }
-[ "${KARTFRAME_SYSMEM:-1}" = 1 ] && { export TU_DEBUG=sysmem; log "TU_DEBUG=sysmem (KARTFRAME_SYSMEM=0 turns it off)"; }
 [ -n "$KARTFRAME_PACING" ] && { export KARTFRAME_PACING; log "KARTFRAME_PACING=$KARTFRAME_PACING"; }
 EP=${KARTFRAME_END_PHASE:-after}
 if [ "$EP" = off ] || [ "$EP" = 0 ]; then unset KARTFRAME_END_PHASE; log "KARTFRAME_END_PHASE=off: frames handed over at the wake-up"; else export KARTFRAME_END_PHASE=$EP; log "KARTFRAME_END_PHASE=$EP"; fi
@@ -174,6 +174,18 @@ if [ ! -f "$STATE/Config.toml" ] && [ -f "$HERE/Config.frame.toml" ]; then
     sed "s|@DVD_ROOT@|$KFHOME/game/DATA|" "$HERE/Config.frame.toml" > "$STATE/Config.toml" &&
         log "seeded $STATE/Config.toml"
 fi
+
+# TU_DEBUG=sysmem: Turnip then renders every pass straight to memory, and it applies fragment density maps
+# only in tiled (GMEM) rendering (tu_cmd_render_sysmem never looks at them), so sysmem quietly turns
+# eye-tracked foveation off. Unless KARTFRAME_SYSMEM says otherwise, sysmem only while foveation is off.
+FOVEATION=$(awk -F= '/^[ \t]*\[/ { vr = ($0 ~ /^[ \t]*\[vr\][ \t]*$/) } vr && $1 ~ /^[ \t]*foveated_rendering[ \t]*$/ {
+    v = $2; sub(/#.*/, "", v); gsub(/[ \t"]/, "", v); print v; exit }' "$STATE/Config.toml" 2> /dev/null)
+case "${KARTFRAME_SYSMEM:-}" in
+    1) export TU_DEBUG=sysmem; log "TU_DEBUG=sysmem (KARTFRAME_SYSMEM=1)" ;;
+    0) log "TU_DEBUG=sysmem not set (KARTFRAME_SYSMEM=0)" ;;
+    *) if [ "${FOVEATION:-low}" = off ]; then export TU_DEBUG=sysmem; log "TU_DEBUG=sysmem ([vr] foveated_rendering is off; KARTFRAME_SYSMEM=0 turns it off)"
+       else log "TU_DEBUG=sysmem not set: [vr] foveated_rendering is ${FOVEATION:-low (default)}, and Turnip applies density maps only in tiled rendering (KARTFRAME_SYSMEM=1 forces sysmem)"; fi ;;
+esac
 
 # SteamVR's per-app settings, every launch. SteamAppId is set by Steam for a library launch.
 # The refresh rate: KARTFRAME_REFRESH_HZ, else the config's [vr] refresh_rate, else 90. SteamVR offers the game

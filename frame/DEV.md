@@ -69,8 +69,9 @@ the session; KARTFRAME_PACING_DEBUG=1 per-set timelines;
 KARTFRAME_NO_GPU_WAIT=1 negative test only. KARTFRAME_RELEASE=idle (lane U, headset A/B) drains Dawn's
 queue (vkQueueWaitIdle under the queue guard) right before each set's releases and its xrEndFrame, so
 SteamVR's client submissions there never wait behind our next set's GPU work; logs `release idle
-drain` every 10 s (frame/perf/LANE_U.md). The wrapper sets TU_DEBUG=sysmem unless
-KARTFRAME_SYSMEM=0 (the race holds 120 Hz at 1728 only with it). Log line per second:
+drain` every 10 s (frame/perf/LANE_U.md). The wrapper sets TU_DEBUG=sysmem only while
+[vr] foveated_rendering is off (the race holds 120 Hz at 1728 only with it, but Turnip drops the density
+maps in sysmem); KARTFRAME_SYSMEM=1/0 forces it. Log line per second:
 `vr pacing: t= hz= mode= ticks= rendered= interpolated= late= missed= repeats= gpu_ms=p50/p99 encode_ms=p50/p99`
 (format in runtime/include/vr/openxr_diagnostics.h); session-report.py reads it with vrtiming.log.
 Mock: MOCK_XR_BUSY_MS (exact released-unfinished check; lane U: plus the strict check, bytes at the

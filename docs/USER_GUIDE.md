@@ -138,7 +138,7 @@ Switches for testing go in `~/.local/share/KartFrame/session.env`, one `NAME=val
 | `KARTFRAME_WORKER_LOCK` | `narrow` (default) or `full`: how long the frame worker holds the renderer lock per refresh set. `narrow` holds it for the set's setup only and encodes the eyes outside it, so the graphics thread blocks less: its lock wait fell from 5.0 to 1.7-2.6 ms a frame and Grand Prix went from 53.9 to 60.0 frames a second, with no fault or late set. `full` holds it for the whole set, as before, to compare |
 | `KARTFRAME_EYE_PX` | The per-eye size the wrapper asks of SteamVR, 1024 to 4096 (default 1728; SteamVR's 100 % is 2160); `render_scale` multiplies it |
 | `KARTFRAME_RENDER_SCALE` | `render_scale` for this launch, e.g. 1.25 for 2160 per eye |
-| `KARTFRAME_SYSMEM` | 0 turns off the GPU's direct memory rendering mode (`TU_DEBUG=sysmem`); it is on by default |
+| `KARTFRAME_SYSMEM` | 1 turns on the GPU's direct memory rendering mode (`TU_DEBUG=sysmem`), 0 turns it off; by default it is on only while foveated rendering is off (it stops foveation working) |
 | `KARTFRAME_FDM_LAYER` | 0 disables Valve's foveation layer in the Vulkan chain, to compare |
 | `KARTFRAME_FDM` | `0` keeps the game's own fragment density maps (eye-tracked foveation) off for this launch, and their flag on every pipeline with them; `1` asks for them even without eye tracking |
 | `KARTFRAME_EYE_GAZE` | `0` does not ask SteamVR for eye gaze: no eye-tracked foveation, and no density maps |

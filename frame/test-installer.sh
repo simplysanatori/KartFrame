@@ -149,7 +149,8 @@ check "portable.txt made" test -f "$KARTFRAME_HOME/portable.txt"
 check "wrapper never uses WiiCompiled/XDG" test ! -e "$XDG_DATA_HOME/WiiCompiled"
 check "Config.toml seeded with the game path" has "$KARTFRAME_HOME/UserData/Config.toml" "dvd_root = \"$KARTFRAME_HOME/game/DATA\""
 check "vrtiming logger stopped at exit" test -z "$(pgrep -f "$W/app/tools/vrtiming.py")"
-check "defaults: sysmem on, no other switches" has "$S/game.log" "env FDM= TU=sysmem PACING="
+check "defaults: foveation on, so no sysmem, no other switches" has "$S/game.log" "env FDM= TU= PACING="
+check "no sysmem logged with the reason" has "$S/launch.log" "TU_DEBUG=sysmem not set: \\[vr\\] foveated_rendering is low"
 check "defaults: 90 Hz handed to the game, no render_scale override" has "$S/game.log" "PACING= HZ=90 SCALE= "
 check "defaults: GX thread on, interpolation window 33 ms, narrow worker lock" has "$S/game.log" "GX=1 IM=33 WL=narrow MC=eyes$"
 check "worker lock default logged" has "$S/launch.log" "KARTFRAME_WORKER_LOCK=narrow"
@@ -185,6 +186,16 @@ check "KARTFRAME_REFRESH_HZ=120 overrides the 90 default" has "$S/game.log" "HZ=
 sleep 1
 run KARTFRAME_SYSMEM=0
 check "KARTFRAME_SYSMEM=0 turns sysmem off" has "$S/game.log" "env FDM= TU= PACING="
+sleep 1
+sed -i 's/^foveated_rendering = .*/foveated_rendering = "off"/' "$KARTFRAME_HOME/UserData/Config.toml"; run
+check "foveated_rendering off: sysmem on" has "$S/game.log" "env FDM= TU=sysmem PACING="
+sleep 1
+run KARTFRAME_SYSMEM=0
+check "foveated_rendering off, KARTFRAME_SYSMEM=0: no sysmem" has "$S/game.log" "env FDM= TU= PACING="
+sed -i 's/^foveated_rendering = .*/foveated_rendering = "low"/' "$KARTFRAME_HOME/UserData/Config.toml"
+sleep 1
+run KARTFRAME_SYSMEM=1
+check "KARTFRAME_SYSMEM=1 forces sysmem with foveation on" has "$S/game.log" "env FDM= TU=sysmem PACING="
 sleep 1
 # mismatch logged
 echo '{"steam.app.4242": {"preferredRefreshRate": 72, "framesToThrottle": 0}}' > "$KARTFRAME_VRSETTINGS"; run FAKE_VRCMD_NOWRITE=1

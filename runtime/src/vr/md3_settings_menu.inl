@@ -752,7 +752,13 @@ Md3Tab Md3DisplayTab() {
     {
         const char* reason = VrFoveationUnavailableReason();
         const bool usable = reason[0] == '\0';
-        rows.push_back(Md3Segmented("Foveated rendering", usable ? "Lowers resolution outside where you look." : reason,
+#if defined(__linux__) && defined(__aarch64__) && !defined(__ANDROID__)
+        // The Frame's wrapper picks Turnip's tiled or sysmem rendering at start from this setting.
+        const char* tip = "Lowers resolution outside where you look. Turning it on or off applies after a restart.";
+#else
+        const char* tip = "Lowers resolution outside where you look.";
+#endif
+        rows.push_back(Md3Segmented("Foveated rendering", usable ? tip : reason,
                                     {kVrFoveationLabels.begin(), kVrFoveationLabels.end()}, [] { return VrFoveationLevel(); },
                                     [](int i) { SetVrFoveationLevel(i); }, usable));
         if (VrFoveationLevel() > 0) {
