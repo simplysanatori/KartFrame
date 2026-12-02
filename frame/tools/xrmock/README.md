@@ -69,7 +69,7 @@ Lane G additions:
 - Display times must increase from one xrEndFrame to the next (ERROR otherwise).
 - `MOCK_XR_FOV=l,r,u,d` (degrees, left eye; the right mirrors it), default an asymmetric
   Frame-like -52,44,48,-52; `sym` restores the old symmetric one.
-- `MOCK_XR_GAZE=<yaw deg>,<pitch deg>`: an eye gaze (XR_EXT_eye_gaze_interaction) that looks that far from the head (yaw + left, pitch + up), active, valid and tracked, and the system reports eye tracking; `,<sweep deg>,<period s>` after them swings it left and right. Unset: the gaze action is inactive, its space is not valid, and the system reports none.
+- `MOCK_XR_GAZE=<yaw deg>,<pitch deg>`: an eye gaze (XR_EXT_eye_gaze_interaction) that looks that far from the head (yaw + left, pitch + up), active, valid and tracked, and the system reports eye tracking; `,<sweep deg>,<period s>` after them swings it left and right. Unset: the gaze action is inactive, its space is not valid, and the system reports none. `MOCK_XR_GAZE_UNSUPPORTED=1` keeps the gaze but has the system report no eye tracking (as a runtime that only finds out later).
 - `MOCK_XR_HANDS=1`: controllers held in front of the player; `MOCK_XR_PRESS=<path>@<s>/<every s>`
   (several separated by `;`): scripted presses on the Frame controller profile (mockrun sets
   MOCK_XR_PROFILE for it), e.g. `/user/hand/right/input/a/click@20/1.5` to walk through menus.

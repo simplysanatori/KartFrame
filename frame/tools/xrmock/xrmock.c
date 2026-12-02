@@ -252,7 +252,8 @@ static XrResult XRAPI_CALL mGetSystemProps(XrInstance i, XrSystemId s, XrSystemP
     strcpy(p->systemName, "mock frame");
     for (XrBaseOutStructure* n = (XrBaseOutStructure*)p->next; n; n = n->next) {
         if (n->type == XR_TYPE_SYSTEM_EYE_GAZE_INTERACTION_PROPERTIES_EXT) {
-            ((XrSystemEyeGazeInteractionPropertiesEXT*)n)->supportsEyeGazeInteraction = mockGaze(NULL, NULL) ? XR_TRUE : XR_FALSE;
+            ((XrSystemEyeGazeInteractionPropertiesEXT*)n)->supportsEyeGazeInteraction =
+                (mockGaze(NULL, NULL) && !getenv("MOCK_XR_GAZE_UNSUPPORTED")) ? XR_TRUE : XR_FALSE;
         }
         if (n->type == XR_TYPE_SYSTEM_SPACE_WARP_PROPERTIES_FB) {
             XrSystemSpaceWarpPropertiesFB* w = (XrSystemSpaceWarpPropertiesFB*)n;

@@ -103,7 +103,8 @@ the bridge needs.
 
 Foveation is now eye-tracked only (`[vr] foveated_rendering`, `OPENXR.md`): its rings follow
 the gaze, and without one the eyes are drawn at full rate. The Quest 3 has no eye tracking, so
-it is unavailable there, and the Android build was not rebuilt with it. What follows is the
+it is unavailable there, the Android build no longer asks for density maps
+(`debug.wiicompiled.fdm 1` still does), and it was not rebuilt with these changes. What follows is the
 fixed foveation measured on the Quest in 2026-09; the density map plumbing is the same.
 
 `[vr] foveation` (`OPENXR.md`, Foveated rendering) shades the edges of the

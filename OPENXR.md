@@ -754,7 +754,7 @@ visited rebinds a ready map at once; a new texel gets a new map, at most one upl
 while the previous texel's map stays bound until the new one is ready. The cache never evicts the bound
 map or the one uploading. The delay from asking for a map to seeing it ready is measured and logged.
 How far the rings trail the eyes is therefore the pose prediction's lead plus, on a texel not seen
-before, that delay; the texel itself is 32 pixels, under a degree.
+before, that delay; the texel itself is 32 pixels, under 2 % of a 1728-pixel eye.
 
 The Frame's Turnip also offers `VK_EXT_fragment_density_map_offset` and
 `VK_QCOM_fragment_density_map_offset`, which move one map by an offset at render time instead of

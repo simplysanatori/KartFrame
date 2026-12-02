@@ -333,7 +333,8 @@ check or a run without eye tracking; KARTFRAME_FDM=0|1 launches without density 
 either); KARTFRAME_FDM_DRYRUN=1 builds and caches maps without a device that has them (desktop, mock: never bound, ready
 counted after one frame); KARTFRAME_FDM_LAYER=0 turns Valve's FDM injection layer off for an A/B. xrmock:
 MOCK_XR_GAZE=<yaw>,<pitch>[,<sweep deg>,<period s>] gives a tracked gaze pose (sweeping left and right) and reports eye
-gaze supported. Log lines: "OpenXR eye gaze interaction enabled; the system reports eye gaze ...", "OpenXR foveation:
+gaze supported (MOCK_XR_GAZE_UNSUPPORTED=1: not supported, gaze still there; the row then waits for "first valid eye gaze",
+looked for while Off too). Log lines: "OpenXR eye gaze interaction enabled; the system reports eye gaze ...", "OpenXR foveation:
 eye gaze enabled, so fragment density maps are asked for", "Fragment density maps: ...", "Foveation <level>: ..." on each
 change, and every 10 s "OpenXR foveation gaze valid ..." and Aurora's "Foveation: gaze in ..." (maps made/reused/evicted,
 ready delay, eyes foveated vs split, left eye gaze texel). Tests: `foveation_tests` (aurora, presets, maps, the cache),
