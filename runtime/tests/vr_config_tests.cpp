@@ -32,12 +32,21 @@ int main() {
     for (std::string_view level : C::kVrFoveatedRenderingLevels) {
         Require(Parse("[vr]\nfoveated_rendering = \"" + std::string(level) + "\"\n").vrFoveatedRendering ==
                 std::string(level));
+#if defined(__ANDROID__)
         // The old Quest key: any old value becomes the same-named level.
         Require(Parse("[vr]\nfoveation = \"" + std::string(level) + "\"\n").vrFoveatedRendering == std::string(level));
+#else
+        // The old key never did anything here: ignored, so an old "off" gets the default.
+        Require(!Parse("[vr]\nfoveation = \"" + std::string(level) + "\"\n").vrFoveatedRendering.has_value());
+#endif
     }
     // The new key wins over the old one; unknown values are ignored.
     Require(Parse("[vr]\nfoveation = \"off\"\nfoveated_rendering = \"high\"\n").vrFoveatedRendering == "high");
+#if defined(__ANDROID__)
     Require(Parse("[vr]\nfoveated_rendering = \"ultra\"\nfoveation = \"medium\"\n").vrFoveatedRendering == "medium");
+#else
+    Require(!Parse("[vr]\nfoveated_rendering = \"ultra\"\nfoveation = \"medium\"\n").vrFoveatedRendering.has_value());
+#endif
     Require(!Parse("[vr]\nfoveated_rendering = \"ultra\"\n").vrFoveatedRendering.has_value());
     Require(!Parse("[vr]\nfoveated_rendering = 2\n").vrFoveatedRendering.has_value());
     Require(!Parse("[vr]\n").vrFoveatedRendering.has_value());

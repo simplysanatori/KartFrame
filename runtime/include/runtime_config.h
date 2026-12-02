@@ -121,7 +121,7 @@ struct RuntimeUserConfig {
     std::optional<float> vrWheelTrackingGrace;
     std::optional<bool> vrWheelHaptics;
     std::optional<std::string> vrPerformanceLevel;
-    // [vr] foveated_rendering, or the old [vr] foveation when it is absent (same level names).
+    // [vr] foveated_rendering, or on Android the old [vr] foveation when it is absent (same level names).
     std::optional<std::string> vrFoveatedRendering;
     std::optional<uint32_t> vrFoveationInnerRadius;
     std::optional<uint32_t> vrFoveationMiddleRadius;
@@ -294,8 +294,9 @@ inline bool IsSupportedVrPerformanceLevel(std::string_view value) {
 // middle ring and lower again beyond it. Picking a level sets the four ring keys to its preset
 // (aurora's gfx/foveation.hpp preset, Azahar VR's PresetParams); ring keys absent from Config.toml
 // mean the level's own preset. It needs eye tracking (XR_EXT_eye_gaze_interaction) and fragment
-// density maps; without a gaze the eyes are drawn at full rate. The old Quest key [vr] foveation
+// density maps; without a gaze the eyes are drawn at full rate. On Android the old Quest key [vr] foveation
 // (fixed foveation) is read when foveated_rendering is absent: its value becomes the same-named level.
+// Elsewhere it is ignored: it never did anything on the Frame, so an old "off" there gets the default.
 inline constexpr const char* kVrFoveatedRenderingDefault = "low";
 inline constexpr std::array<std::string_view, 4> kVrFoveatedRenderingLevels{"off", "low", "medium", "high"};
 
@@ -954,10 +955,13 @@ inline RuntimeUserConfig ParseConfigDocument(const toml::value& document) {
     if (auto value = FindConfigValue<std::string>(document, "vr", "foveated_rendering");
         value && IsSupportedVrFoveatedRendering(*value)) {
         config.vrFoveatedRendering = *value;
-    } else if (auto old = FindConfigValue<std::string>(document, "vr", "foveation");
-               old && IsSupportedVrFoveatedRendering(*old)) {
+    }
+#if defined(__ANDROID__)
+    else if (auto old = FindConfigValue<std::string>(document, "vr", "foveation");
+             old && IsSupportedVrFoveatedRendering(*old)) {
         config.vrFoveatedRendering = *old; // the Quest's fixed foveation key, same level names
     }
+#endif
     if (auto value = FindConfigUint(document, "vr", "foveation_inner_radius")) {
         config.vrFoveationInnerRadius = std::clamp(*value, kVrFoveationInnerRadiusMin, kVrFoveationInnerRadiusMax);
     }
