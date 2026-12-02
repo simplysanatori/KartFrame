@@ -2380,6 +2380,49 @@ int EmitModCpp(
         hookLrBases.Add((target, checked(patch.CommandAddress + 4u)));
     }
 
+    // A plain branch into the pack leaves LR as the patched function's last call set it. A hook that
+    // moves LR on (mflr; addi; mtlr, then blr or bctr: Mario Kart Wii Deluxe's minimap hook) resumes at
+    // that call's return address plus an offset, inside the function: every call site before the patch
+    // in the original code (the pack's other branches cut the patched copy short) is a possible LR base.
+    byte[]? originalMemory = null;
+    uint originalBase = 0;
+    foreach (var patch in patchPlan.ExecutablePatches.Where(p => p.CommandId == KamekCommandId.Branch && p.Arguments.Count > 0))
+    {
+        var target = KamekAddress.Resolve(patch.Arguments[0], patchPlan.ModuleGuestBase);
+        var caller = baseFunctions.FindContaining(patch.CommandAddress);
+        if (caller is null || !AnalyzeHook(target).MaySkipReturn)
+        {
+            continue;
+        }
+
+        if (originalMemory is null)
+        {
+            var project = RequireProject();
+            var rel = relFile.Value ?? throw new InvalidOperationException("Kamek mod translation requires the project's REL.");
+            var image = new ProgramImageBuilder().Build(dolFile.Value, rel.BuildImage(project.Inputs.Rel!.LoadAddress),
+                project.Memory.Base, project.Memory.Size);
+            originalMemory = image.Memory.ToArray();
+            originalBase = image.MemoryBase;
+        }
+        for (var address = caller.Start; address < patch.CommandAddress; address += 4)
+        {
+            var offset = (long)address - originalBase;
+            if (offset < 0 || offset + 4 > originalMemory.Length)
+            {
+                break;
+            }
+            var word = BinaryPrimitives.ReadUInt32BigEndian(originalMemory.AsSpan((int)offset, 4));
+            var opcode = word >> 26;
+            var xo = (word >> 1) & 0x3FFu;
+            var setsLink = (word & 1u) != 0 &&
+                (opcode is 16 or 18 || (opcode == 19 && xo is 16 or 528));
+            if (setsLink)
+            {
+                hookLrBases.Add((target, checked(address + 4u)));
+            }
+        }
+    }
+
     var linkedHookLrBasesByTarget = hookLrBases
         .GroupBy(h => h.TargetAddress)
         .ToDictionary(
