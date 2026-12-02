@@ -102,6 +102,10 @@ struct ProductRegistration {
 void RegisterProduct(const char* id, const char* displayName, unsigned int flags);
 // Null when no pack registered one (the base game, or a mod translated without a profile).
 const ProductRegistration* RegisteredProduct() noexcept;
+// Game code [start, end) the pack rewrites at run time for online play only (its pack descriptor's
+// online_only_code_writes). Translated code never reads those words, so the write only reaches guest
+// memory: it is let through (logged once) instead of stopping the game, and the patch does not apply.
+void RegisterOnlineOnlyCodeWrite(uint32_t start, uint32_t end);
 
 void RegisterMemoryReservation(uint32_t start, uint32_t end, std::string name);
 const std::vector<MemoryReservation>& MemoryReservations();

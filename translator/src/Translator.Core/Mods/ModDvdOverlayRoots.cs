@@ -12,11 +12,23 @@ public sealed record ModRiivolutionOption(string Section, string Option, uint Ch
 /// Flags: <see cref="RetroRewindFlag"/> keeps upstream's Retro Rewind behaviour,
 /// <see cref="RetroWfcFlag"/> marks a pack that goes online through Retro WFC.
 /// </summary>
-public sealed record ModProductRegistration(string Id, string DisplayName, uint Flags)
+public sealed record ModProductRegistration(
+    string Id,
+    string DisplayName,
+    uint Flags,
+    IReadOnlyList<ModCodeWriteRange>? OnlineOnlyCodeWrites = null)
 {
     public const uint RetroRewindFlag = 1u;
     public const uint RetroWfcFlag = 2u;
 }
+
+/// <summary>
+/// A range of the game's code [Start, End) that the pack's own code rewrites at run time to change online
+/// behaviour (a login or authentication patch). Translated code never reads those words, so such a write
+/// can only reach guest memory; the runtime lets it through there instead of stopping the game, and the
+/// patch does not apply (KartFrame's pack builds are offline).
+/// </summary>
+public readonly record struct ModCodeWriteRange(uint Start, uint End);
 
 /// <summary>
 /// The pack-relative directories the runtime mounts over the disc file system.

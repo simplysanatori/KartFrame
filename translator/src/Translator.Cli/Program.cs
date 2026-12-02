@@ -1962,7 +1962,8 @@ int RunTranslateModCore(string[] argsTail, string? outputDirectoryOverride)
             profile.Name,
             modName,
             (profile.Product == "retro-rewind" ? ModProductRegistration.RetroRewindFlag : 0u) |
-            (requestedRetroWfc ? ModProductRegistration.RetroWfcFlag : 0u));
+            (requestedRetroWfc ? ModProductRegistration.RetroWfcFlag : 0u),
+            profile.OnlineOnlyCodeWrites);
     var riivolutionOptions = profile?.Riivolution?.Options
         .Select(option => new ModRiivolutionOption(option.Section, option.Option, option.Choice))
         .ToList();

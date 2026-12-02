@@ -144,6 +144,36 @@ public sealed class PulsarPackProfileTests
     }
 
     [Fact]
+    public void OnlineOnlyCodeWritesAreWordsOrByteRanges()
+    {
+        var root = CreateTempRoot();
+        try
+        {
+            var project = TranslationProjectConfig.Load(WriteProject(root));
+            var descriptor = Path.Combine(root, "pack.yml");
+            File.WriteAllLines(descriptor, new[]
+            {
+                "id: deluxe-x",
+                "online_only_code_writes:",
+                "  - \"0x800EE3A8\"",
+                "  - \"0x800EDE84+76\"",
+            });
+            var profile = project.AddProfileFile(descriptor);
+            Assert.Equal(
+                new[] { new ModCodeWriteRange(0x800EE3A8u, 0x800EE3ACu), new ModCodeWriteRange(0x800EDE84u, 0x800EDED0u) },
+                profile.OnlineOnlyCodeWrites);
+
+            File.WriteAllLines(descriptor, new[] { "id: deluxe-x", "online_only_code_writes:", "  - \"0x90000000\"" });
+            var error = Assert.Throws<InvalidDataException>(() => project.AddProfileFile(descriptor));
+            Assert.Contains("online_only_code_writes", error.Message, StringComparison.Ordinal);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
     public void UnknownProductIsRejected()
     {
         var root = CreateTempRoot();

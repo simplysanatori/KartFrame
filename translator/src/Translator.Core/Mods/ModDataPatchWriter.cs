@@ -195,6 +195,10 @@ public static class ModDataPatchWriter
         {
             sb.AppendLine(
                 $"        RecompMod::RegisterProduct(\"{EscapeCxxStringLiteral(product.Id)}\", \"{EscapeCxxStringLiteral(product.DisplayName)}\", {product.Flags}u);");
+            foreach (var range in product.OnlineOnlyCodeWrites ?? [])
+            {
+                sb.AppendLine($"        RecompMod::RegisterOnlineOnlyCodeWrite(0x{range.Start:X8}u, 0x{range.End:X8}u);");
+            }
         }
         foreach (var root in dvdOverlayRoots)
         {

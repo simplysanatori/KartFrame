@@ -2,6 +2,7 @@ using System.Globalization;
 using YamlDotNet.Serialization;
 using YamlDotNet.Serialization.NamingConventions;
 using Translator.Core.Loading;
+using Translator.Core.Mods;
 
 namespace Translator.Cli.Configuration;
 
@@ -210,7 +211,32 @@ internal sealed class TranslationProjectConfig
             ResolveRiivolution(profileDto.Riivolution, name),
             string.IsNullOrWhiteSpace(profileDto.Name) ? null : profileDto.Name.Trim(),
             product.Length > 0 ? product : (string.Equals(name, "retro-rewind", StringComparison.OrdinalIgnoreCase) ? "retro-rewind" : "pulsar"),
-            string.IsNullOrWhiteSpace(profileDto.OverlayRoot) ? null : profileDto.OverlayRoot.Trim().Replace('\\', '/'));
+            string.IsNullOrWhiteSpace(profileDto.OverlayRoot) ? null : profileDto.OverlayRoot.Trim().Replace('\\', '/'),
+            ParseCodeWriteRanges(profileDto.OnlineOnlyCodeWrites, $"{field}.online_only_code_writes"));
+    }
+
+    // "0x800EE3A8" (one word) or "0x800EE3A8+8" (a byte count): ranges of the game's code the pack
+    // rewrites at run time for online play only.
+    private static IReadOnlyList<ModCodeWriteRange> ParseCodeWriteRanges(List<string>? values, string field)
+    {
+        if (values is null || values.Count == 0)
+        {
+            return [];
+        }
+        var ranges = new List<ModCodeWriteRange>();
+        foreach (var raw in values)
+        {
+            var text = (raw ?? string.Empty).Trim();
+            var plus = text.IndexOf('+');
+            var start = ParseUInt32(plus < 0 ? text : text[..plus], null, field);
+            var length = plus < 0 ? 4u : ParseUInt32(text[(plus + 1)..], null, field);
+            if (length == 0 || length > 0x1000 || start < 0x80000000u || (ulong)start + length > 0x81800000ul)
+            {
+                throw new InvalidDataException($"{field}: '{raw}' is not a range of the game's code.");
+            }
+            ranges.Add(new ModCodeWriteRange(start, start + length));
+        }
+        return ranges;
     }
 
     public ProjectProfile? GetProfile(string? name)
@@ -541,6 +567,7 @@ internal sealed class TranslationProjectConfig
         public string? Name { get; init; }
         public string? Product { get; init; }
         public string? OverlayRoot { get; init; }
+        public List<string>? OnlineOnlyCodeWrites { get; init; }
         public bool? Enabled { get; init; }
         public string? CodePul { get; init; }
         public string? ModRoot { get; init; }
@@ -627,7 +654,10 @@ internal sealed record ProjectProfile(
     string Product = "pulsar",
     // The pack directory the runtime mounts, relative to the game executable; the mod root's own
     // folder name (upstream's layout, the pack beside the executable) when absent.
-    string? OverlayRoot = null)
+    string? OverlayRoot = null,
+    // Game code the pack rewrites at run time for online play only (login/authentication patches):
+    // the runtime lets those writes reach guest memory instead of stopping the game.
+    IReadOnlyList<ModCodeWriteRange>? OnlineOnlyCodeWrites = null)
 {
     public string Slug => Name.Replace('-', '_').ToLowerInvariant();
 }
