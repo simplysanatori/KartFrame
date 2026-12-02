@@ -17,6 +17,11 @@ What is left:
 
 ## Rendering and performance
 
+- The game's window never shown in VR (lane nowin): no "desktop game" overlay in the headset, the settings panel
+  visible 1.2 m ahead, Steam Input and the controllers as before with no window, and the window showing again
+  after a failed VR start. Mock only (the window unmapped on Xvfb, the panel's quad in the layer list).
+- The settings panel pausing a race (Start) and resuming it on close; never online. Mock log lines only.
+
 - The item box (roulette) drawing in the right place during a race.
 - Full-view 2D effects (Blooper ink, the black of a respawn) across the whole view. Deferred.
 - Resident geometry (`KARTFRAME_RESIDENT_GEOMETRY=1`, off by default): mock only (-2 % GPU a set).

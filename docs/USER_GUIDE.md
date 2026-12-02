@@ -101,7 +101,7 @@ Also:
 
 ## Settings
 
-Hold left View for half a second. The VR settings panel opens: tabs on the left, settings on the right. Point and pull the trigger to change a setting, hold the trigger on a slider to drag it, push the stick left or right to move the slider under the ray one step, and up or down to scroll. Point at a setting for a short note on it; a greyed-out setting's note says why. On the desktop, F10 opens the same menu. Everything on it is also in `~/.local/share/KartFrame/UserData/Config.toml`, which is seeded from `Config.frame.toml` on the first run. The keys that matter:
+Hold left View for half a second. The VR settings panel opens: tabs on the left, settings on the right. Point and pull the trigger to change a setting, hold the trigger on a slider to drag it, push the stick left or right to move the slider under the ray one step, and up or down to scroll. Point at a setting for a short note on it; a greyed-out setting's note says why. In a race, opening it pauses the game and closing it continues (a race you paused yourself stays paused); online it never pauses. On the desktop, F10 opens the same menu. Everything on it is also in `~/.local/share/KartFrame/UserData/Config.toml`, which is seeded from `Config.frame.toml` on the first run. The keys that matter:
 
 | Key | Default | What it does |
 |---|---|---|
@@ -132,6 +132,7 @@ Switches for testing go in `~/.local/share/KartFrame/session.env`, one `NAME=val
 | Name | What it does |
 |---|---|
 | `KARTFRAME_PACING` | `auto`, `inline` or `pipelined`, overriding the config |
+| `KARTFRAME_DESKTOP_WINDOW` | `hidden` (default): the game's flat window is never shown in VR, so SteamVR shows no "desktop game" screen over the game. `clear` maps it see-through instead, `shown` brings back the old window, to compare |
 | `KARTFRAME_REFRESH_HZ` | 90 or 120 for this launch, instead of `[vr] refresh_rate` (default 90) |
 | `KARTFRAME_GX_THREAD` | `1` (default) runs the game's graphics work on its own thread: game-thread CPU 13.2 to 8.5 ms a frame, 8 to 11 frames a second more in Grand Prix. `0` or `off` goes back to one thread, to compare |
 | `KARTFRAME_INTERP_MAX_MS` | Milliseconds of gap across which the interpolation keeps the previous frame (default 33, so one missed retrace glides instead of stepping; sets drawn without a previous frame went from 4.9 % to 0). `0` or `off` goes back to the game's own 1.5 intervals |

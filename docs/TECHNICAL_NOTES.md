@@ -248,6 +248,7 @@ These came from probes and runs on the Frame, and I build on them:
 - The Vulkan instance must be 1.0 to 1.2; 1.3 features come as extensions. There is one queue, and the SteamVR client submits on it inside the four calls above.
 - `XR_EXT_frame_synthesis` and `XR_FB_space_warp` are accepted and ignored. Depth submission works.
 - SteamVR takes focus for a few milliseconds now and then. That is not a pause.
+- gamescope shows a shown app window in the headset as SteamVR's "desktop game" overlay (a curved screen with ENTER GAMEPAD MODE and a toolbar), drawn over the app's own layers. So in VR the game's window is never mapped on the Frame (headset screenshots, 2026-12-02).
 - The runtime offers `XR_KHR_vulkan_enable2`, `XR_KHR_convert_timespec_time`, `XR_FB_display_refresh_rate`, `XR_KHR_composition_layer_depth`, `XR_EXT_eye_gaze_interaction` and `XR_VALVE_frame_controller_interaction`.
 - At 120 Hz the GPU budget for both eyes including the composite is about 7.1 ms; SteamVR's compositor takes about 0.8 ms.
 

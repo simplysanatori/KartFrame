@@ -297,9 +297,11 @@ pointing. Changes apply exactly as they do from the F10 bar, and the two stay in
 
 While the panel is open, and until every button has been released after it closes, the game sees
 the VR controllers idle: no buttons, no pointer and a remote at rest. Nothing reaches the game from
-the panel button, the trigger that clicked *Close*, or the menu press that closed the panel. The
-game is not paused, so a race carries on while you change settings. Other controllers (keyboard, desktop
-gamepads, Bluetooth remotes) are not affected.
+the panel button, the trigger that clicked *Close*, or the menu press that closed the panel. In a race
+the panel pauses the game with its own pause (Start) when it opens and closing it resumes, but only a
+pause it made: a race I had paused myself stays paused. Online (the game logged in to Wi-Fi Connection,
+`DWC_GetState`) it never pauses, so an online race carries on while I change settings. The menus are not
+paused. Other controllers (keyboard, desktop gamepads, Bluetooth remotes) are not affected.
 
 The panel sits centred on the virtual screen, three quarters of its width across (1.8 m with the
 default `hud_width_meters`). On a menu that is the anchored menu quad; in a race it is the 2D layer's
@@ -318,6 +320,17 @@ loading) for three retraces does the panel get frames of its own, and those leav
 picture alone (`aurora_set_next_frame_overlay_only`). Before, every retrace sealed such a frame between
 two of the game's, which showed the panel over a black clear on every other headset frame and doubled
 the renderer's work while the menu was open.
+
+On the Frame the game's desktop window is never shown while VR runs, and nothing is presented to it.
+Shown, gamescope turned it into SteamVR's "desktop game" overlay (the curved screen with ENTER GAMEPAD
+MODE and a toolbar), which SteamVR draws over the game's own layers, the settings panel too, and the
+present cost GPU time every frame. Now the window stays unmapped: its Vulkan surface is made (Dawn picks
+the adapter with it) but never gets a swapchain, and the presentation snapshots are still encoded as
+before (the menu screen in the eyes is built from them). It shows again, with its swapchain, if VR does
+not start or the session ends. `KARTFRAME_DESKTOP_WINDOW=clear` maps it fully see-through instead
+(Azahar VR's way: `_NET_WM_WINDOW_OPACITY` 0, which gamescope skips; X11 only, else it stays hidden),
+`=shown` brings back the old window, and `=hidden` forces the Frame's way on a PC (the desktop mock check).
+PC VR keeps its window and *Desktop view*.
 
 How it is drawn: `settings_overlay.cpp` builds the panel with a second Dear ImGui context of its own,
 a 1440 × 1080 canvas at twice the desktop menu's scale with its own font atlas, fed by the pointer
@@ -1064,7 +1077,7 @@ The new combined feature set still needs headset validation on each supported ru
   cannot be typed into without a keyboard.
 - On the PC the immersive window renders the whole eye and only masks it, so it costs what a fully
   immersive race costs. Hands and a separate VR wheel are seen only through the window.
-- The desktop window remains available as a mirror/fallback.
+- The desktop window remains available as a mirror/fallback (on the PC; the Frame keeps it hidden in VR).
 
 OpenXR diagnostics are written to the normal run log under
 `%LOCALAPPDATA%\WiiCompiled\Logs`. Search for `OpenXR` when reporting a startup or submission

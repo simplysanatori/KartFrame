@@ -410,6 +410,20 @@ printed, under the current Face buttons) that press it; select a chip, press a S
 had that button swaps with it. A trigger or A on Cancel cancels. The controls guide draws the same game controller with
 callouts; the 3D callout band is for other controllers only. The swap switches only show with other VR controllers.
 
+## The desktop window in VR (lane nowin)
+On the Frame (`KF_STANDALONE_HEADSET`, `runtime/include/vr/standalone_headset.h`) the game's SDL window is never mapped
+while VR runs (`AuroraConfig::desktopWindow`, `AURORA_DESKTOP_WINDOW_HIDDEN`): aurora configures no swapchain for it,
+`present_presentation_job` returns at once, and a hidden window does not count as paused (`window::is_paused`). The
+presentation snapshots are encoded as before. `aurora_show_desktop_window()` (VR did not start, or the session ended:
+`ServiceProducerFrameBoundary`) maps it at the next event pump; the render side then configures the swapchain before
+the first present. KARTFRAME_DESKTOP_WINDOW=hidden|clear|shown (the wrapper logs it): clear maps it at opacity 0 (X11),
+shown is the old window. Mock check of the Frame path on the desktop: `KARTFRAME_DESKTOP_WINDOW=hidden` in a mock run,
+and an Xlib lister (XQueryTree + map state) on the mock's Xvfb display: the window is IsUnMapped until the mock ends
+the session, then IsViewable. `mkw_vr_desktop_window_tests` covers the choice.
+The VR settings' race pause (`SettingsPauseFlow`, `onboarding_overlay.inl`) presses Start when the panel opens in a race
+and again when it closes, only for a pause it made; online (`DWC_GetState` = `func_800D26CC` is not 0) it does nothing.
+The log says "VR settings open: pausing the race (Start)" and "VR settings closed: resuming the race (Start)".
+
 ## Crash reports
 After a crash the wrapper runs `frame/tools/crash-report.py prepare` into `$KARTFRAME_HOME/crash-report/`; the next VR start
 asks (`runtime/src/vr/crash_prompt.inl`) and the wrapper sends on "send". KARTFRAME_SENTRY_TEST_CRASH=1 (session.env) crashes
