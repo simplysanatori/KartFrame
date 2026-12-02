@@ -19,10 +19,10 @@ progress ("<percent> <stage> <text>") and job.json while a job runs, error after
 Riivolution save folder is a link to $KARTFRAME_HOME/mod-saves/<id>, so removing a pack keeps its saves.
 
 The catalogue is the shared GameCube/Wii list (simplysanatori/gc-wii-game-fixes, catalog/mods.json):
-a bundled copy beside this file and one live fetch per run. KartFrame lists only entries with a
-native.kartframe block. Pack files are only ever downloaded from where the catalogue points; KartFrame
-never bundles or hosts them. Downloads are untrusted data: extracted with path checks into their own
-empty folder, never executed.
+a bundled copy beside this file and one live fetch per run. KartFrame lists the packs of its top-level
+native.kartframe block, which name their editions' entries. Pack files are only ever downloaded from
+where the catalogue's entries point; KartFrame never bundles or hosts them. Downloads are untrusted
+data: extracted with path checks into their own empty folder, never executed.
 """
 import argparse
 import hashlib
@@ -51,6 +51,7 @@ CATALOG_URL = os.environ.get(
     "https://raw.githubusercontent.com/simplysanatori/gc-wii-game-fixes/main/catalog/mods.json")
 BUNDLED_CATALOG = HERE / "catalog.json"
 GAME_ID = "RMCP01"
+NATIVE_SCHEMA = 1  # native.kartframe.schema this app reads
 USER_AGENT = "KartFrame-Mods/1"
 RR_FEED = "https://update.rwfc.net/RetroRewind/"
 RR_OLD_HOST, RR_NEW_HOST = "http://update.rwfc.net:8000/", "https://update.rwfc.net/"
@@ -228,9 +229,10 @@ _live_catalog = None
 
 
 def load_catalog(live=True):
-    """The KartFrame packs: the bundled list, with the live one (one fetch per run, else its cached copy)
-    over it by id. The live list only adds or replaces packs, so a list without KartFrame entries yet
-    leaves the bundled ones in place."""
+    """The KartFrame packs. The catalogue is the shared list's catalog/mods.json: its entries ("mods") and
+    the top-level native.kartframe block, whose packs name their editions' entries by id. The bundled copy
+    is the floor; the live list (one fetch per run, else its cached copy) replaces entries and packs by id,
+    so a list without KartFrame packs yet still updates the entries the bundled packs use."""
     global _live_catalog
     live_data = None
     if live and os.environ.get("KARTFRAME_MODS_OFFLINE") != "1":
@@ -243,53 +245,85 @@ def load_catalog(live=True):
         live_data = _live_catalog or None
     if live_data is None:
         live_data = read_json(MODS / "catalog-cache.json")
-    packs = {}
+    entries, natives = {}, {}
     for data in (read_json(BUNDLED_CATALOG), live_data):
         if not isinstance(data, dict):
             continue
         for entry in data.get("mods", []):
-            if not isinstance(entry, dict):
-                continue
-            native = (entry.get("native") or {}).get("kartframe")
-            if not isinstance(native, dict) or GAME_ID not in entry.get("game_ids", []):
-                continue
-            pack = parse_pack(entry, native)
-            if pack:
-                packs[pack["id"]] = pack
+            if isinstance(entry, dict) and isinstance(entry.get("id"), str):
+                entries[entry["id"]] = entry
+        block = (data.get("native") or {}).get("kartframe") if isinstance(data.get("native"), dict) else None
+        if isinstance(block, dict) and block.get("schema") == NATIVE_SCHEMA:
+            for native in block.get("packs", []):
+                if isinstance(native, dict) and isinstance(native.get("id"), str):
+                    natives[native["id"]] = native
+    packs = {}
+    for native in natives.values():
+        pack = parse_pack(native, entries)
+        if pack:
+            packs[pack["id"]] = pack
     return packs
 
 
-def parse_pack(entry, native):
-    pack_id = native.get("profile") or entry.get("id")
+def parse_pack(native, entries):
+    """One native.kartframe pack. An edition with an "entry" takes its download (source), size, Riivolution
+    XML and options and its version (version, else updated) from that entry; one without is added from the
+    player's own file only. Only a pack-level install of type retro_rewind_feed replaces the entry's source."""
+    pack_id = native.get("id")
     if not isinstance(pack_id, str) or not ID_RE.match(pack_id) or pack_id == "base":
         return None
-    editions = native.get("editions") or [{"id": "default", "name": entry.get("name", pack_id)}]
+    if native.get("game_id", GAME_ID) != GAME_ID:
+        return None
     base_layout = native.get("layout") or {}
+    feed = native.get("install") if (native.get("install") or {}).get("type") == "retro_rewind_feed" else None
     out = []
-    for ed in editions:
+    for ed in native.get("editions") or []:
         if not isinstance(ed, dict) or not ID_RE.match(str(ed.get("id", ""))):
             continue
+        entry = None
+        if ed.get("entry") is not None:
+            entry = entries.get(ed["entry"])
+            if (not isinstance(entry, dict) or entry.get("kind") != "riivolution"
+                    or GAME_ID not in entry.get("game_ids", [])):
+                continue
         layout = dict(base_layout)
         layout.update(ed.get("layout") or {})
+        if not isinstance(layout.get("code_pul"), str):
+            continue
+        if layout.get("riivolution", {}) is not None:
+            riiv = dict(layout.get("riivolution") or {})
+            root = layout.get("root", ".").strip("/") or "."
+            xml = (entry or {}).get("xml")
+            if "xml" not in riiv and isinstance(xml, str):
+                # The entry's path is inside the download; the descriptor's is inside the pack's root.
+                if root == ".":
+                    riiv["xml"] = xml
+                elif xml.startswith(root + "/"):
+                    riiv["xml"] = xml[len(root) + 1:]
+            if "options" not in riiv and entry:
+                riiv["options"] = entry.get("riivolution_options") or []
+            layout["riivolution"] = riiv if riiv.get("xml") else None
+        install = feed or (entry or {}).get("source") or {"type": "link"}
         out.append({
             "id": ed["id"],
             "name": ed.get("name", ed["id"]),
             "tooltip": ed.get("tooltip", ""),
-            "size": ed.get("size"),
-            "format": ed.get("format", native.get("format", "riivolution")),
-            "install": ed.get("install") or native.get("install") or {"type": "link"},
-            "sha256": ed.get("sha256"),
-            "version": ed.get("version", entry.get("version")),
+            "size": (entry or {}).get("size") or ed.get("size"),
+            "format": ed.get("format", "riivolution"),
+            "install": install,
+            # Retro Rewind's version is the feed's; others are the entry's (version, else updated).
+            "version": None if feed else (entry or {}).get("version") or (entry or {}).get("updated"),
+            "entry": (entry or {}).get("id"),
             "layout": layout,
         })
     if not out:
         return None
+    first = next((entries[e["entry"]] for e in out if e["entry"]), {})
     return {
         "id": pack_id,
-        "entry": entry.get("id"),
-        "name": entry.get("name", pack_id),
-        "homepage": entry.get("homepage", ""),
-        "link": native.get("link") or entry.get("homepage", ""),
+        "name": native.get("name") or first.get("name", pack_id),
+        "homepage": first.get("homepage", ""),
+        "link": native.get("link") or first.get("homepage", ""),
         "link_label": native.get("link_label", ""),
         "status": native.get("status", "testing"),
         "product": native.get("product", "pulsar"),

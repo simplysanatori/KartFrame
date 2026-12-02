@@ -40,18 +40,36 @@ def pul(code_size=0x100, bss=0x40, version=3, chunks=(True, True, True, True)):
 # The bundled list is the floor; a live list (here its cached copy) adds and replaces by id.
 packs = km.load_catalog(live=False)
 check("bundled catalogue: Retro Rewind and Deluxe", {"retro-rewind", "deluxe-x"} <= set(packs))
-check("Deluxe editions: Purple, Purple Lite, Blue, Red, Green",
-      [e["id"] for e in packs["deluxe-x"]["editions"]] == ["purple", "purple-lite", "blue", "red", "green"])
-check("disc editions are add-from-file only", all(e["install"]["type"] == "link" for e in packs["deluxe-x"]["editions"][2:]))
-check("edition tooltips say unverified", all("unverified" in e["tooltip"] for e in packs["deluxe-x"]["editions"]))
+dx = packs["deluxe-x"]["editions"]
+check("Deluxe editions: Purple, Purple Lite, Blue, Red, Green", [e["id"] for e in dx] == ["purple", "purple-lite", "blue", "red", "green"])
+check("Purple comes from its entry: source, size, xml, options, version",
+      dx[0]["install"] == {"type": "gdrive", "file_id": "1S2tBeXvTNEibDfD46-IJiLubc1cRwamJ"} and dx[0]["size"] == 5635584227
+      and dx[0]["layout"]["riivolution"]["xml"] == "riivolution/Deluxe.xml"
+      and dx[0]["layout"]["riivolution"]["options"][0]["section"] == "MKW Deluxe" and dx[0]["version"] == "2026-02-08")
+check("disc editions are add-from-file only, without Riivolution", all(e["install"]["type"] == "link" and e["layout"]["riivolution"] is None for e in dx[2:]))
+check("edition tooltips say unverified", all("unverified" in e["tooltip"] for e in dx))
+rr = packs["retro-rewind"]["editions"][0]
+check("Retro Rewind: the feed, the layout's xml, the entry's options and size",
+      rr["install"] == {"type": "retro_rewind_feed"} and rr["layout"]["riivolution"]["xml"] == "xml/RetroRewind6.xml"
+      and rr["layout"]["riivolution"]["options"][0]["option"] == "Pack" and rr["size"] == 1939393404)
 km.MODS.mkdir(parents=True)
-(km.MODS / "catalog-cache.json").write_text(json.dumps({"mods": [
-    {"id": "other", "name": "Other", "game_ids": ["RMCP01"], "native": {"kartframe": {"profile": "other-pack"}}},
-    {"id": "ntsc", "name": "NTSC only", "game_ids": ["RMCE01"], "native": {"kartframe": {"profile": "ntsc-pack"}}},
-    {"id": "plain", "name": "No native block", "game_ids": ["RMCP01"]}]}))
+bumped = dict(km.read_json(km.BUNDLED_CATALOG)["mods"][1], size=6000000000, updated="2026-12-01")
+(km.MODS / "catalog-cache.json").write_text(json.dumps({"schema": 1, "mods": [
+    bumped,
+    {"id": "other-zip", "name": "Other", "game_ids": ["RMCP01"], "kind": "riivolution", "source": {"type": "https", "url": "https://example.invalid/o.zip"}, "xml": "riivolution/O.xml"},
+    {"id": "ntsc-zip", "name": "NTSC", "game_ids": ["RMCE01"], "kind": "riivolution", "source": {"type": "link"}}],
+    "native": {"kartframe": {"schema": 1, "packs": [
+        {"id": "other-pack", "name": "Other", "game_id": "RMCP01", "layout": {"code_pul": "o/Code.pul"}, "editions": [{"id": "default", "name": "Other", "entry": "other-zip"}]},
+        {"id": "ntsc-pack", "name": "NTSC", "game_id": "RMCP01", "layout": {"code_pul": "n/Code.pul"}, "editions": [{"id": "default", "name": "NTSC", "entry": "ntsc-zip"}]},
+        {"id": "e-pack", "name": "E", "game_id": "RMCE01", "layout": {"code_pul": "e/Code.pul", "riivolution": None}, "editions": [{"id": "default", "name": "E"}]}]}}}))
 packs = km.load_catalog(live=True)
-check("a live list without KartFrame entries keeps the bundled ones", {"retro-rewind", "deluxe-x", "other-pack"} <= set(packs))
-check("only PAL entries with native.kartframe", "ntsc-pack" not in packs and "plain" not in packs)
+check("a live list adds packs and keeps the bundled ones", {"retro-rewind", "deluxe-x", "other-pack"} <= set(packs))
+check("a live entry bump reaches the bundled pack", packs["deluxe-x"]["editions"][0]["size"] == 6000000000
+      and packs["deluxe-x"]["editions"][0]["version"] == "2026-12-01")
+check("no pack for an entry without PAL, nor for another disc", "ntsc-pack" not in packs and "e-pack" not in packs)
+(km.MODS / "catalog-cache.json").write_text(json.dumps({"schema": 1, "mods": [], "native": {"kartframe": {"schema": 2, "packs": []}}}))
+check("a newer native schema is ignored", {"retro-rewind", "deluxe-x"} <= set(km.load_catalog(live=True)))
+packs = km.load_catalog(live=False)
 
 # Code.pul checks
 p = TMP / "Code.pul"

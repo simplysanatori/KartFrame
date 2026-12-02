@@ -2,7 +2,7 @@
  "schema": 1,
  "mods": [
   {
-   "id": "retro-rewind",
+   "id": "mkw-retro-rewind",
    "name": "Retro Rewind",
    "title": "Mario Kart Wii",
    "game_ids": [
@@ -13,52 +13,27 @@
    "kind": "riivolution",
    "category": "mod",
    "source": {
-    "type": "link"
+    "type": "https",
+    "url": "https://cdn.update.rwfc.net/RetroRewind/zip/6.13.5-full.zip"
    },
-   "author": "ZPL",
+   "size": 1939393404,
+   "xml": "riivolution/RetroRewind6.xml",
+   "riivolution_options": [
+    {
+     "section": "Retro Rewind",
+     "option": "Pack",
+     "choice": 1
+    }
+   ],
+   "author": "ZPL and the Retro Rewind Team",
    "licence": "Not stated",
    "homepage": "https://wiki.tockdom.com/wiki/Retro_Rewind",
    "updated": "2026-11-06",
-   "version": "6.13.5",
-   "notes": "Retro tracks from every Mario Kart and custom tracks, on the Pulsar engine. Installed and updated from Retro Rewind's own server (update.rwfc.net).",
-   "native": {
-    "kartframe": {
-     "engine": "pulsar",
-     "status": "works",
-     "profile": "retro-rewind",
-     "product": "retro-rewind",
-     "online": null,
-     "install": {
-      "type": "retro_rewind_feed",
-      "url": "https://update.rwfc.net/RetroRewind/"
-     },
-     "layout": {
-      "root": "RetroRewind6",
-      "code_pul": "RetroRewind6/Binaries/Code.pul",
-      "riivolution": {
-       "xml": "xml/RetroRewind6.xml",
-       "options": [
-        {
-         "section": "Retro Rewind",
-         "option": "Pack",
-         "choice": 1
-        }
-       ]
-      }
-     },
-     "editions": [
-      {
-       "id": "default",
-       "name": "Retro Rewind",
-       "size": 1939393404
-      }
-     ]
-    }
-   }
+   "notes": "A track pack with the retro tracks of the series, extra battle arenas and a rating system. Not for the Korean disc. The download is about 1.9 GB."
   },
   {
-   "id": "mkw-deluxe",
-   "name": "Mario Kart Wii Deluxe",
+   "id": "mkw-deluxe-x",
+   "name": "Deluxe X",
    "title": "Mario Kart Wii",
    "game_ids": [
     "RMCP01",
@@ -72,20 +47,89 @@
     "type": "gdrive",
     "file_id": "1S2tBeXvTNEibDfD46-IJiLubc1cRwamJ"
    },
+   "size": 5635584227,
    "xml": "riivolution/Deluxe.xml",
-   "author": "FJRoyet, Deluxe Team",
+   "riivolution_options": [
+    {
+     "section": "MKW Deluxe",
+     "option": "Pack",
+     "choice": 1
+    }
+   ],
+   "author": "FJRoyet and the Deluxe Team",
    "licence": "Not stated",
-   "homepage": "https://wiki.tockdom.com/wiki/Mario_Kart_Wii_Deluxe",
+   "homepage": "https://www.timeextension.com/news/2026/02/one-of-mario-kart-wiis-most-ambitious-and-creative-hacks-just-got-a-new-update-taking-the-total-number-of-tracks-up-to-752",
    "updated": "2026-02-08",
-   "version": "10.0",
-   "notes": "752 tracks on the Pulsar engine. The Riivolution download is the Purple edition; Blue, Red and Green come only as disc images, so KartFrame takes them from the player's own file.",
-   "native": {
-    "kartframe": {
-     "engine": "pulsar",
+   "notes": "Hundreds of custom tracks from other Mario Kart games, plus new features. The download is about 5.6 GB."
+  },
+  {
+   "id": "mkw-deluxe-x-lite",
+   "name": "Deluxe X Lite",
+   "title": "Mario Kart Wii",
+   "game_ids": [
+    "RMCP01",
+    "RMCE01",
+    "RMCJ01",
+    "RMCK01"
+   ],
+   "kind": "riivolution",
+   "category": "mod",
+   "source": {
+    "type": "gdrive",
+    "file_id": "1taXIJ_8wjPnSWr8qhnxa0uKdBDSdK-pU"
+   },
+   "size": 2325784740,
+   "xml": "riivolution/Deluxe.xml",
+   "riivolution_options": [
+    {
+     "section": "MKW Deluxe",
+     "option": "Pack",
+     "choice": 1
+    }
+   ],
+   "author": "FJRoyet and the Deluxe Team",
+   "licence": "Not stated",
+   "homepage": "https://www.timeextension.com/news/2026/02/one-of-mario-kart-wiis-most-ambitious-and-creative-hacks-just-got-a-new-update-taking-the-total-number-of-tracks-up-to-752",
+   "updated": "2026-02-08",
+   "notes": "The smaller Deluxe X download, without the custom music. The download is about 2.3 GB."
+  }
+ ],
+ "native": {
+  "kartframe": {
+   "schema": 1,
+   "packs": [
+    {
+     "id": "retro-rewind",
+     "name": "Retro Rewind",
+     "game_id": "RMCP01",
+     "product": "retro-rewind",
+     "status": "works",
+     "install": {
+      "type": "retro_rewind_feed"
+     },
+     "layout": {
+      "root": "RetroRewind6",
+      "code_pul": "RetroRewind6/Binaries/Code.pul",
+      "riivolution": {
+       "xml": "xml/RetroRewind6.xml"
+      }
+     },
+     "editions": [
+      {
+       "id": "default",
+       "name": "Retro Rewind",
+       "entry": "mkw-retro-rewind"
+      }
+     ]
+    },
+    {
+     "id": "deluxe-x",
+     "name": "Mario Kart Wii Deluxe",
+     "game_id": "RMCP01",
+     "product": "pulsar",
      "status": "testing",
-     "profile": "deluxe-x",
-     "online": null,
      "link": "https://discord.gg/f4NXh76",
+     "link_label": "Get from the Deluxe Discord",
      "layout": {
       "root": ".",
       "keep": [
@@ -93,16 +137,6 @@
        "riivolution"
       ],
       "code_pul": "mkwdx/Binaries/Code.pul",
-      "riivolution": {
-       "xml": "riivolution/Deluxe.xml",
-       "options": [
-        {
-         "section": "MKW Deluxe",
-         "option": "Pack",
-         "choice": 1
-        }
-       ]
-      },
       "online_only_code_writes": [
        "0x800D1518",
        "0x800EDE84+76",
@@ -115,74 +149,56 @@
        "id": "purple",
        "name": "Purple",
        "tooltip": "Custom music on all tracks (unverified)",
-       "size": 5635584227,
-       "install": {
-        "type": "gdrive",
-        "file_id": "1S2tBeXvTNEibDfD46-IJiLubc1cRwamJ"
-       }
+       "entry": "mkw-deluxe-x"
       },
       {
        "id": "purple-lite",
        "name": "Purple Lite",
        "tooltip": "Purple without the custom music (unverified)",
-       "size": 2325784740,
-       "install": {
-        "type": "gdrive",
-        "file_id": "1taXIJ_8wjPnSWr8qhnxa0uKdBDSdK-pU"
-       }
+       "entry": "mkw-deluxe-x-lite"
       },
       {
        "id": "blue",
        "name": "Blue",
        "tooltip": "Mario Kart World menus, music and vehicles; Pauline (unverified)",
-       "size": 4150000000,
        "format": "disc",
-       "install": {
-        "type": "link"
-       },
+       "size": 4150000000,
        "layout": {
         "root": "files",
+        "keep": [],
         "code_pul": "files/Binaries/Code.pul",
-        "riivolution": null,
-        "keep": []
+        "riivolution": null
        }
       },
       {
        "id": "red",
        "name": "Red",
        "tooltip": "New skins and original music on Nintendo tracks (unverified)",
-       "size": 3960000000,
        "format": "disc",
-       "install": {
-        "type": "link"
-       },
+       "size": 3960000000,
        "layout": {
         "root": "files",
+        "keep": [],
         "code_pul": "files/Binaries/Code.pul",
-        "riivolution": null,
-        "keep": []
+        "riivolution": null
        }
       },
       {
        "id": "green",
        "name": "Green",
        "tooltip": "Kirby and Olimar; Smash-style music (unverified)",
-       "size": 4020000000,
        "format": "disc",
-       "install": {
-        "type": "link"
-       },
+       "size": 4020000000,
        "layout": {
         "root": "files",
+        "keep": [],
         "code_pul": "files/Binaries/Code.pul",
-        "riivolution": null,
-        "keep": []
+        "riivolution": null
        }
       }
-     ],
-     "link_label": "Get from the Deluxe Discord"
+     ]
     }
-   }
+   ]
   }
- ]
+ }
 }
