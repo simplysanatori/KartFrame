@@ -85,6 +85,9 @@ fi
 [ "$KARTFRAME_FDM_LAYER" = 0 ] && { export DISABLE_VULKAN_FDM_INJECTION_LAYER=1; log "A/B: Valve FDM layer disabled"; }
 export KARTFRAME_FDM_OFFSET=${KARTFRAME_FDM_OFFSET:-0}; [ "$KARTFRAME_FDM_OFFSET" = 0 ] || log "KARTFRAME_FDM_OFFSET=$KARTFRAME_FDM_OFFSET: moved density maps"
 [ -n "$KARTFRAME_PACING" ] && { export KARTFRAME_PACING; log "KARTFRAME_PACING=$KARTFRAME_PACING"; }
+# The game's desktop window in VR: hidden (default here, never shown and nothing presented to it), clear (mapped
+# see-through, Azahar VR's way) or shown (as before: gamescope shows it in the headset over the game).
+[ -n "$KARTFRAME_DESKTOP_WINDOW" ] && { export KARTFRAME_DESKTOP_WINDOW; log "KARTFRAME_DESKTOP_WINDOW=$KARTFRAME_DESKTOP_WINDOW"; }
 EP=${KARTFRAME_END_PHASE:-after}
 if [ "$EP" = off ] || [ "$EP" = 0 ]; then unset KARTFRAME_END_PHASE; log "KARTFRAME_END_PHASE=off: frames handed over at the wake-up"; else export KARTFRAME_END_PHASE=$EP; log "KARTFRAME_END_PHASE=$EP"; fi
 SP=${KARTFRAME_STEREO_PACKED:-1}

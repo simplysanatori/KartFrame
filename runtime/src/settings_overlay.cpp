@@ -36,6 +36,7 @@ extern "C" void func_80554E14(CpuContext* context);
 #include "vr/frame_bindings.h"
 #include "vr/frame_edit.h"
 #include "vr/mods_page.h"
+#include "vr/standalone_headset.h"
 #include "md3/md3_fonts.h"
 
 #include <aurora/imgui.h>

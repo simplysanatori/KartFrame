@@ -65,4 +65,13 @@ void lock_present_aspect_ratio(int width, int height);
 void unlock_present_aspect_ratio();
 bool get_present_aspect_ratio(float& aspect) noexcept;
 void set_background_input(bool value);
+// The window kept off the screen for a headset (AuroraConfig::desktopWindow): nothing is presented to
+// it and its swapchain is not configured while this is true.
+bool desktop_presents_off() noexcept;
+// aurora_show_desktop_window(): the next event pump shows the window.
+void request_show_desktop_window() noexcept;
+// True once after that pump showed it; the renderer then ends the keep-off (end_desktop_keep_off) and
+// configures the swapchain.
+bool take_desktop_window_shown() noexcept;
+void end_desktop_keep_off() noexcept;
 }; // namespace aurora::window

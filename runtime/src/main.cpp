@@ -79,6 +79,7 @@
 #include "runtime_product.h"
 #include "recomp_mod_loader.h"
 #include "vr/openxr_integration.h"
+#include "vr/standalone_headset.h"
 #include <aurora/aurora.h>
 #include <aurora/gfx.h>
 #include <dolphin/gx/GXAurora.h>
@@ -1650,6 +1651,21 @@ int RuntimeMain(int argc, char** argv) {
             RT_LOG(RT_TAG_RUNTIME) << "OpenXR unavailable; continuing with desktop rendering: "
                                    << error << std::endl;
         }
+        // On the Frame nobody sees the desktop window, and gamescope showed it in the headset as
+        // SteamVR's "desktop game" overlay, over the game's own layers (the settings panel was behind
+        // it). So in VR it is never shown and nothing is presented to it; it shows again if VR does
+        // not start or its session ends. KARTFRAME_DESKTOP_WINDOW=shown|hidden|clear overrides.
+        const mkw::vr::DesktopWindowInVr desktopWindow = mkw::vr::ChooseDesktopWindowInVr(
+            openxrStartup == mkw::vr::OpenXRStartupResult::Prepared, KF_STANDALONE_HEADSET != 0,
+            std::getenv("KARTFRAME_DESKTOP_WINDOW"));
+        switch (desktopWindow) {
+        case mkw::vr::DesktopWindowInVr::Hidden: auroraConfig.desktopWindow = AURORA_DESKTOP_WINDOW_HIDDEN; break;
+        case mkw::vr::DesktopWindowInVr::Clear: auroraConfig.desktopWindow = AURORA_DESKTOP_WINDOW_CLEAR; break;
+        default: auroraConfig.desktopWindow = AURORA_DESKTOP_WINDOW_SHOWN; break;
+        }
+        RT_LOG(RT_TAG_RUNTIME) << "desktop window in VR: " << mkw::vr::DesktopWindowInVrName(desktopWindow)
+                               << (std::getenv("KARTFRAME_DESKTOP_WINDOW") != nullptr ? " (KARTFRAME_DESKTOP_WINDOW)" : "")
+                               << std::endl;
         const AuroraBackend requestedBackend = auroraConfig.desiredBackend;
 
         // SDL only reads its Wii driver hint when the joystick subsystem starts, which
@@ -1718,6 +1734,7 @@ int RuntimeMain(int argc, char** argv) {
             RT_LOG(RT_TAG_RUNTIME)
                 << "OpenXR graphics binding failed; continuing with the desktop mirror: "
                 << error << std::endl;
+            aurora_show_desktop_window();
         }
 
         auto entry = ResolveEntry();

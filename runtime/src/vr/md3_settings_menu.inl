@@ -637,15 +637,8 @@ int Md3ResolutionIndex() {
     return -1;
 }
 
-// The Frame build (Linux Arm64) runs on the headset alone: nobody sees its desktop window, so the
-// rows that only change that window are left out there. PC VR keeps them.
-#ifndef KF_STANDALONE_HEADSET
-#if defined(__linux__) && defined(__aarch64__) && !defined(__ANDROID__)
-#define KF_STANDALONE_HEADSET 1
-#else
-#define KF_STANDALONE_HEADSET 0
-#endif
-#endif
+// KF_STANDALONE_HEADSET (vr/standalone_headset.h, the Frame build): the rows that only change the
+// desktop window are left out.
 
 Md3Tab Md3DisplayTab() {
     Md3Tab tab{"Display", Md3Icon::kTv, "Display", {}};

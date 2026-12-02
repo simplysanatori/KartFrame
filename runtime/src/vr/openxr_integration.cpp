@@ -1152,6 +1152,9 @@ public:
     void ServiceProducerFrameBoundary() noexcept {
         if (teardown_requested_.load(std::memory_order_acquire)) {
             Shutdown();
+            // The session is gone and the game carries on at the desktop: a window kept off the
+            // screen for the headset (the Frame) shows again.
+            aurora_show_desktop_window();
         }
     }
 

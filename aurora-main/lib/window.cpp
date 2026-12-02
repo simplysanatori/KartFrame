@@ -72,6 +72,11 @@ std::atomic_bool g_surfaceReady = true;
 #endif
 bool g_lastPaused = false;
 bool g_gotFocus = false;
+// AuroraConfig::desktopWindow while the window is kept off the screen for a headset, SHOWN otherwise.
+std::atomic<AuroraDesktopWindow> g_keptOff{AURORA_DESKTOP_WINDOW_SHOWN};
+std::atomic_bool g_showRequested = false;
+std::atomic_bool g_shownLate = false;
+void apply_window_requests() noexcept;
 #if defined(_WIN32)
 WNDPROC g_prevWindowProc = nullptr;
 // Native window handle captured once when the hook is installed. The presenter checks the native
@@ -358,6 +363,7 @@ const AuroraEvent* poll_events() {
   SDL_Event event;
   // Clear out the previous scroll values to prevent ghost input
   input::set_mouse_scroll(0, 0);
+  apply_window_requests();
   if (is_paused()) {
     if (SDL_WaitEvent(&event)) {
       process_event(event);
@@ -441,6 +447,8 @@ bool create_window(AuroraBackend backend) {
     return false;
   }
   SDL_SetWindowMinimumSize(g_window, 640, 480);
+  // Kept off the screen for a headset from the start: the renderer never configures its swapchain.
+  g_keptOff.store(g_config.desktopWindow, std::memory_order_release);
   g_displayMode.store(g_config.startFullscreen ? AURORA_DISPLAY_MODE_BORDERLESS : AURORA_DISPLAY_MODE_WINDOWED,
                       std::memory_order_release);
 #if defined(_WIN32)
@@ -483,11 +491,54 @@ void destroy_window() {
 }
 
 void show_window() {
-  if (g_window != nullptr) {
-    TRY_WARN(SDL_ShowWindow(g_window), "Failed to show window: {}", SDL_GetError());
-    g_windowSyncWanted.store(true, std::memory_order_release);
+  if (g_window == nullptr) {
+    return;
+  }
+  const AuroraDesktopWindow keepOff = g_keptOff.load(std::memory_order_acquire);
+  if (keepOff == AURORA_DESKTOP_WINDOW_CLEAR && !SDL_SetWindowOpacity(g_window, 0.f)) {
+    // Wayland has no window opacity: an opaque window would show, so it is not mapped at all.
+    Log.warn("The window cannot be made see-through ({}); it stays hidden", SDL_GetError());
+    g_keptOff.store(AURORA_DESKTOP_WINDOW_HIDDEN, std::memory_order_release);
+  }
+  if (g_keptOff.load(std::memory_order_acquire) == AURORA_DESKTOP_WINDOW_HIDDEN) {
+    Log.info("The headset owns the display: the window is never shown and nothing is presented to it");
+    return;
+  }
+  // The opacity is set before the window maps, so the compositor never sees it opaque.
+  TRY_WARN(SDL_ShowWindow(g_window), "Failed to show window: {}", SDL_GetError());
+  g_windowSyncWanted.store(true, std::memory_order_release);
+  if (keepOff == AURORA_DESKTOP_WINDOW_CLEAR) {
+    Log.info("The headset owns the display: the window is mapped see-through and nothing is presented to it");
   }
 }
+
+bool desktop_presents_off() noexcept {
+  return g_keptOff.load(std::memory_order_acquire) != AURORA_DESKTOP_WINDOW_SHOWN;
+}
+
+void request_show_desktop_window() noexcept { g_showRequested.store(true, std::memory_order_release); }
+
+bool take_desktop_window_shown() noexcept { return g_shownLate.exchange(false, std::memory_order_acq_rel); }
+
+void end_desktop_keep_off() noexcept { g_keptOff.store(AURORA_DESKTOP_WINDOW_SHOWN, std::memory_order_release); }
+
+namespace {
+// On the thread that pumps SDL's events. The keep-off itself ends on the render side
+// (end_desktop_keep_off), where the swapchain is configured before the first present.
+void apply_window_requests() noexcept {
+  if (!g_showRequested.exchange(false, std::memory_order_acq_rel) || g_window == nullptr || !desktop_presents_off()) {
+    return;
+  }
+  if (g_keptOff.load(std::memory_order_acquire) == AURORA_DESKTOP_WINDOW_CLEAR) {
+    TRY_WARN(SDL_SetWindowOpacity(g_window, 1.f), "Failed to make the window opaque: {}", SDL_GetError());
+  } else {
+    TRY_WARN(SDL_ShowWindow(g_window), "Failed to show window: {}", SDL_GetError());
+  }
+  g_windowSyncWanted.store(true, std::memory_order_release);
+  g_shownLate.store(true, std::memory_order_release);
+  Log.info("The headset is gone: the window is shown and presented to again");
+}
+} // namespace
 
 bool initialize() {
   /* We don't want to initialize anything input related here, otherwise the add events will get lost to the void */
@@ -577,7 +628,8 @@ bool is_paused() noexcept {
     return true;
   }
   const auto flags = SDL_GetWindowFlags(g_window);
-  if ((flags & SDL_WINDOW_HIDDEN) != 0u) {
+  // A window kept hidden for the headset is not a paused game.
+  if ((flags & SDL_WINDOW_HIDDEN) != 0u && !desktop_presents_off()) {
     return true;
   }
   // Wait until the window has received focus before respecting pauseOnFocusLost
@@ -606,6 +658,7 @@ void pump_events() noexcept {
     const char* env = std::getenv("KARTFRAME_SYNC_WINDOW");
     return env != nullptr && env[0] == '1';
   }();
+  apply_window_requests();
   if (g_window != nullptr && (g_windowSyncWanted.exchange(false, std::memory_order_acq_rel) || syncEveryFrame)) {
     SDL_SyncWindow(g_window);
   }

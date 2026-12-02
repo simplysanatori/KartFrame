@@ -575,6 +575,11 @@ target_include_directories(mkw_vr_onboarding_tests PRIVATE "${CMAKE_CURRENT_LIST
 target_compile_features(mkw_vr_onboarding_tests PRIVATE cxx_std_17)
 add_test(NAME mkw_vr_onboarding_tests COMMAND mkw_vr_onboarding_tests)
 
+add_executable(mkw_vr_desktop_window_tests tests/desktop_window_tests.cpp)
+target_include_directories(mkw_vr_desktop_window_tests PRIVATE "${CMAKE_CURRENT_LIST_DIR}/include")
+target_compile_features(mkw_vr_desktop_window_tests PRIVATE cxx_std_17)
+add_test(NAME mkw_vr_desktop_window_tests COMMAND mkw_vr_desktop_window_tests)
+
 # Resolve the real local-kart pointer walk against synthetic offline/online rosters.
 add_executable(mkw_vr_player_tests "${CMAKE_CURRENT_LIST_DIR}/tests/vr_player_tests.cpp")
 target_include_directories(mkw_vr_player_tests PRIVATE "${CMAKE_CURRENT_LIST_DIR}/include")

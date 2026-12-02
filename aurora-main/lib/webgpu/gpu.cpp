@@ -1142,7 +1142,8 @@ void resize_swapchain(uint32_t width, uint32_t height, uint32_t native_width, ui
   g_graphicsConfig.surfaceConfiguration.height = native_height;
   auto surfaceConfiguration = g_graphicsConfig.surfaceConfiguration;
   surfaceConfiguration.device = g_device;
-  if (!headless()) {
+  // A window kept off the screen for the headset never gets a swapchain (nothing is presented to it).
+  if (!headless() && !window::desktop_presents_off()) {
     g_surface.Configure(&surfaceConfiguration);
   }
   if (!sizeChanged) {

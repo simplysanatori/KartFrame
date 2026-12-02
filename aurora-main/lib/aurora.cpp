@@ -2228,7 +2228,9 @@ bool headset_owns_display() noexcept {
 
 bool present_presentation_job(const PresentationJob& job) {
   ZoneScoped;
-  if (headset_owns_display()) {
+  // A window kept off the screen for the headset (AuroraConfig::desktopWindow, the Frame) gets no
+  // presents either; the snapshots are still encoded as before, the eyes' menu screen reads them.
+  if (headset_owns_display() || window::desktop_presents_off()) {
     return false;
   }
   const auto submissionStarted = PresentClock::now();
@@ -2723,6 +2725,16 @@ bool begin_frame_impl(bool pumpEvents, ImGuiFramePolicy imguiPolicy, bool* imgui
   webgpu::fail_if_device_lost();
   if (pumpEvents && !g_hostEventPump.load(std::memory_order_acquire)) {
     window::pump_events();
+  }
+  if (window::take_desktop_window_shown()) {
+    // The window kept off the screen for the headset was just shown. No present is in flight (they
+    // all returned at once), and the reconfigure is asked for before the keep-off ends, so the first
+    // present waits for the swapchain configured below.
+    wait_for_presenter_idle();
+    window::SurfaceLock surfaceLock;
+    std::lock_guard surfaceOwnership(g_surfaceMutex);
+    request_surface_reconfigure();
+    window::end_desktop_keep_off();
   }
   const bool surfaceReconfigurePending = g_surfaceReconfigurePending.load(std::memory_order_acquire);
   const bool surfaceMutationRequired =
@@ -4293,6 +4305,7 @@ const AuroraBackend* aurora_get_available_backends(size_t* count) {
 }
 void aurora_set_log_level(AuroraLogLevel level) { aurora::g_config.logLevel = level; }
 void aurora_set_pause_on_focus_lost(bool value) { aurora::g_config.pauseOnFocusLost = value; }
+void aurora_show_desktop_window() { aurora::window::request_show_desktop_window(); }
 void aurora_set_disable_copy_filter(bool disabled) { aurora::g_config.disableCopyFilter = disabled; }
 bool aurora_get_disable_copy_filter() { return aurora::g_config.disableCopyFilter; }
 void aurora_set_stereo_stop_at_display_copy(bool enabled) { aurora::gfx::set_stereo_stop_at_display_copy(enabled); }

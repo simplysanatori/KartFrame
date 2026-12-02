@@ -38,6 +38,17 @@ typedef enum {
   AURORA_DISPLAY_MODE_EXCLUSIVE,
 } AuroraDisplayMode;
 
+// What happens to the window while a headset owns the display (AuroraConfig::desktopWindow).
+typedef enum {
+  // Shown, and every frame is presented to it (the desktop mirror).
+  AURORA_DESKTOP_WINDOW_SHOWN,
+  // Never mapped, and nothing is presented to it. Its surface exists (Dawn picks the adapter with
+  // it) but its swapchain is never configured.
+  AURORA_DESKTOP_WINDOW_HIDDEN,
+  // Mapped fully see-through (window opacity 0, X11 only; else as HIDDEN), nothing presented.
+  AURORA_DESKTOP_WINDOW_CLEAR,
+} AuroraDesktopWindow;
+
 typedef struct {
   int32_t x;
   int32_t y;
@@ -312,6 +323,9 @@ typedef struct {
   bool hasD3D12AdapterLuid;
   uint32_t d3d12AdapterLuidLow;
   int32_t d3d12AdapterLuidHigh;
+  // HIDDEN or CLEAR on a standalone headset: the window stays off the screen from the start and
+  // nothing is presented to it, until aurora_show_desktop_window(). SHOWN (0) is the default.
+  AuroraDesktopWindow desktopWindow;
 } AuroraConfig;
 
 typedef struct {
@@ -432,6 +446,9 @@ void aurora_set_log_level(AuroraLogLevel level);
 void aurora_set_pause_on_focus_lost(bool value);
 void aurora_set_background_input(bool value);
 void aurora_set_display_mode(AuroraDisplayMode mode);
+// The window kept off the screen (AuroraConfig::desktopWindow) is shown and presented to again, from
+// the next event pump on: the headset is gone (VR did not start, or its session ended). Any thread.
+void aurora_show_desktop_window();
 AuroraDisplayMode aurora_get_display_mode();
 
 AuroraBackend aurora_get_backend();
