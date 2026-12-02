@@ -197,7 +197,9 @@ function(add_kind kind sources compiler)  # [name]: rules and objects under anot
     set(out "")
     if(want_pch AND count GREATER_EQUAL PCH_MIN_SOURCES)
         set(pch "${BUILD}/pch/${kind}.pch")
-        string(APPEND out "rule pch_${kind}\n  command = ${compiler} ${flags} -x c++-header ${KIT}/include/mkw_pch.h -o $out\n  description = PCH ${kind}\n  pool = heavy\n")
+        # The depfile names every header the PCH holds, so a kit update that changes any of them
+        # rebuilds it (clang refuses a PCH whose headers changed since).
+        string(APPEND out "rule pch_${kind}\n  command = ${compiler} ${flags} -x c++-header ${KIT}/include/mkw_pch.h -MD -MF $out.d -o $out\n  description = PCH ${kind}\n  depfile = $out.d\n  deps = gcc\n  pool = heavy\n")
         string(APPEND out "build ${pch}: pch_${kind} ${KIT}/include/mkw_pch.h\n\n")
         set(extra "-include-pch ${pch}")
         set(pch_dep "| ${pch}")
