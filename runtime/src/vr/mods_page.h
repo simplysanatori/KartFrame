@@ -7,6 +7,7 @@
 
 #include <cstdint>
 #include <string>
+#include <thread> // the Mods tab's desktop autotest waits on the job (md3_mods_tab.inl)
 #include <vector>
 
 namespace kf::mods {

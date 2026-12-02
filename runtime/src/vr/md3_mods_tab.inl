@@ -1,6 +1,6 @@
 // The Mods tab of the md3 menu: Retro Rewind, Mario Kart Wii Deluxe and other Pulsar packs, and which game
-// starts. The data and the actions are in vr/mods_page.h (frame/mods/kartframe_mods.py does the work);
-// rows show a label and its choices or state only, explanations are tooltips.
+// starts. The data and the actions are in vr/mods_page.h (the kit's kartframe-mods does the work); rows
+// show a label and its choices or state only, explanations are tooltips.
 // Included into md3_settings_menu.inl (settings_overlay.cpp's anonymous namespace).
 
 struct Md3ModsUi {
@@ -255,10 +255,91 @@ void Md3ModsWritePpm(const kf::md3::SettingsMenu& menu, const std::vector<Md3Tab
     }
 }
 
+// KARTFRAME_MODS_AUTOTEST=<pack>[:<edition>] (a desktop test run, with KARTFRAME_MENU_RENDER): presses the
+// pack's Install button on the real Mods tab, then renders the tab each time the pack's row changes until
+// the job ends (two minutes at most): <dir>/14-mods-install-NN.ppm, and a log line per change with the
+// row's text and the bar's percentage. Holds the game thread meanwhile; a test run only.
+void RunMd3ModsAutotest(const std::string& dir, const std::vector<Md3Row>& header, Md3Surface& surface, const std::string& spec) {
+    const std::string id = spec.substr(0, spec.find(':'));
+    if (spec.find(':') != std::string::npos) g_md3Mods.editions[Md3ModsEditionKey(id)] = spec.substr(spec.find(':') + 1);
+    const auto modsTabOf = [](const std::vector<Md3Tab>& tabs) {
+        for (int i = 0; i < static_cast<int>(tabs.size()); ++i) {
+            if (tabs[static_cast<size_t>(i)].label == "Mods") return i;
+        }
+        return -1;
+    };
+    kf::mods::Invalidate();
+    auto tabs = BuildMd3Tabs(surface, false);
+    const int modsTab = modsTabOf(tabs);
+    if (modsTab < 0) {
+        RT_LOG(RT_TAG_RUNTIME) << "mods autotest: no Mods tab" << std::endl;
+        return;
+    }
+    std::string name;
+    for (const auto& pack : kf::mods::Current().packs) {
+        if (pack.id == id) name = pack.name;
+    }
+    bool pressed = false;
+    for (const auto& row : tabs[static_cast<size_t>(modsTab)].rows) {
+        if (row.label != name || pressed) continue;
+        for (const auto& action : row.actions) {
+            if (action.label == "Install" && action.action) {
+                RT_LOG(RT_TAG_RUNTIME) << "mods autotest: pressing Install on " << name << std::endl;
+                action.action();
+                pressed = true;
+            }
+        }
+    }
+    if (!pressed) {
+        RT_LOG(RT_TAG_RUNTIME) << "mods autotest: no Install button for " << id << std::endl;
+        return;
+    }
+    std::string last;
+    int frame = 0;
+    bool sawWork = false;
+    const auto until = std::chrono::steady_clock::now() + std::chrono::minutes(2);
+    while (std::chrono::steady_clock::now() < until) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        kf::mods::Invalidate();
+        tabs = BuildMd3Tabs(surface, false);
+        const auto& rows = tabs[static_cast<size_t>(modsTab)].rows;
+        std::string text, bar;
+        for (size_t i = 0; i < rows.size(); ++i) {
+            if (rows[i].label != name) continue;
+            text = rows[i].support;
+            if (i + 1 < rows.size() && rows[i + 1].kind == Md3Row::Kind::Custom) bar = rows[i + 1].support;
+        }
+        bool working = false, done = false;
+        for (const auto& pack : kf::mods::Current().packs) {
+            if (pack.id != id) continue;
+            working = pack.working;
+            done = !pack.working && (pack.state == "installed" || pack.state == "failed");
+        }
+        sawWork |= working;
+        const std::string now = text + "|" + bar;
+        if (now != last) {
+            last = now;
+            RT_LOG(RT_TAG_RUNTIME) << "mods autotest: " << name << ": \"" << text << "\"" << (bar.empty() ? "" : " bar " + bar) << std::endl;
+            kf::md3::SettingsMenu menu(1440, 1080 * 6, 1.8f);
+            menu.SetActiveTab(modsTab);
+            menu.Update(tabs, header, {});
+            char file[64];
+            std::snprintf(file, sizeof(file), "/14-mods-install-%02d.ppm", frame++);
+            Md3ModsWritePpm(menu, tabs, modsTab, dir + file);
+        }
+        if (sawWork && done) break;
+    }
+    RT_LOG(RT_TAG_RUNTIME) << "mods autotest: done, " << frame << " renders" << std::endl;
+}
+
 // The two review renders (KARTFRAME_MENU_RENDER): the tab as it is, and the Deluxe segment with its
 // Edition menu open and the pointer on the second edition (its tooltip shows).
 void RunMd3ModsRender(const std::string& dir, const std::vector<Md3Row>& header) {
     static Md3Surface surface;
+    if (const char* spec = std::getenv("KARTFRAME_MODS_AUTOTEST"); spec && *spec) {
+        RunMd3ModsAutotest(dir, header, surface, spec);
+        return;
+    }
     constexpr int kWidth = 1440, kTall = 1080 * 6;
     constexpr float kPx = 1.8f;
     kf::mods::Invalidate();
