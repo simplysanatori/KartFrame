@@ -111,7 +111,7 @@ void Md3PadLabels(frame::Mode mode, bool cockpit, pad::PadLabels& keys, pad::Pad
         keys[PadControl::NunchukStick] = "Left stick";
         keys[PadControl::One] = join(keys[PadControl::One], "right stick up");
         keys[PadControl::Two] = join(keys[PadControl::Two], "right stick down");
-        keys[PadControl::Shake] = join(keys[PadControl::Shake], "shake the right controller");
+        keys[PadControl::Shake] = join(keys[PadControl::Shake], "shake");
         keys[PadControl::Minus] = join(keys[PadControl::Minus], "View tap");
         keys[PadControl::Pointer] = "Point the right controller";
     }
