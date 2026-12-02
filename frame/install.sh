@@ -78,7 +78,7 @@ copy_build() {  # BUILD_DIR: the binary and the resources the game wants beside 
     local B=$1 r
     [ -x "$B/kartframe" ] || { echo "no kartframe in $B" >&2; exit 1; }
     cp "$B/kartframe" "$KFHOME/bin/kartframe.new" && mv "$KFHOME/bin/kartframe.new" "$KFHOME/bin/kartframe"   # the game may be running
-    for r in dsp_coef.bin initial_pipeline_cache.db wii_bootstrap resources kartframe.fingerprint; do
+    for r in dsp_coef.bin initial_pipeline_cache.db wii_bootstrap resources kartframe.fingerprint kartframe-mods; do
         [ -e "$B/$r" ] && { rm -rf "${KFHOME:?}/bin/$r"; cp -r "$B/$r" "$KFHOME/bin/$r"; }
     done
     return 0
@@ -113,7 +113,7 @@ mkdir -p "$KFHOME/UserData"
 cp "$HERE/kartframe.sh" "$APP/kartframe.sh"
 cp "$HERE/Config.frame.toml" "$APP/Config.frame.toml"
 for t in vrtiming.py session-report.py crash-report.py; do cp "$HERE/tools/$t" "$APP/tools/$t"; done
-mkdir -p "$APP/mods"; for t in kartframe_mods.py catalog.json; do cp "$HERE/mods/$t" "$APP/mods/$t"; done   # the Mods page
+mkdir -p "$APP/mods"; cp "$HERE/mods/catalog.json" "$APP/mods/catalog.json"; rm -f "$APP/mods/kartframe_mods.py"   # the Mods page's list (its helper is in the kit)
 # A development install has no VERSION: crash reports name the commit it was built from instead.
 [ -f "$APP/VERSION" ] || git -C "$REPO" rev-parse --short HEAD > "$APP/tools/build-commit" 2> /dev/null || rm -f "$APP/tools/build-commit"
 cp "$HERE/steam-cef.py" "$APP/tools/steam-cef.py"

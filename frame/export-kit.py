@@ -364,6 +364,18 @@ def main():
         shutil.copy2(repo / "projects/mkwii" / f, ws / "projects/mkwii" / f)
     shutil.copytree(repo / "runtime/src", ws / "runtime/src", symlinks=True)
     shutil.copy2(HERE / "kitbuild.cmake", out / "kitbuild.cmake")
+    # The Mods page's helper (runtime/tools/mods), stripped when the toolchain has llvm-strip. kartframe.sh
+    # runs it from here; it links only the system's libraries (libcurl, zlib, libstdc++, glibc).
+    helper = build / "kartframe-mods"
+    if not helper.is_file():
+        die("kartframe-mods is not built (ninja kartframe_mods; it needs libcurl's headers)")
+    (out / "bin").mkdir()
+    strip = Path(kinds["translated"]["compiler"]).with_name("llvm-strip")
+    if strip.is_file():
+        run([str(strip), "-o", str(out / "bin/kartframe-mods"), str(helper)])
+    else:
+        shutil.copy2(helper, out / "bin/kartframe-mods")
+    os.chmod(out / "bin/kartframe-mods", 0o755)
     clang_version = run([kinds["translated"]["compiler"], "--version"]).splitlines()[0]
 
     if not a.no_validate:

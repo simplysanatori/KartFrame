@@ -42,8 +42,9 @@ new kit (the translation is redone too, because it depends on the kit's runtime 
 
 ## The kit (`frame/make-kit.sh <dir>` then `frame/export-kit.py`, maintainer only)
 
-`make-kit.sh` configures `build-kit` with the portable toolchain, builds the target
-`kartframe_kit_probe` (WiiCompiled without any translated code, `runtime/cmake/PublicProducts.cmake`),
+`make-kit.sh` configures `build-kit` with the portable toolchain, builds the targets
+`kartframe_kit_probe` (WiiCompiled without any translated code, `runtime/cmake/PublicProducts.cmake`)
+and `kartframe_mods` (the Mods page's helper, `runtime/tools/mods`; needs libcurl's headers),
 and runs `export-kit.py`, which reads everything from the real build graph (`ninja -t commands`,
 `-t compdb`) instead of hand-written flags:
 
@@ -60,6 +61,8 @@ kit/workspace          projects/mkwii/{recomp.yml,MAP.txt} and runtime/src: the 
                        (native overrides), so the translation always matches the kit's runtime
 kit/resources          dsp_coef.bin, initial_pipeline_cache.db, wii_bootstrap/, resources/quest_touch_plus/:
                        copied beside the executable (taken from the product's own POST_BUILD copies)
+kit/bin/kartframe-mods the Mods page's helper: catalogue, downloads, unpacking, setup.sh --profile; links
+                       the system's libcurl and zlib (the Frame has both), started by the game
 kit/licenses           repo and third-party licence texts
 kit/kit.sha256         sha256 of every other file; fingerprint = sha256(sha256(kit.json without its
                        fingerprint line) + sha256(kit.sha256))

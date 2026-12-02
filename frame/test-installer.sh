@@ -128,7 +128,7 @@ SH
 cat > "$W/home/bin/kartframe" << 'SH'
 #!/bin/bash
 D=$(dirname "$0")/../UserData/Logs/run1; mkdir -p "$D"; [ -f "$(dirname "$0")/../portable.txt" ] || echo "NO PORTABLE" > "$D/bad"
-{ echo "env FDM=$DISABLE_VULKAN_FDM_INJECTION_LAYER TU=$TU_DEBUG PACING=$KARTFRAME_PACING HZ=$KARTFRAME_REFRESH_HZ SCALE=$KARTFRAME_RENDER_SCALE GX=$KARTFRAME_GX_THREAD IM=$KARTFRAME_INTERP_MAX_MS WL=$KARTFRAME_WORKER_LOCK MC=$KARTFRAME_MENU_CONTROLLERS"; echo "args: $*"; } > "$D/console.log"
+{ echo "env FDM=$DISABLE_VULKAN_FDM_INJECTION_LAYER TU=$TU_DEBUG PACING=$KARTFRAME_PACING HZ=$KARTFRAME_REFRESH_HZ SCALE=$KARTFRAME_RENDER_SCALE GX=$KARTFRAME_GX_THREAD IM=$KARTFRAME_INTERP_MAX_MS WL=$KARTFRAME_WORKER_LOCK MC=$KARTFRAME_MENU_CONTROLLERS"; echo "args: $*"; echo "mods tool: $KARTFRAME_MODS_TOOL"; } > "$D/console.log"
 echo "game stdout"; sleep 3
 SH
 chmod +x "$W/bin/vrcmd" "$W/home/bin/kartframe" "$W/app/kartframe.sh"
@@ -239,6 +239,20 @@ echo kitB > "$W/home/mods/deluxe-x/bin/kartframe.fingerprint"; echo deluxe-x > "
 check "a pack built for another kit gives way to the base game" has "$KARTFRAME_HOME/sessions/latest/launch.log" "game choice deluxe-x: the game was built for another kit"
 check "and the base game starts" test "$(cat "$W/rc")" = 0
 rm -rf "$W/app/kit" "$W/home/bin/kartframe.fingerprint" "$W/home/mods"
+sleep 1
+# the Mods page's helper: the kit's kartframe-mods writes status.toml at each start, without the Steam
+# runtime's library paths, and the game gets its path
+mkdir -p "$W/app/kit/bin"
+cat > "$W/app/kit/bin/kartframe-mods" << 'SH'
+#!/bin/bash
+echo "helper: $* LD=${LD_LIBRARY_PATH:-}${LD_PRELOAD:-} app=$KARTFRAME_APP" >> "$KARTFRAME_HOME/helper-calls.log"
+SH
+chmod +x "$W/app/kit/bin/kartframe-mods"
+run LD_LIBRARY_PATH=/steam-runtime/lib LD_PRELOAD=
+sleep 1
+check "kartframe.sh runs the kit's helper: status --write, no LD_LIBRARY_PATH" has "$KARTFRAME_HOME/helper-calls.log" "^helper: status --write LD= app=$W/app\$"
+check "the game gets the helper's path" has "$KARTFRAME_HOME/sessions/latest/game.log" "mods tool: $W/app/kit/bin/kartframe-mods"
+rm -rf "$W/app/kit" "$KARTFRAME_HOME/helper-calls.log"
 sleep 1
 # kit check
 mkdir -p "$W/app/kit"; echo '{"fingerprint":"kitA"}' > "$W/app/kit/kit.json"; echo kitB > "$W/home/bin/kartframe.fingerprint"
