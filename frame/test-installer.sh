@@ -240,6 +240,24 @@ check "a pack built for another kit gives way to the base game" has "$KARTFRAME_
 check "and the base game starts" test "$(cat "$W/rc")" = 0
 rm -rf "$W/app/kit" "$W/home/bin/kartframe.fingerprint" "$W/home/mods"
 sleep 1
+# Steam's launchers in front of the game in %command%: the game is still found, and the kit check and game choice see it
+mkdir -p "$W/app/kit"; echo '{"fingerprint":"kitA"}' > "$W/app/kit/kit.json"; echo kitA > "$W/home/bin/kartframe.fingerprint"
+printf '#!/bin/bash\necho "launcher ran: $*" > "%s/launcher-ran"\n' "$W" > "$W/bin/steam-launch-wrapper"; cp "$W/bin/steam-launch-wrapper" "$W/bin/reaper"
+chmod +x "$W/bin/steam-launch-wrapper" "$W/bin/reaper"
+env PATH="$W/bin:$PATH" SteamAppId=4242 "$W/app/kartframe.sh" steam-launch-wrapper --oom-score-adjust 900 -- "$W/bin/reaper" SteamLaunch AppId=4242 -- \
+    "$W/home/bin/kartframe" --steamarg > "$W/out.txt" 2>&1; echo $? > "$W/rc"
+check "launchers in %command%: the game starts" test "$(cat "$W/rc")" = 0
+check "launchers in %command%: only the game's own arguments reach it" has "$KARTFRAME_HOME/sessions/latest/game.log" "^args: --steamarg$"
+check "launchers in %command%: the kit check passes" bash -c "! grep -q 'REFUSING' '$KARTFRAME_HOME/sessions/latest/launch.log'"
+check "launchers in %command%: Steam's command logged" has "$KARTFRAME_HOME/sessions/latest/launch.log" "steam command: steam-launch-wrapper --oom-score-adjust 900"
+check "launchers in %command%: the launchers are not run" test ! -e "$W/launcher-ran"
+mkdir -p "$W/home/mods/deluxe-x/bin"; printf '#!/bin/bash\nmkdir -p "$KARTFRAME_HOME/UserData/Logs/run1"; echo "pack deluxe-x args: $*" > "$KARTFRAME_HOME/UserData/Logs/run1/console.log"\n' > "$W/home/mods/deluxe-x/bin/kartframe"
+chmod +x "$W/home/mods/deluxe-x/bin/kartframe"; echo kitA > "$W/home/mods/deluxe-x/bin/kartframe.fingerprint"; echo deluxe-x > "$W/home/mods/selected"; sleep 1
+env PATH="$W/bin:$PATH" SteamAppId=4242 "$W/app/kartframe.sh" steam-launch-wrapper -- "$W/bin/reaper" SteamLaunch AppId=4242 -- \
+    "$W/home/bin/kartframe" > "$W/out.txt" 2>&1; echo $? > "$W/rc"
+check "launchers in %command%: the Mods page's game choice still applies" has "$KARTFRAME_HOME/sessions/latest/launch.log" "game choice: deluxe-x"
+rm -rf "$W/app/kit" "$W/home/bin/kartframe.fingerprint" "$W/home/mods" "$W/bin/steam-launch-wrapper" "$W/bin/reaper"
+sleep 1
 # kit check
 mkdir -p "$W/app/kit"; echo '{"fingerprint":"kitA"}' > "$W/app/kit/kit.json"; echo kitB > "$W/home/bin/kartframe.fingerprint"
 run

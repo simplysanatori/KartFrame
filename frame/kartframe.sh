@@ -102,9 +102,22 @@ WL=${KARTFRAME_WORKER_LOCK:-narrow}
 if [ "$WL" = full ]; then export KARTFRAME_WORKER_LOCK=full; log "KARTFRAME_WORKER_LOCK=full: refresh sets hold the renderer lock throughout"
 else [ "$WL" = narrow ] || log "KARTFRAME_WORKER_LOCK=$WL is not narrow or full, using narrow"; export KARTFRAME_WORKER_LOCK=narrow; log "KARTFRAME_WORKER_LOCK=narrow (full holds the lock for the whole set)"; fi
 
-# The game: Steam's %command% (the binary the shortcut names), else the installed one.
-EXE=${KARTFRAME_EXE:-${1:-$KFHOME/bin/kartframe}}
-[ $# -gt 0 ] && shift
+# The game: Steam's %command% (the binary the shortcut names), else the installed one. Steam now puts
+# its own launchers in front of it (steam-launch-wrapper ... -- reaper SteamLaunch AppId=... -- <game>),
+# so the game is the first executable argument named kartframe, and only what follows it goes to the game.
+log "steam command: $*"
+EXE=
+i=0
+for a in "$@"; do
+    i=$((i + 1))
+    case $a in */kartframe) if [ -x "$a" ]; then EXE=$a; shift $i; break; fi ;; esac
+done
+if [ -n "$EXE" ]; then
+    EXE=${KARTFRAME_EXE:-$EXE}
+else
+    EXE=${KARTFRAME_EXE:-${1:-$KFHOME/bin/kartframe}}
+    [ $# -gt 0 ] && shift
+fi
 # The base binary (Steam's shortcut names it) gives way to the pack chosen on the Mods page.
 if [ -z "${KARTFRAME_EXE:-}" ] && [ "$(readlink -f "$EXE" 2> /dev/null)" = "$(readlink -f "$KFHOME/bin/kartframe" 2> /dev/null)" ]; then
     CHOICE=$(head -n1 "$KFHOME/mods/selected" 2> /dev/null | tr -cd 'a-z0-9-')
