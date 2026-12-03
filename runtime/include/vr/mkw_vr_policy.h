@@ -107,6 +107,15 @@ struct MkwVRDrawObservation {
     VRDrawPass pass = VRDrawPass::Scene;
 };
 
+// Retraces without a game frame before the VR settings panel gets a frame of its own at retrace (vi.cpp's
+// panel-only present). Such a frame holds nothing but the panel over the renderer's clear. In the menus 3 (50 ms
+// at 60 Hz: the menu screen keeps its last picture). In an immersive race the panel is on its own layer and the
+// eyes replay the race; a game hitch of 50 ms (the settings opening, a grab) must not seal a clear-only frame
+// there, so only a game that has really stopped presenting (12: 200 ms) gets them.
+inline uint32_t PanelOnlyPresentAfterRetraces(VRPresentationMode presentation) noexcept {
+    return presentation == VRPresentationMode::ImmersiveRace ? 12u : 3u;
+}
+
 struct MkwVRPolicySnapshot {
     VRPresentationMode presentation = VRPresentationMode::Desktop;
     MkwVRPolicyConfig config{};

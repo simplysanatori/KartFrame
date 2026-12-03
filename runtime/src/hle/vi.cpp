@@ -283,9 +283,9 @@ static std::atomic<bool> s_inAdvanceRetrace{false};
 // end the freshly pre-warmed empty frame and show it as a black frame group.
 static std::atomic<bool> s_presentSequenceActive{false};
 // Retraces since the game last presented a frame of its own (GXCopyDisp). The VR panel gets frames of
-// its own at retrace only from the third on, when the game has really stopped presenting.
+// its own at retrace only once the game has really stopped presenting (PanelOnlyPresentAfterRetraces: from the
+// third in the menus, the twelfth in an immersive race).
 static std::atomic<uint32_t> s_retracesSincePresent{0};
-static constexpr uint32_t kPanelOnlyAfterRetraces = 3;
 // The present below is the panel alone (no game picture).
 static bool s_presentOverlayOnly = false;
 
@@ -387,13 +387,15 @@ void AdvanceRetrace(CpuContext* ctx, Clock::time_point retraceStamp, bool servic
         const bool xfbMatches = (readyXfb != 0 && readyXfb == currentFb);
         const bool shouldPresentXfb = hasXfbReady && !isBlack && xfbMatches;
         const bool shouldPresentBlack = isBlack && frameActive;
-        const bool vrPanelVisible = mkw::vr::MkwVRPolicyGetSnapshot().settings_visible;
+        const mkw::vr::MkwVRPolicySnapshot vrPolicy = mkw::vr::MkwVRPolicyGetSnapshot();
+        const bool vrPanelVisible = vrPolicy.settings_visible;
         // Only once the game has stopped presenting (paused, loading): every retrace used to seal a
         // panel-only frame between two of the game's own, which put the panel over a black clear on
         // every other headset frame and doubled the renderer's work while the menu was open.
         const bool shouldPresentPanelOnly = vrPanelVisible && frameActive && !isBlack &&
             !hasXfbReady && !g_auroraFrameHadWork.load(std::memory_order_acquire) &&
-            s_retracesSincePresent.load(std::memory_order_relaxed) >= kPanelOnlyAfterRetraces;
+            s_retracesSincePresent.load(std::memory_order_relaxed) >=
+                mkw::vr::PanelOnlyPresentAfterRetraces(vrPolicy.presentation);
         const bool shouldSubmit = frameActive &&
             (shouldPresentXfb || shouldPresentBlack || shouldPresentPanelOnly);
 
@@ -406,6 +408,17 @@ void AdvanceRetrace(CpuContext* ctx, Clock::time_point retraceStamp, bool servic
             // pure black presentation.
             // Unpaced: this present already runs in retrace context.
             s_presentOverlayOnly = shouldPresentPanelOnly && !shouldPresentXfb && !shouldPresentBlack;
+            if (s_presentOverlayOnly && vrPolicy.presentation == mkw::vr::VRPresentationMode::ImmersiveRace) {
+                // Only a game that stopped presenting gets these in a race; the log shows when that happened.
+                static Clock::time_point s_lastRaceOverlayOnlyLog{};
+                const auto now = Clock::now();
+                if (now - s_lastRaceOverlayOnlyLog >= std::chrono::seconds(1)) {
+                    s_lastRaceOverlayOnlyLog = now;
+                    RT_LOG(RT_TAG_RUNTIME) << "VR settings panel: a frame of its own in the race, "
+                                           << s_retracesSincePresent.load(std::memory_order_relaxed)
+                                           << " retraces without a game frame" << std::endl;
+                }
+            }
             VI_HLE_PresentFrame(shouldPresentXfb, false);
             s_presentOverlayOnly = false;
         } else if (g_auroraFrameHadWork.load(std::memory_order_acquire) && !shouldPresentXfb && !isBlack) {
