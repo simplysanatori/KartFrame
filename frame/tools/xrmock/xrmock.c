@@ -86,6 +86,7 @@
 //                             spaces at chest height, pointing ahead), instead of all at the head;
 //                             =high raises the right one to eye height in the middle (in front of the menu screen)
 //   MOCK_XR_AIM=<yaw>,<pitch>  degrees: the right hand turned (yaw + left, pitch + up; 0,0 points straight ahead)
+//   MOCK_XR_AIM_LEFT=<yaw>,<pitch>  the same for the left hand
 //   MOCK_XR_HAND_MOVE=<dx>,<dy>,<dz>@<from s>/<to s>  the right hand moved that far (m) between the times, then held
 //   MOCK_XR_PRESS=<path>@<start s>/<every s>[;...]  scripted presses for the current profile
 //                             (MOCK_XR_PROFILE): the action bound to <path> (e.g.
@@ -414,7 +415,10 @@ static XrResult XRAPI_CALL mLocateSpace(XrSpace sp, XrSpace base, XrTime t, XrSp
         // at a given spot on the menu screen or the settings panel.
         const char* aim = getenv("MOCK_XR_AIM");
         float yaw_deg = 0.0f, pitch_deg = 0.0f;
-        if (gSpaceHand[id] && aim && sscanf(aim, "%f,%f", &yaw_deg, &pitch_deg) == 2) {
+        // MOCK_XR_AIM_LEFT=<yaw deg>,<pitch deg>: the same for the left hand (e.g. 0,-50: at the floor).
+        const char* aim_left = getenv("MOCK_XR_AIM_LEFT");
+        if (!gSpaceHand[id] && aim_left) aim = aim_left;
+        if ((gSpaceHand[id] || aim_left) && aim && sscanf(aim, "%f,%f", &yaw_deg, &pitch_deg) == 2) {
             const float y = yaw_deg * 3.14159265f / 180.0f, p = pitch_deg * 3.14159265f / 180.0f;
             const float cy = cosf(y * 0.5f), sy = sinf(y * 0.5f), cp = cosf(p * 0.5f), sp = sinf(p * 0.5f);
             loc->pose.orientation = (XrQuaternionf){cy * sp, cp * sy, -sy * sp, cy * cp};

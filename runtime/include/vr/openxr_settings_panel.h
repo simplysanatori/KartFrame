@@ -102,6 +102,47 @@ inline std::array<float, 2> CanvasPoint(const wii_remote::ScreenHit& hit) noexce
     return {0.5f * (hit.u + 1.0f) * kSettingsPanelWidthPixels, 0.5f * (1.0f - hit.v) * kSettingsPanelHeightPixels};
 }
 
+// Which controller points at the panel this frame, and where (canvas pixels); hand -1: neither.
+struct PanelAim {
+    int hand = -1;
+    std::array<float, 2> point{};
+};
+
+// The hand whose trigger was pulled last (`trigger_hand`) points while its ray is on the panel; when it is
+// not, the other hand does if its ray is. In a race the left trigger brakes, so the last pull is often the
+// left hand while the right one aims at the panel; the pointer must not stay with a ray on the floor.
+// `held_hand` (>= 0 while a selection is held) keeps the hand that started it, even off the panel's edge, so
+// a slider drag never jumps to the other ray. With neither ray on the panel, the trigger hand's ray still
+// reports where it meets the panel's plane (off the panel: nothing there to hover).
+inline PanelAim AimAtPanel(const wii_remote::Screen& panel, const std::array<bool, 2>& aim_valid,
+                           const std::array<wii_remote::Pose, 2>& aims, uint32_t trigger_hand,
+                           int held_hand = -1) noexcept {
+    std::array<wii_remote::ScreenHit, 2> hits{};
+    std::array<bool, 2> on{};
+    for (int hand = 0; hand < 2; ++hand) {
+        if (!aim_valid[hand]) continue;
+        hits[hand] = wii_remote::RaycastScreen(aims[hand], panel);
+        on[hand] = hits[hand].valid && std::fabs(hits[hand].u) <= 1.0f && std::fabs(hits[hand].v) <= 1.0f;
+    }
+    const int preferred = trigger_hand < 2 ? static_cast<int>(trigger_hand) : 1;
+    int hand = -1;
+    if (held_hand >= 0 && held_hand < 2 && hits[held_hand].valid) {
+        hand = held_hand;
+    } else if (on[preferred]) {
+        hand = preferred;
+    } else if (on[1 - preferred]) {
+        hand = 1 - preferred;
+    } else if (hits[preferred].valid) {
+        hand = preferred;
+    }
+    PanelAim aim;
+    if (hand >= 0) {
+        aim.hand = hand;
+        aim.point = CanvasPoint(hits[hand]);
+    }
+    return aim;
+}
+
 // What the controllers do this frame.
 struct Frame {
     bool open = false;     // the panel is showing

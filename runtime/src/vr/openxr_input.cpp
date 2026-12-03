@@ -1248,6 +1248,7 @@ void OpenXRInput::PublishSettingsPanel(XrTime input_time, const OpenXRPointerScr
         // Nothing may still read as held when the panel next opens.
         m_panel_select_held = false;
         m_panel_smoother.Reset();
+        m_panel_logged_state = -2;
         OpenXRPublishSettingsPanelPointer(false, 0.0f, 0.0f, false, 0.0f);
         return;
     }
@@ -1255,38 +1256,64 @@ void OpenXRInput::PublishSettingsPanel(XrTime input_time, const OpenXRPointerScr
         XR_SPACE_LOCATION_POSITION_VALID_BIT | XR_SPACE_LOCATION_ORIENTATION_VALID_BIT;
     bool valid = false;
     std::array<float, 2> point{};
-    const XrSpace aim_space = m_aim_spaces[frame.pointing_hand];
-    if (panel.valid && aim_space != XR_NULL_HANDLE) {
-        XrSpaceLocation location{XR_TYPE_SPACE_LOCATION};
-        if (XR_SUCCEEDED(xrLocateSpace(aim_space, m_runtime->AppSpace(), input_time, &location)) &&
-            (location.locationFlags & kPoseValid) == kPoseValid) {
-            wii_remote::Screen target{};
-            target.pose = ToWiiRemotePose(panel.pose);
-            target.half_width = panel.half_width_meters;
-            target.half_height = panel.half_height_meters;
-            const wii_remote::ScreenHit hit = wii_remote::RaycastScreen(ToWiiRemotePose(location.pose), target);
-            if (hit.valid) {
-                valid = true;
-                // Steadied against the hand's tremor (panel_grab.h); a new pointing hand starts afresh.
-                if (frame.pointing_hand != m_panel_smoothed_hand) {
-                    m_panel_smoothed_hand = frame.pointing_hand;
-                    m_panel_smoother.Reset();
-                }
-                const float dt = m_panel_smoothed_time != 0 && input_time > m_panel_smoothed_time
-                                     ? static_cast<float>(input_time - m_panel_smoothed_time) * 1.0e-9f
-                                     : 0.0f;
-                m_panel_smoothed_time = input_time;
-                point = m_panel_smoother.Update(settings_panel::CanvasPoint(hit), dt);
+    // Both rays: the one on the panel points (settings_panel::AimAtPanel), not only the hand whose trigger
+    // was pulled last. In a race that is often the left (brake) while the right hand aims at the panel.
+    uint32_t pointing_hand = frame.pointing_hand;
+    if (panel.valid) {
+        std::array<bool, 2> aim_valid{};
+        std::array<wii_remote::Pose, 2> aims{};
+        for (uint32_t hand = 0; hand < kHands; ++hand) {
+            if (m_aim_spaces[hand] == XR_NULL_HANDLE) continue;
+            XrSpaceLocation location{XR_TYPE_SPACE_LOCATION};
+            if (XR_SUCCEEDED(xrLocateSpace(m_aim_spaces[hand], m_runtime->AppSpace(), input_time, &location)) &&
+                (location.locationFlags & kPoseValid) == kPoseValid) {
+                aim_valid[hand] = true;
+                aims[hand] = ToWiiRemotePose(location.pose);
             }
+        }
+        wii_remote::Screen target{};
+        target.pose = ToWiiRemotePose(panel.pose);
+        target.half_width = panel.half_width_meters;
+        target.half_height = panel.half_height_meters;
+        const int held = m_panel_select_held && frame.select && m_panel_smoothed_hand < kHands
+                             ? static_cast<int>(m_panel_smoothed_hand)
+                             : -1;
+        const settings_panel::PanelAim aim =
+            settings_panel::AimAtPanel(target, aim_valid, aims, frame.pointing_hand, held);
+        if (aim.hand >= 0) {
+            valid = true;
+            pointing_hand = static_cast<uint32_t>(aim.hand);
+            // Steadied against the hand's tremor (panel_grab.h); a new pointing hand starts afresh.
+            if (pointing_hand != m_panel_smoothed_hand) {
+                m_panel_smoothed_hand = pointing_hand;
+                m_panel_smoother.Reset();
+            }
+            const float dt = m_panel_smoothed_time != 0 && input_time > m_panel_smoothed_time
+                                 ? static_cast<float>(input_time - m_panel_smoothed_time) * 1.0e-9f
+                                 : 0.0f;
+            m_panel_smoothed_time = input_time;
+            point = m_panel_smoother.Update(aim.point, dt);
         }
     }
     if (!valid) m_panel_smoother.Reset();
+    // Which ray points, logged when it changes (at most twice a second): the headset log shows whether the
+    // pointer reached the panel at all.
+    const int logged_state = valid ? static_cast<int>(pointing_hand) : -1;
+    const auto now = std::chrono::steady_clock::now();
+    if (logged_state != m_panel_logged_state && now - m_panel_logged_at >= std::chrono::milliseconds(500)) {
+        m_panel_logged_state = logged_state;
+        m_panel_logged_at = now;
+        Log(OpenXRLogLevel::Info, std::string("VR settings pointer: ") +
+                                      (valid ? (pointing_hand == 0 ? "left ray on the panel" : "right ray on the panel")
+                                             : "no ray on the panel") +
+                                      " (last trigger " + (frame.pointing_hand == 0 ? "left" : "right") + ")");
+    }
     if (frame.select && !m_panel_select_held) {
         constexpr XrDuration kTickNs = 15'000'000;
-        ApplyHaptic(frame.pointing_hand, 0.35f, kTickNs);
+        ApplyHaptic(pointing_hand, 0.35f, kTickNs);
     }
     m_panel_select_held = frame.select;
-    OpenXRPublishSettingsPanelPointer(valid, point[0], point[1], frame.select, frame.wheel,frame.pointing_hand, frame.nudge);
+    OpenXRPublishSettingsPanelPointer(valid, point[0], point[1], frame.select, frame.wheel, pointing_hand, frame.nudge);
 }
 
 void OpenXRInput::PublishWiiRemote(XrTime input_time, const OpenXRPointerScreen& screen,

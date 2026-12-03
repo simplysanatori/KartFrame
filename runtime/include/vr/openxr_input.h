@@ -238,6 +238,8 @@ private:
     panel_grab::PointerSmoother m_panel_smoother;
     uint32_t m_panel_smoothed_hand = 2;
     XrTime m_panel_smoothed_time = 0;
+    int m_panel_logged_state = -2; // PublishSettingsPanel's log: -1 no ray, else the hand
+    std::chrono::steady_clock::time_point m_panel_logged_at{};
     settings_panel::Controls m_panel_controls;
     XrTime m_last_input_time = 0;
     std::chrono::steady_clock::time_point m_last_focused{};

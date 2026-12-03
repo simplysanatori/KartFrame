@@ -449,6 +449,13 @@ endif()
   target_include_directories(mkw_md3_menu_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
   target_compile_features(mkw_md3_menu_tests PRIVATE cxx_std_20)
   add_test(NAME mkw_md3_menu_tests COMMAND mkw_md3_menu_tests)
+  # The settings panel in an immersive race: the ray on the panel points, hover and A reach the md3 menu.
+  add_executable(mkw_vr_panel_race_pointer_tests tests/vr_panel_race_pointer_tests.cpp src/md3/settings_menu.cpp
+                 src/md3/md3.cpp src/md3/pad_art.cpp src/md3/ui_canvas.cpp src/md3/ui_ttf.cpp src/md3/stb_truetype.cpp)
+  target_include_directories(mkw_vr_panel_race_pointer_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src"
+                             "${CMAKE_CURRENT_LIST_DIR}/include" "${CMAKE_CURRENT_LIST_DIR}/../aurora-main/include")
+  target_compile_features(mkw_vr_panel_race_pointer_tests PRIVATE cxx_std_20)
+  add_test(NAME mkw_vr_panel_race_pointer_tests COMMAND mkw_vr_panel_race_pointer_tests)
   add_executable(mkw_frame_interpolation_pacing_tests tests/frame_interpolation_pacing_tests.cpp)
   add_executable(mkw_menu_anchor_tests tests/menu_anchor_tests.cpp)
   target_include_directories(mkw_menu_anchor_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
@@ -889,6 +896,7 @@ endforeach()
 
 target_compile_definitions(mkw_vr_settings_panel_tests PRIVATE TARGET_PC=1)
 target_compile_definitions(mkw_vr_panel_grab_tests PRIVATE TARGET_PC=1)
+target_compile_definitions(mkw_vr_panel_race_pointer_tests PRIVATE TARGET_PC=1)
 target_compile_definitions(mkw_quest_input_tests PRIVATE TARGET_PC=1)
 target_compile_definitions(mkw_frame_controls_tests PRIVATE TARGET_PC=1)
 endif()
