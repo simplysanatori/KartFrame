@@ -4,6 +4,7 @@
 #include "../stereo.hpp"
 #include "../stereo_overlay.hpp"
 #include "gpu.hpp"
+#include "stereo_sink_route.hpp"
 #if (defined(_WIN32) || (defined(__linux__) && !defined(__ANDROID__))) && defined(WEBGPU_DAWN) && defined(DAWN_ENABLE_BACKEND_VULKAN)
 #if defined(_WIN32)
 #include <windows.h>
@@ -490,19 +491,27 @@ public:
         size.width = sources[i].size.width;
       }
       // An eye rendered straight into its swapchain image (DirectTargets) needs no copy.
-      if (source.texture.Get() == destination.texture.Get()) {
-      } else if (packedPair) {
-        if (i == 0) {
-          const wgpu::TextureView* views[2] = {sources[0].view, sources[1].view};
-          BlitPacked(encoder, views, 2, sources[0].size.width, targets[0].height, active[0]);
-        }
-      } else if (x >= 0 && blits(i)) {
+      switch (stereo_sink::image_route(i, count, source.texture.Get() == destination.texture.Get(), packedPair, x,
+                                       blits(i))) {
+      case stereo_sink::Route::None:
+      case stereo_sink::Route::InPair:
+        break;
+      case stereo_sink::Route::PackedPair: {
+        const wgpu::TextureView* views[2] = {sources[0].view, sources[1].view};
+        BlitPacked(encoder, views, 2, sources[0].size.width, targets[0].height, active[0]);
+        break;
+      }
+      case stereo_sink::Route::PackedHalf: {
         const wgpu::TextureView* views[1] = {sources[i].view};
         BlitPacked(encoder, views, 1, sources[i].size.width, targets[i].height, active[i]);
-      } else if (blits(i)) {
+        break;
+      }
+      case stereo_sink::Route::Blit:
         Blit(encoder, *sources[i].view, active[i]);
-      } else {
+        break;
+      case stereo_sink::Route::Copy:
         encoder.CopyTextureToTexture(&source, &destination, &size);
+        break;
       }
       if (StampEnabled() && frame.mode == AURORA_STEREO_FRAME_IMMERSIVE_REPLAY && i < count && count == 2 &&
           size.width >= 64 * kStampCell &&
