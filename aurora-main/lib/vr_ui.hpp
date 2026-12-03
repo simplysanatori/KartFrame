@@ -6,6 +6,9 @@ struct Vertex { float clip[4],uv[2],color[3],textured; float origin[3]{}; };
 std::mutex mutex;
 AuroraVRUiGuide guide{};
 std::array<std::vector<AuroraVRControllerVertex>,2> models;
+// Bumped when a hand's model changes (aurora_set_vr_controller_model, under `mutex`): race_controllers()
+// uploads a model again only then.
+std::array<uint64_t,2> modelGeneration{};
 std::vector<AuroraVRControllerVertex> workshopModel;
 bool workshopActive=false;
 std::array<bool,2> workshopCaptured{};
@@ -29,6 +32,22 @@ wgpu::BindGroup panoramaBinding;
 std::atomic<int> requestedQuality{3};
 std::atomic<float> panelAspect{16.f/9.f};
 int activeQuality=-1;
+// The controller textures handed in since the last draw, onto the GPU. Under `mutex`.
+void upload_materials() {
+  for(auto& [id,material]:controllerTextures) if(!material.pixels.empty()) {
+    const wgpu::Extent3D size{material.width,material.height,1};
+    const wgpu::TextureDescriptor td{.label="SteamVR controller material",.usage=wgpu::TextureUsage::TextureBinding|wgpu::TextureUsage::CopyDst,
+      .dimension=wgpu::TextureDimension::e2D,.size=size,.format=wgpu::TextureFormat::RGBA8Unorm,.mipLevelCount=1,.sampleCount=1};
+    material.texture=g_device.CreateTexture(&td);
+    const wgpu::TexelCopyTextureInfo dst{.texture=material.texture};
+    const wgpu::TexelCopyBufferLayout dataLayout{.bytesPerRow=4*material.width,.rowsPerImage=material.height};
+    g_queue.WriteTexture(&dst,material.pixels.data(),material.pixels.size(),&dataLayout,&size);
+    const wgpu::SamplerDescriptor sd{.addressModeU=wgpu::AddressMode::Repeat,.addressModeV=wgpu::AddressMode::Repeat,
+      .magFilter=wgpu::FilterMode::Linear,.minFilter=wgpu::FilterMode::Linear};
+    material.binding=webgpu::create_copy_bind_group(material.texture.CreateView(),g_device.CreateSampler(&sd));
+    material.pixels.clear();
+  }
+}
 V point(const float* m,V p) { return {m[0]*p[0]+m[1]*p[1]+m[2]*p[2]+m[3],m[4]*p[0]+m[5]*p[1]+m[6]*p[2]+m[7],m[8]*p[0]+m[9]*p[1]+m[10]*p[2]+m[11]}; }
 // The menus' environment layer (the Frame): one eye's room around the screen drawn into its part of a
 // packed two-eye target. The screen itself is a separate quad layer, so its area stays transparent.
@@ -246,19 +265,7 @@ void render(wgpu::CommandEncoder& encoder,const webgpu::PresentSource& source,co
     triangles.reserve(9216);
     {
       std::lock_guard lock(mutex);
-      for(auto& [id,material]:controllerTextures) if(!material.pixels.empty()) {
-        const wgpu::Extent3D size{material.width,material.height,1};
-        const wgpu::TextureDescriptor td{.label="SteamVR controller material",.usage=wgpu::TextureUsage::TextureBinding|wgpu::TextureUsage::CopyDst,
-          .dimension=wgpu::TextureDimension::e2D,.size=size,.format=wgpu::TextureFormat::RGBA8Unorm,.mipLevelCount=1,.sampleCount=1};
-        material.texture=g_device.CreateTexture(&td);
-        const wgpu::TexelCopyTextureInfo dst{.texture=material.texture};
-        const wgpu::TexelCopyBufferLayout dataLayout{.bytesPerRow=4*material.width,.rowsPerImage=material.height};
-        g_queue.WriteTexture(&dst,material.pixels.data(),material.pixels.size(),&dataLayout,&size);
-        const wgpu::SamplerDescriptor sd{.addressModeU=wgpu::AddressMode::Repeat,.addressModeV=wgpu::AddressMode::Repeat,
-          .magFilter=wgpu::FilterMode::Linear,.minFilter=wgpu::FilterMode::Linear};
-        material.binding=webgpu::create_copy_bind_group(material.texture.CreateView(),g_device.CreateSampler(&sd));
-        material.pixels.clear();
-      }
+      upload_materials();
       if(workshop) for(size_t i=0;i+2<workshopModel.size();i+=3) {
         Triangle tri{};tri.material=workshopMaterial;
         for(int j=0;j<3;++j) {
@@ -347,6 +354,175 @@ void render(wgpu::CommandEncoder& encoder,const webgpu::PresentSource& source,co
     pass.SetBindGroup(0,range.binding);pass.Draw(range.count,1,range.first);
   }
   pass.End();
+}
+// The settings panel open in an immersive race: both controllers and their rays over the eye's race image, as
+// render() with `race` drew them, for a fraction of the frame worker's time. render() moved, sorted and uploaded the
+// models' ~27k vertices for each eye of every set (about 3 ms a set on the Frame). Here each hand's model stays in a GPU
+// buffer in grip space, uploaded again only when it changes, the vertex shader places it with one matrix per hand,
+// and a depth buffer stands in for the back-to-front sort. The workshop's model still goes through render().
+struct RaceVertex { float position[3],uv[2],color[3],textured; };
+struct RaceHand { uint64_t generation=~uint64_t(0); wgpu::Buffer buffer; struct Range { uint32_t first,count,material; };
+                  std::vector<Range> ranges; };
+std::array<RaceHand,2> raceHands;
+wgpu::RenderPipeline racePipeline;
+wgpu::TextureFormat raceFormat{};
+wgpu::BindGroupLayout raceMatrixLayout;
+wgpu::Texture raceDepth;
+wgpu::TextureView raceDepthView;
+using M4=std::array<float,16>;  // row-major
+M4 mul(const M4& a,const M4& b) {
+  M4 r{};
+  for(int i=0;i<4;++i) for(int j=0;j<4;++j) for(int k=0;k<4;++k) r[i*4+j]+=a[i*4+k]*b[k*4+j];
+  return r;
+}
+M4 affine(const float* m) { return {m[0],m[1],m[2],m[3],m[4],m[5],m[6],m[7],m[8],m[9],m[10],m[11],0,0,0,1}; }
+bool race_controllers(wgpu::CommandEncoder& encoder,const AuroraStereoFrame& frame,uint32_t eye,const wgpu::TextureView& view,
+                      wgpu::TextureFormat targetFormat,uint32_t targetWidth,uint32_t targetHeight,const wgpu::BindGroup& blank) {
+  { std::lock_guard lock(mutex); if(workshopActive) return false; }
+  if(!racePipeline || raceFormat!=targetFormat) {
+    wgpu::ShaderSourceWGSL code{};code.code=R"(
+      @group(0) @binding(0) var samp: sampler;
+      @group(0) @binding(1) var tex: texture_2d<f32>;
+      @group(1) @binding(0) var<uniform> clipFrom: mat4x4f;
+      struct O { @builtin(position) p: vec4f, @location(0) uv: vec2f, @location(1) c: vec3f, @location(2) t: f32 };
+      @vertex fn vs(@location(0) p:vec3f,@location(1) uv:vec2f,@location(2) c:vec3f,@location(3) t:f32)->O {
+        var o:O;o.p=clipFrom*vec4f(p,1);o.uv=uv;o.c=c;o.t=t;return o;
+      }
+      // As render()'s shader for its two kinds here: a textured material, or a plain colour.
+      @fragment fn fs(i:O)->@location(0) vec4f {
+        if(i.t > 1.5) {
+          let material=textureSampleLevel(tex,samp,i.uv,0);
+          if(material.a < 0.5) { discard; }
+          return vec4f(material.rgb*i.c,1);
+        }
+        return vec4f(i.c,1);
+      }
+    )";
+    wgpu::ShaderModuleDescriptor md{};md.nextInChain=&code;md.label="VR race panel controllers";
+    const auto shader=g_device.CreateShaderModule(&md);
+    const wgpu::VertexAttribute attrs[]={{.format=wgpu::VertexFormat::Float32x3,.offset=0,.shaderLocation=0},
+      {.format=wgpu::VertexFormat::Float32x2,.offset=12,.shaderLocation=1},
+      {.format=wgpu::VertexFormat::Float32x3,.offset=20,.shaderLocation=2},
+      {.format=wgpu::VertexFormat::Float32,.offset=32,.shaderLocation=3}};
+    const wgpu::VertexBufferLayout vb{.arrayStride=sizeof(RaceVertex),.attributeCount=4,.attributes=attrs};
+    const wgpu::BindGroupLayoutEntry entry{.binding=0,.visibility=wgpu::ShaderStage::Vertex,
+      .buffer={.type=wgpu::BufferBindingType::Uniform,.hasDynamicOffset=true,.minBindingSize=64}};
+    const wgpu::BindGroupLayoutDescriptor bld{.label="VR race panel controllers matrix",.entryCount=1,.entries=&entry};
+    raceMatrixLayout=g_device.CreateBindGroupLayout(&bld);
+    const wgpu::BindGroupLayout layouts[]={webgpu::g_CopyPipeline.GetBindGroupLayout(0),raceMatrixLayout};
+    const wgpu::PipelineLayoutDescriptor ld{.bindGroupLayoutCount=2,.bindGroupLayouts=layouts};
+    const wgpu::ColorTargetState ct{.format=targetFormat};
+    const wgpu::FragmentState fs{.module=shader,.entryPoint="fs",.targetCount=1,.targets=&ct};
+    const wgpu::DepthStencilState depth{.format=wgpu::TextureFormat::Depth16Unorm,.depthWriteEnabled=true,
+      .depthCompare=wgpu::CompareFunction::Less};
+    wgpu::RenderPipelineDescriptor pd{};pd.label="VR race panel controllers";pd.layout=g_device.CreatePipelineLayout(&ld);
+    pd.vertex={.module=shader,.entryPoint="vs",.bufferCount=1,.buffers=&vb};pd.fragment=&fs;pd.depthStencil=&depth;
+    racePipeline=g_device.CreateRenderPipeline(&pd);raceFormat=targetFormat;
+  }
+  if(!raceDepth || raceDepth.GetWidth()!=targetWidth || raceDepth.GetHeight()!=targetHeight) {
+    const wgpu::TextureDescriptor td{.label="VR race panel controllers depth",.usage=wgpu::TextureUsage::RenderAttachment,
+      .dimension=wgpu::TextureDimension::e2D,.size={targetWidth,targetHeight,1},.format=wgpu::TextureFormat::Depth16Unorm,
+      .mipLevelCount=1,.sampleCount=1};
+    raceDepth=g_device.CreateTexture(&td);raceDepthView=raceDepth.CreateView();
+  }
+  std::array<std::vector<std::pair<RaceHand::Range,wgpu::BindGroup>>,2> draws;
+  std::array<wgpu::Buffer,2> handBuffers;
+  {
+    std::lock_guard lock(mutex);
+    upload_materials();
+    for(int hand=0;hand<2;++hand) {
+      auto& cached=raceHands[hand];
+      if(cached.generation!=modelGeneration[hand]) {
+        // A new buffer (not a write into the old one): a set already encoded may still draw the old model.
+        cached.generation=modelGeneration[hand];cached.buffer=nullptr;cached.ranges.clear();
+        const auto& model=models[hand];
+        std::vector<uint32_t> order(model.size()/3);
+        for(uint32_t i=0;i<order.size();++i) order[i]=i;
+        std::stable_sort(order.begin(),order.end(),[&](uint32_t a,uint32_t b){return model[a*3].material<model[b*3].material;});
+        std::vector<RaceVertex> vertices;vertices.reserve(model.size());
+        for(const uint32_t t:order) {
+          const uint32_t material=model[t*3].material;
+          if(cached.ranges.empty() || cached.ranges.back().material!=material)
+            cached.ranges.push_back({static_cast<uint32_t>(vertices.size()),0,material});
+          cached.ranges.back().count+=3;
+          for(int j=0;j<3;++j) {
+            const auto& v=model[t*3+j];
+            vertices.push_back({{v.position[0],v.position[1],v.position[2]},{v.uv[0],v.uv[1]},
+                                {v.color[0],v.color[1],v.color[2]},material?2.f:0.f});
+          }
+        }
+        if(!vertices.empty()) {
+          const wgpu::BufferDescriptor bd{.label="VR race panel controller model",.usage=wgpu::BufferUsage::Vertex|wgpu::BufferUsage::CopyDst,
+            .size=vertices.size()*sizeof(RaceVertex)};
+          cached.buffer=g_device.CreateBuffer(&bd);g_queue.WriteBuffer(cached.buffer,0,vertices.data(),bd.size);
+        }
+      }
+      if(!cached.buffer || !frame.ui.tracked[hand]) continue;
+      handBuffers[hand]=cached.buffer;
+      for(const auto& range:cached.ranges) {
+        const auto found=controllerTextures.find(range.material);
+        draws[hand].push_back({range,found!=controllerTextures.end() && found->second.binding?found->second.binding:blank});
+      }
+    }
+  }
+  // Clip from the panel's space: render()'s vertex() as a matrix (the eye's projection, depth 1 - 0.01/distance).
+  const float* p=frame.eyes[eye].projection;
+  const M4 clipFromEye{p[0],0,p[2],0, 0,p[5],p[6],0, 0,0,-1,-.01f, 0,0,-1,0};
+  const M4 clipFromPanel=mul(clipFromEye,affine(frame.ui.eyeFromPanel[eye]));
+  std::array<float,3*64> matrices{};  // 256-byte slots: the panel, the left grip, the right grip; column-major
+  const auto put=[&](int slot,const M4& m) { for(int c=0;c<4;++c) for(int r=0;r<4;++r) matrices[slot*64+c*4+r]=m[r*4+c]; };
+  put(0,clipFromPanel);
+  for(int hand=0;hand<2;++hand) put(1+hand,mul(clipFromPanel,affine(frame.ui.panelFromGrip[hand])));
+  const wgpu::BufferDescriptor ud{.label="VR race panel controllers matrices",.usage=wgpu::BufferUsage::Uniform|wgpu::BufferUsage::CopyDst,
+    .size=sizeof(matrices)};
+  const auto uniforms=g_device.CreateBuffer(&ud);g_queue.WriteBuffer(uniforms,0,matrices.data(),sizeof(matrices));
+  const wgpu::BindGroupEntry be{.binding=0,.buffer=uniforms,.offset=0,.size=64};
+  const wgpu::BindGroupDescriptor bgd{.layout=raceMatrixLayout,.entryCount=1,.entries=&be};
+  const auto matrixBinding=g_device.CreateBindGroup(&bgd);
+  // The rays, in the panel's space, as render() drew them.
+  std::vector<RaceVertex> rays;
+  const float width=frame.ui.width,height=frame.ui.height;
+  for(int hand=0;hand<2;++hand) if(frame.ui.pointerTracked[hand]) {
+    const auto* ray=frame.ui.pointerRay[hand];
+    const V color=hand?V{.96f,.74f,.31f}:V{.15f,.88f,.82f};
+    float length=.6f;
+    if(ray[5]<-.001f) {
+      const float distance=(-frame.ui.distance-ray[2])/ray[5];
+      const float x=ray[0]+ray[3]*distance,y=ray[1]+ray[4]*distance;
+      if(distance>0 && distance<10 && std::abs(x)<=width*.5f && std::abs(y)<=height*.5f) length=distance;
+    }
+    const V end{ray[0]+ray[3]*length,ray[1]+ray[4]*length,ray[2]+ray[5]*length};
+    const auto at=[&](float x,float y,float z) { return RaceVertex{{x,y,z},{0,0},{color[0],color[1],color[2]},0}; };
+    const auto a=at(ray[0]-.001f,ray[1],ray[2]),b=at(ray[0]+.001f,ray[1],ray[2]),c=at(end[0]-.001f,end[1],end[2]),
+               d=at(end[0]+.001f,end[1],end[2]),e=at(ray[0],ray[1]-.001f,ray[2]),f=at(ray[0],ray[1]+.001f,ray[2]),
+               g=at(end[0],end[1]-.001f,end[2]),h=at(end[0],end[1]+.001f,end[2]);
+    rays.insert(rays.end(),{a,b,c,b,d,c,e,f,g,f,h,g});
+  }
+  wgpu::Buffer rayBuffer;
+  if(!rays.empty()) {
+    const wgpu::BufferDescriptor bd{.label="VR race panel rays",.usage=wgpu::BufferUsage::Vertex|wgpu::BufferUsage::CopyDst,
+      .size=rays.size()*sizeof(RaceVertex)};
+    rayBuffer=g_device.CreateBuffer(&bd);g_queue.WriteBuffer(rayBuffer,0,rays.data(),bd.size);
+  }
+  if(!rayBuffer && draws[0].empty() && draws[1].empty()) return true;
+  const wgpu::RenderPassColorAttachment ca{.view=view,.loadOp=wgpu::LoadOp::Load,.storeOp=wgpu::StoreOp::Store};
+  const wgpu::RenderPassDepthStencilAttachment da{.view=raceDepthView,.depthLoadOp=wgpu::LoadOp::Clear,
+    .depthStoreOp=wgpu::StoreOp::Discard,.depthClearValue=1.f};
+  const wgpu::RenderPassDescriptor rd{.label="VR race panel controllers",.colorAttachmentCount=1,.colorAttachments=&ca,
+    .depthStencilAttachment=&da};
+  auto pass=encoder.BeginRenderPass(&rd);pass.SetPipeline(racePipeline);
+  if(rayBuffer) {
+    const uint32_t offset=0;
+    pass.SetBindGroup(0,blank);pass.SetBindGroup(1,matrixBinding,1,&offset);
+    pass.SetVertexBuffer(0,rayBuffer);pass.Draw(static_cast<uint32_t>(rays.size()));
+  }
+  for(int hand=0;hand<2;++hand) if(!draws[hand].empty()) {
+    const uint32_t offset=256u*(1+hand);
+    pass.SetBindGroup(1,matrixBinding,1,&offset);pass.SetVertexBuffer(0,handBuffers[hand]);
+    for(const auto& [range,binding]:draws[hand]) { pass.SetBindGroup(0,binding);pass.Draw(range.count,1,range.first); }
+  }
+  pass.End();
+  return true;
 }
 // The pointer's target marks drawn into the menus' screen image itself (eye target 0, the screen quad's
 // picture): a mark on the quad's own surface is visible and stereo-correct whatever order the runtime

@@ -1476,6 +1476,12 @@ void encode_race_panel_controllers(wgpu::CommandEncoder& encoder, const AuroraSt
     blank = webgpu::create_render_texture(1, 1, false);
     binding = webgpu::create_copy_bind_group(blank);
   }
+  const auto& output = g_stereoEyeTargets[eye].output();
+  const wgpu::Texture& target = g_directEyes[eye].texture ? g_directEyes[eye].texture : output.texture;
+  if (vrui::race_controllers(encoder, frame, eye, eye_output_view(eye), output.format, target.GetWidth(),
+                             target.GetHeight(), binding)) {
+    return;
+  }
   const webgpu::PresentSource source{.bindGroup = binding, .texture = blank.texture, .size = blank.size,
                                      .format = blank.format};
   const vrui::Race race{.view = eye_output_view(eye)};
@@ -4400,8 +4406,13 @@ AuroraDisplayMode aurora_get_display_mode() { return aurora::window::get_display
 void aurora_set_vr_controller_model(uint32_t hand,const AuroraVRControllerVertex* triangles,uint32_t count) {
   if(hand>=2 || count>300000 || count%3!=0) return;
   std::lock_guard lock(aurora::vrui::mutex);
-  if(triangles&&count) aurora::vrui::models[hand].assign(triangles,triangles+count);
-  else aurora::vrui::models[hand].clear();
+  auto& model=aurora::vrui::models[hand];
+  // Republished every frame with the buttons' travel; only a change counts as a new model.
+  if(!triangles) count=0;
+  if(model.size()==count && (!count || std::memcmp(model.data(),triangles,count*sizeof(AuroraVRControllerVertex))==0)) return;
+  if(count) model.assign(triangles,triangles+count);
+  else model.clear();
+  ++aurora::vrui::modelGeneration[hand];
 }
 float aurora_get_vr_panel_aspect(void) {
   return aurora::vrui::panelAspect.load(std::memory_order_relaxed);
