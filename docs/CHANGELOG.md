@@ -1,12 +1,50 @@
 # Changelog
 
-## Unreleased
+## 1.1.0 (unreleased)
+
+### Foveated rendering
+
+- Eye-tracked foveated rendering on the Frame: Off, Low, Medium or High, with ring size controls.
+- At 2160 per eye, High foveation cuts the GPU load that caused stalls.
+
+### Resolution
+
+- Resolution per eye is a fraction of the panels' 2160. The default stays 0.8, which is 1728.
+
+### Speed
+
+- Races are much smoother. Since the December SteamOS update, games started from Steam only get five of the Frame's eight CPU cores; KartFrame now uses all eight.
+
+### VR menu
+
+- New in-game VR panel in Material UI, like my other apps, with tabs, tooltips and a guide.
+- Grab it with the grip to move it.
+- Opening it pauses the race.
+- No black or doubled frames while it's open, unlike the old menu.
+
+### Controls
+
+- Edit controls: pick a control on the game's controller, then press the Frame button for it. Conflicts swap.
+- The defaults are [Baiji VR Plus](https://github.com/simplysanatori/BaijiVRPlus)'s Steam Frame layout.
+- In the game's menus, the triggers select.
+- Fixed: after launching from Steam, the pointer, pause and haptic feedback sometimes went to the wrong controller port.
+
+### Mods
+
+The Mods tab now has these packs, built on the Frame from your own disc:
+
+- [Retro Rewind](https://mkwiiki.org/wiki/Retro_Rewind): hundreds of retro tracks from earlier Mario Kart games.
+- [Mario Kart Wii Deluxe](https://gbatemp.net/threads/mario-kart-wii-deluxe-x-mod-has-been-updated-to-v10-bringing-over-700-tracks.679601/): over 700 tracks, new characters and music, in five editions.
+
+You can download a pack while playing. It only uses spare CPU cores, so downloads take longer.
 
 ### Crash reports
 
-- If KartFrame crashes, it asks you about it at the next start in VR: **Don't send**, **See what's sent** or **Send report**.
-- **Send report** sends that one report to me through Sentry, so I'm notified and can work on it. Nothing is sent unless you choose it, and nothing in the background. Your user name, home folder, computer name and network addresses are removed. Details in the [user guide](USER_GUIDE.md#crash-reports).
-- The game's crash files now hold the stack, and the game has a build ID, so reports can be traced to the code. This needs a new kit, so the disc setup runs again after updating.
+- Crashes are now logged, with a message at the next start.
+
+### Fixes
+
+- The desktop window no longer shows up in VR on the Frame.
 
 ## 1.0.1 (November 2026)
 

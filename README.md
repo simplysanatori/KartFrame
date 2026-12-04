@@ -10,6 +10,9 @@ Based on heurazy's [Wiicompiled VR PLUS](https://github.com/heurazy/Wiicompiled_
 - Frame controller layout, with rumble
 - Grip the cockpit wheel to steer by hand
 - Held item, swing to throw, 3D ghost
+- Eye-tracked foveated rendering
+- VR settings panel with tabs, tooltips and a guide
+- Mods: Retro Rewind and Mario Kart Wii Deluxe
 
 ## How it works
 
@@ -21,6 +24,7 @@ Based on heurazy's [Wiicompiled VR PLUS](https://github.com/heurazy/Wiicompiled_
 - A Steam Frame with SteamVR, and about 1 GB free plus room for the extracted disc.
 - Your own clean PAL Mario Kart Wii disc image (RMCP01).
 - A terminal on the Frame: SSH, or Konsole in desktop mode.
+- For mods: about 3 GB free for Retro Rewind, 7 GB for Mario Kart Wii Deluxe.
 
 ## Install
 
@@ -71,6 +75,15 @@ Gamepad mode, Face buttons by position (Baiji VR's layout):
 | Left **View**, held | VR settings panel |
 
 Face buttons by label, Wii Remote + Nunchuk mode and Edit controls: [user guide](docs/USER_GUIDE.md#controls).
+
+## Mods
+
+Hold left **View**, then open **Mods**.
+
+- [Retro Rewind](https://mkwiiki.org/wiki/Retro_Rewind): **Install** downloads and builds it.
+- [Mario Kart Wii Deluxe](https://gbatemp.net/threads/mario-kart-wii-deluxe-x-mod-has-been-updated-to-v10-bringing-over-700-tracks.679601/): get the pack from the Deluxe Discord into Downloads, then **Add from file**.
+
+**Play** restarts into the pack. A build takes a while, longer while you play. More in the [user guide](docs/USER_GUIDE.md#mods).
 
 ## Update
 

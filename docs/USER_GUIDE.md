@@ -10,7 +10,6 @@ Version 1.0.0, the first release. It plays on my Steam Frame at 1728 pixels per 
 
 Known issues:
 
-- The VR menu over a running race slows the race until you close it.
 - 120 Hz is there if you want to try it, but at 1728 per eye the GPU runs out of time and SteamVR skips frames.
 - The heaviest parts of a few courses dip a little below 60.
 - Anything else heavy running on the Frame while you play (a compile, a download) makes it stutter.
@@ -159,6 +158,17 @@ Switches for testing go in `~/.local/share/KartFrame/session.env`, one `NAME=val
 | `KARTFRAME_SENTRY_TEST_CRASH` | `1` makes the game crash 5 seconds after it starts, to try [crash reports](#crash-reports). Add `KARTFRAME_SESSION_ENV_ONCE=1` so only one launch crashes |
 | `KARTFRAME_HOME` | The data folder, if it is not `~/.local/share/KartFrame` |
 
+## Mods
+
+Hold left View, then open **Mods**. Each pack is built on the Frame from your own disc, like the base game.
+
+- [Retro Rewind](https://mkwiiki.org/wiki/Retro_Rewind): hundreds of retro tracks from earlier Mario Kart games. **Install** downloads and builds it.
+- [Mario Kart Wii Deluxe](https://gbatemp.net/threads/mario-kart-wii-deluxe-x-mod-has-been-updated-to-v10-bringing-over-700-tracks.679601/): over 700 tracks, new characters and music. Pick an edition (Purple, Purple Lite, Blue, Red or Green). It has no direct download: **Get from the Deluxe Discord** opens its page. Save the pack's zip or disc image in Downloads, then **Add from file**.
+
+**Play** restarts the game into the pack. To go back, pick **Mario Kart Wii** under **Game**, then **Restart now**. **Update** gets a pack's new version, and **Remove** deletes it.
+
+A build takes a while. While you play it only uses spare CPU, so it takes longer. Each pack needs about 3 GB (Retro Rewind) to 7 GB (Mario Kart Wii Deluxe) free.
+
 ## Performance
 
 Measured on my Frame from the session logs (Grand Prix at the defaults, driving seconds):
@@ -183,6 +193,7 @@ How the build paces frames is in [AGENTS.md](../AGENTS.md#performance-internals)
 |---|---|
 | Program, wrapper, kit, toolchain, translator | `~/Games/KartFrame/app` |
 | Game files, built game, saves, settings | `~/.local/share/KartFrame` (`game/`, `build/`, `bin/`, `UserData/`) |
+| Mod packs | `~/.local/share/KartFrame/mods/<pack>/` |
 | Controller models | `~/.local/share/KartFrame/UserData/controller_models/frame` |
 | Session logs | `~/.local/share/KartFrame/sessions/<date-time>/` (`launch.log`, `stdout.log`, `game.log`, `vrtiming.log`, `report.txt`); `sessions/latest` points at the newest |
 | Downloaded tools | `~/.cache/kartframe` (nodtool, fetched by `setup.sh`) |
