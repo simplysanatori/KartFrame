@@ -19,6 +19,19 @@ void VrMenuControllerUpdate(CpuContext* ctx) {
     const uint32_t controller=ctx->gpr[3],ui=ctx->gpr[5];
     func_805201B0(ctx); // Call the original body, not registry dispatch.
     if(!Memory::Contains(controller+0x9f) || !Memory::Contains(ui+0x33)) return;
+    {
+        // The controllers whose menu state the game updates (vtable 0x808B2E48 is the GameCube one, +0x9c
+        // its channel), logged once each: the headset log shows which one the game reads.
+        static std::array<uint32_t,8> s_seen{};
+        const uint32_t vtable=Memory::Read32(controller),channel=Memory::Read32(controller+0x9c);
+        bool known=false;
+        for(uint32_t seen:s_seen) known|=seen==controller;
+        if(!known) {
+            for(uint32_t& seen:s_seen) if(seen==0) { seen=controller; break; }
+            RT_LOG(RT_TAG_RUNTIME) << "game menu controller 0x" << std::hex << controller << ": vtable 0x" << vtable
+                                   << std::dec << ", channel " << channel << std::endl;
+        }
+    }
     if(Memory::Read32(controller+0x9c)!=0) return; // VR owns only player one.
     static mkw::vr::GameMenuPointer pointer;
     static bool owned=false;

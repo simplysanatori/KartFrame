@@ -424,6 +424,19 @@ The VR settings' race pause (`SettingsPauseFlow`, `onboarding_overlay.inl`) pres
 and again when it closes, only for a pause it made; online (`DWC_GetState` = `func_800D26CC` is not 0) it does nothing.
 The log says "VR settings open: pausing the race (Start)" and "VR settings closed: resuming the race (Start)".
 
+## The VR controllers are one GameCube controller (gamepad mode)
+In gamepad mode `PAD__Read_HLE` maps the VR controllers over GameCube port 0 (Edit controls: Frame A is GameCube B
+by position, the menu button Start). OpenXRInput's virtual SDL gamepad (the Wii Remote mode reads it) is also a port
+of its own when another gamepad holds SDL's player slot 0, and launched from Steam that is always so: Steam's Steam
+Virtual Gamepad ("Microsoft X-Box 360 pad 0", 28de:11ff, XInput slot 0 in Steam's controller.txt) exists for the
+app, so the VR gamepad lands on port 1 with SDL's plain mapping (Frame A is A, no Start). The game takes whichever
+port presses A first at the title as player one; Frame A made that port 1 (session 20261203-211353: no port 0
+rumble at all, Start and the panel's pause never paused, no pointer in the menus, which only player one's port 0
+gets). `vr/vr_pad_ports.h` makes that port no controller. The log has "GameCube ports:" (when they change), each
+port's first press and first rumble, the menu controllers the game updates, and "race pause: on/off".
+`KARTFRAME_MOCK_STEAM_PAD=1` (mock runs only) attaches a stand-in Steam pad first; the mock check presses Frame A
+at the title, walks in with Frame B, then pauses with the menu button and with the panel.
+
 ## Crash reports
 After a crash the wrapper runs `frame/tools/crash-report.py prepare` into `$KARTFRAME_HOME/crash-report/`; the next VR start
 asks (`runtime/src/vr/crash_prompt.inl`) and the wrapper sends on "send". KARTFRAME_SENTRY_TEST_CRASH=1 (session.env) crashes

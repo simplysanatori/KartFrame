@@ -1,6 +1,7 @@
 #include "hle_stubs.h"
 #include "memory.h"
 #include "wii_remote_input.h"
+#include "runtime_log.h"
 
 #include <algorithm>
 #include <array>

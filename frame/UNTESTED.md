@@ -14,6 +14,10 @@ What is left:
   (18 cm forward, 15 cm back within 120 ms) were tuned on Quest controllers.
 - The game's rumble on the Frame controllers in gamepad mode (strength 0.7, the on/off duty mapping): mock log
   lines only.
+- Gamepad mode with Steam's Steam Virtual Gamepad on SDL's slot 0 (every launch from Steam): the VR controllers'
+  own SDL gamepad no longer a second GameCube controller on port 1, so player one is port 0 whatever button
+  starts the game, and the menus' pointer, the menu button's Start and the panel's race pause reach it. Mock
+  only (KARTFRAME_MOCK_STEAM_PAD=1); the log's "GameCube ports:" and "first rumble" lines show it in the headset.
 
 ## Rendering and performance
 

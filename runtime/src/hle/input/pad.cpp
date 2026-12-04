@@ -7,7 +7,10 @@
 #include "physical_wheel.h"
 #include "vr/mkw_vr_policy.h"
 #include "vr/openxr_integration.h"
+#include "vr/openxr_wii_remote.h"
+#include "vr/vr_pad_ports.h"
 #include "wii_remote_input.h"
+#include "runtime_log.h"
 
 #include <algorithm>
 #include <atomic>
@@ -15,6 +18,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <string>
 
 #include <SDL3/SDL_gamepad.h>
 #include <dolphin/pad.h>
@@ -79,6 +83,49 @@ void FillTriggersHeldByButtons(PADStatus* statuses) {
         scan(PADGetButtonMappings(port, &count), count);
         count = 0;
         scan(PADGetAltButtonMappings(port, &count), count);
+    }
+}
+
+// The GameCube port SDL gave the VR controllers' own gamepad (OpenXRInput's virtual one), -1 without one.
+int32_t VrGamepadPort() {
+    for (uint32_t port = 0; port < PAD_CHANMAX; ++port) {
+        const s32 index = PADGetIndexForPort(port);
+        SDL_Gamepad* gamepad = index >= 0 ? PADGetSDLGamepadForIndex(static_cast<u32>(index)) : nullptr;
+        if (gamepad != nullptr && mkw::vr::OpenXRIsControllerGamepad(SDL_GetGamepadID(gamepad))) {
+            return static_cast<int32_t>(port);
+        }
+    }
+    return -1;
+}
+
+// The game's GameCube ports in the headset log: which are connected, what fills them (an SDL gamepad by
+// name, the VR controllers' port 0), logged when that changes; and the first button press each port
+// reports, so a log shows which port the game took as player one at the title.
+void LogPadPorts(const PADStatus* statuses, bool vrOwnsPort0) {
+    static std::string s_last;
+    static uint32_t s_pressed = 0;
+    std::string line;
+    for (uint32_t port = 0; port < PAD_CHANMAX; ++port) {
+        const s32 index = PADGetIndexForPort(port);
+        SDL_Gamepad* gamepad = index >= 0 ? PADGetSDLGamepadForIndex(static_cast<u32>(index)) : nullptr;
+        const char* name = gamepad != nullptr ? SDL_GetGamepadName(gamepad) : nullptr;
+        line += " " + std::to_string(port) + "=";
+        line += statuses[port].err == PAD_ERR_NONE ? "on" : "off";
+        if (port == 0 && vrOwnsPort0) line += " (VR controllers)";
+        if (gamepad != nullptr && mkw::vr::OpenXRIsControllerGamepad(SDL_GetGamepadID(gamepad)))
+            line += " (the VR controllers' gamepad)";
+        if (name != nullptr) line += std::string(" [") + name + "]";
+        line += ";";
+    }
+    if (line != s_last) {
+        s_last = line;
+        RT_LOG(RT_TAG_RUNTIME) << "GameCube ports:" << line << std::endl;
+    }
+    for (uint32_t port = 0; port < PAD_CHANMAX; ++port) {
+        if ((s_pressed & (1u << port)) != 0 || statuses[port].err != PAD_ERR_NONE || statuses[port].button == 0) continue;
+        s_pressed |= 1u << port;
+        RT_LOG(RT_TAG_RUNTIME) << "GameCube port " << port << ": first press, buttons 0x" << std::hex
+                               << statuses[port].button << std::dec << std::endl;
     }
 }
 
@@ -150,6 +197,11 @@ extern "C" uint32_t PAD__Read_HLE(uint32_t statusPtr)
             rumbleMask |= PAD_CHAN0_BIT;
         }
     }
+    if (mkw::vr::OpenXRGetControllerMode() == mkw::vr::OpenXRControllerMode::Gamepad) {
+        // Their own SDL gamepad is never a second controller (vr/vr_pad_ports.h), also while the session is not
+        // focused and port 0 is not theirs.
+        rumbleMask = mkw::vr::HideVrGamepadPort(statuses, PAD_CHANMAX, VrGamepadPort(), rumbleMask);
+    }
 
     // A USB wheel is player 1's GameCube controller: it owns port 0 in a race
     // and adds its buttons to it in menus. It advertises port 0's rumble.
@@ -162,6 +214,8 @@ extern "C" uint32_t PAD__Read_HLE(uint32_t statusPtr)
         mkw::vr::OpenXRTakeTutorialPause(false)) {
         statuses[0]={}; statuses[0].err=PAD_ERR_NONE; statuses[0].button=PAD_BUTTON_START;
     }
+    LogPadPorts(statuses, vrControls.active &&
+                              mkw::vr::OpenXRGetControllerMode() == mkw::vr::OpenXRControllerMode::Gamepad);
     try {
         for (uint32_t i = 0; i < PAD_CHANMAX; ++i) {
             WritePadStatus(statusPtr + static_cast<uint32_t>(i * PadStatusContract::kGuestStatusSize),
@@ -189,6 +243,14 @@ PPC_NATIVE_OVERRIDE(801AF1E4, PAD__Recalibrate_HLE, uint32_t, (uint32_t mask), (
 
 extern "C" void PAD__ControlMotor_HLE(int32_t chan, uint32_t command)
 {
+    if (command == PAD_MOTOR_RUMBLE && chan >= 0 && chan < PAD_CHANMAX) {
+        // Which port the game rumbles: player one's (the log's "gamepad rumble" lines follow port 0 only).
+        static uint32_t s_rumbled = 0;
+        if ((s_rumbled & (1u << chan)) == 0) {
+            s_rumbled |= 1u << chan;
+            RT_LOG(RT_TAG_RUNTIME) << "GameCube port " << chan << ": first rumble" << std::endl;
+        }
+    }
     if (command == PAD_MOTOR_RUMBLE && !g_rumbleEnabled.load(std::memory_order_relaxed)) {
         command = PAD_MOTOR_STOP;
     }

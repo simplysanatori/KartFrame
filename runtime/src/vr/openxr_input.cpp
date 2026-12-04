@@ -30,6 +30,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <string_view>
 #include <cstring>
 #include <fstream>
 #include <initializer_list>
@@ -742,6 +743,22 @@ void OpenXRApplyVirtualGamepad() noexcept {
 }
 
 bool OpenXRInput::AttachVirtualGamepad() {
+    // Mock runs only (KARTFRAME_MOCK_STEAM_PAD=1): a gamepad that never reports input, attached ahead of the
+    // VR controllers' own, as Steam's Steam Virtual Gamepad is on the Frame (it holds SDL's player slot 0, so
+    // the VR controllers' gamepad gets port 1; vr/vr_pad_ports.h).
+    static SDL_JoystickID s_mock_steam_pad = 0;
+    if (s_mock_steam_pad == 0 && std::getenv("KARTFRAME_MOCK_STEAM_PAD") != nullptr &&
+        std::string_view(std::getenv("KARTFRAME_MOCK_STEAM_PAD")) == "1") {
+        SDL_VirtualJoystickDesc steam;
+        SDL_INIT_INTERFACE(&steam);
+        steam.type = SDL_JOYSTICK_TYPE_GAMEPAD;
+        steam.naxes = SDL_GAMEPAD_AXIS_COUNT;
+        steam.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
+        steam.name = "Steam Virtual Gamepad (KARTFRAME_MOCK_STEAM_PAD)";
+        s_mock_steam_pad = SDL_AttachVirtualJoystick(&steam);
+        Log(OpenXRLogLevel::Info, s_mock_steam_pad != 0 ? "KARTFRAME_MOCK_STEAM_PAD: a stand-in Steam Virtual Gamepad attached first"
+                                                        : std::string("KARTFRAME_MOCK_STEAM_PAD: ") + SDL_GetError());
+    }
     SDL_VirtualJoystickDesc desc;
     SDL_INIT_INTERFACE(&desc);
     desc.type = SDL_JOYSTICK_TYPE_GAMEPAD;

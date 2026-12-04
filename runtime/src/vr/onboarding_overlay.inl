@@ -255,6 +255,13 @@ void UpdateIntroduction() {
     const bool settingsOpen=mkw::vr::OpenXRSettingsPanelOpen() || handCalibration;
     const bool online=settingsRace && settingsOpen && MarioKartOnline();
     const bool racePaused=settingsRace && MarioKartPaused();
+    // The game's own pause in a race (Start on player one's controller, from the menu button or the panel),
+    // in the log when it changes.
+    static bool s_racePausedLogged=false;
+    if(racePaused!=s_racePausedLogged) {
+        s_racePausedLogged=racePaused;
+        RT_LOG(RT_TAG_RUNTIME) << "race pause: " << (racePaused ? "on" : "off") << std::endl;
+    }
     if(g_settingsPause.Update(settingsRace,settingsOpen,racePaused,ImGui::GetTime(),online)) {
         mkw::vr::OpenXRRequestTutorialPause();
         RT_LOG(RT_TAG_RUNTIME) << "VR settings " << (settingsOpen ? "open: pausing the race (Start)" : "closed: resuming the race (Start)")
