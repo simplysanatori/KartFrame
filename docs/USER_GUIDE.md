@@ -120,7 +120,7 @@ Hold left View for half a second. The VR settings panel opens: tabs on the left,
 | `[vr] hud_width_meters` | 2.4 | How wide it is |
 | `[vr] foveated_rendering` | `"low"` | Eye-tracked foveated rendering: `off`, `low`, `medium` or `high`. Lowers the resolution outside where you look, to save GPU time. Live. Picking a level sets the four ring keys below; without them the level's own rings are used. An older `[vr] foveation` key is read as the same level when this one is absent |
 | `[vr] foveation_inner_radius`, `foveation_middle_radius` | level's | The rings around where you look, in percent of half the eye's picture (10 to 80, 20 to 100): full resolution inside the inner one |
-| `[vr] foveation_middle_rate`, `foveation_outer_rate` | level's | Resolution between the rings and beyond: 0 full, 1 half (1x2), 2 quarter (2x2), 3 eighth (2x4), 4 sixteenth (4x4) |
+| `[vr] foveation_middle_rate`, `foveation_outer_rate` | level's | Resolution between the rings and beyond: 0 full, 1 half (1x2), 2 quarter (2x2), 3 eighth (2x4; a quarter, 2x2, on the Frame, whose GPU has no 2x4), 4 sixteenth (4x4) |
 | `[video] resolution_multiplier` | 1.0 | Game resolution on the Display tab: the game's own render size (640x528 at 1). It sets how sharp the menus and Window and Flat races look; Immersive races barely use it |
 
 I do not ship a default below 1728 per eye. Lower values of `eye_resolution_scale` work, but the picture gets soft.

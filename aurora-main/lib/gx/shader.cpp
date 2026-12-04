@@ -2,13 +2,17 @@
 
 #include "../internal.hpp"
 #include "../webgpu/gpu.hpp"
+#include "../webgpu/vrs.hpp"
 #include "gx.hpp"
 #include "gx_fmt.hpp"
 #include "shader_info.hpp"
+#include "vrs_lod.hpp"
 
 #include <dolphin/gx/GXEnum.h>
 
 #include <array>
+#include <cstdlib>
+#include <cstring>
 #include <mutex>
 #include <string_view>
 #include <utility>
@@ -943,6 +947,23 @@ auto lighting_func(const ShaderConfig& config, const ColorChannelConfig& cc, u8 
                      outputValue);
 }
 
+namespace {
+// The coarse-fragment level compensation (vrs_lod.hpp), wherever the device foveates with a shading rate
+// attachment: the samples of a draw with indirect stages, and of textures whose mip levels are not plain
+// downsamples (TextureRef::hasArbitraryMips, the uniform's texN_size_bias.w), elsewhere none.
+// KARTFRAME_VRS_LOD=0 leaves it out, =all puts it on every sample (to compare).
+enum class VrsLod { Off, Narrow, All };
+VrsLod vrs_lod_mode() noexcept {
+  static const VrsLod mode = [] {
+    const char* env = std::getenv("KARTFRAME_VRS_LOD");
+    if (env != nullptr && env[0] == '0') return VrsLod::Off;
+    if (env != nullptr && std::strcmp(env, "all") == 0) return VrsLod::All;
+    return VrsLod::Narrow;
+  }();
+  return webgpu::vrs::available() ? mode : VrsLod::Off;
+}
+} // namespace
+
 wgpu::ShaderModule build_shader(const ShaderConfig& config) noexcept {
   ZoneScoped;
   const auto hash = xxh3_hash(config);
@@ -1096,6 +1117,19 @@ wgpu::ShaderModule build_shader(const ShaderConfig& config) noexcept {
   uniBufAttrs += fmt::format("\n    nrm_mtx: array<mat3x4f, {}>,", info.matrixLayout.nrmCount);
   std::string fragmentFnPre;
   std::string fragmentFn;
+  const VrsLod lodMode = vrs_lod_mode();
+  const bool vrsLod = lodMode != VrsLod::Off && info.sampledTextures.any();
+  // Every sample of a draw with indirect stages (its offsets and what they move must stay together), else only
+  // a texture with arbitrary mips (texN_size_bias.w is 1 for those, 0 for the rest).
+  const bool lodAll = lodMode == VrsLod::All || info.usedIndStages.any();
+  const auto lodFor = [&](u32 texMapId) {
+    if (!vrsLod) return std::string{};
+    return lodAll ? std::string{" + vrs_lod"} : fmt::format(" + vrs_lod * ubuf.tex{}_size_bias.w", texMapId);
+  };
+  if (vrsLod) {
+    // First in the fragment function: derivatives need uniform control flow (vrs_lod.hpp).
+    fragmentFnPre += fmt::format("\n    {}", kVrsLodWgsl);
+  }
   const int zTexStage = tev_z_texture_stage(config);
   const bool usesZTextureDepth = tev_z_texture_enabled(config);
   std::array<bool, MaxTexCoord> emittedFixedTexCoord{};
@@ -1376,9 +1410,9 @@ wgpu::ShaderModule build_shader(const ShaderConfig& config) noexcept {
         "\n    // Indirect stage {0}"
         "\n    let ind{0}_sample_fixed = {5} >> vec2u({3}u, {4}u);"
         "\n    let t_IndTexCoord{0} = tev_byte_vec3f(textureSampleBias(tex{2}, tex{2}_samp, "
-        "vec2f(ind{0}_sample_fixed) / (ubuf.tex{2}_size_bias.xy * 128.0), ubuf.tex{2}_size_bias.z).abg);",
+        "vec2f(ind{0}_sample_fixed) / (ubuf.tex{2}_size_bias.xy * 128.0), ubuf.tex{2}_size_bias.z{6}).abg);",
         i, effectiveIndTexCoord, underlying(indStage.texMapId), ind_scale_shift(indStage.scaleS),
-        ind_scale_shift(indStage.scaleT), indFixedUv);
+        ind_scale_shift(indStage.scaleT), indFixedUv, lodFor(underlying(indStage.texMapId)));
   }
   const bool usesFixedTexcoordState = shader_uses_fixed_texcoord_state(config);
   if (usesFixedTexcoordState) {
@@ -1541,8 +1575,8 @@ wgpu::ShaderModule build_shader(const ShaderConfig& config) noexcept {
                          textureDependency.texMapId);
     }
     fragmentFnPre +=
-        fmt::format("\n    var sampled{0} = textureSampleBias(tex{1}, tex{1}_samp, {2}, ubuf.tex{1}_size_bias.z);", i,
-                    textureDependency.texMapId, uvIn);
+        fmt::format("\n    var sampled{0} = textureSampleBias(tex{1}, tex{1}_samp, {2}, ubuf.tex{1}_size_bias.z{3});", i,
+                    textureDependency.texMapId, uvIn, lodFor(static_cast<u32>(textureDependency.texMapId)));
   }
 
 

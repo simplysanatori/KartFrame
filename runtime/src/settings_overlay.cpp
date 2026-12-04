@@ -183,7 +183,12 @@ bool g_vrPassthrough = RuntimeConfigFile::VrPassthrough();
 // RuntimeConfigFile::kVrFoveatedRenderingLevels and AuroraStereoFoveation::level, and for the ring rates.
 constexpr std::array<const char*, 4> kVrFoveationLabels{"Off", "Low", "Medium", "High"};
 static_assert(kVrFoveationLabels.size() == RuntimeConfigFile::kVrFoveatedRenderingLevels.size());
+#if defined(__linux__) && defined(__aarch64__) && !defined(__ANDROID__)
+// The Frame's Turnip has no 2x4 fragment: rate 3 shades 2x2, the same quarter as rate 2.
+constexpr std::array<const char*, 5> kVrFoveationRateLabels{"Full", "1/2", "1/4", "1/4", "1/16"};
+#else
 constexpr std::array<const char*, 5> kVrFoveationRateLabels{"Full", "1/2", "1/4", "1/8", "1/16"};
+#endif
 static_assert(kVrFoveationRateLabels.size() == RuntimeConfigFile::kVrFoveationRateMax + 1);
 int VrFoveationLevel() {
     return static_cast<int>(RuntimeConfigFile::VrFoveatedRenderingLevelIndex(RuntimeConfigFile::VrFoveatedRendering()));

@@ -750,7 +750,8 @@ half its height up and down:
 
 Choosing a level writes its four ring keys (`foveation_inner_radius` 10 to 80, `foveation_middle_radius`
 20 to 100, `foveation_middle_rate` and `foveation_outer_rate` 0 to 4 for full, 1/2, 1/4, 1/8 (2x4) and
-1/16); the Display tab shows them under the level while it is on and they can be changed there or in
+1/16; the Frame's GPU has no 2x4 fragment for the shading rate attachment and shades 1/8 as 1/4, 2x2, so
+its menu shows that choice as 1/4); the Display tab shows them under the level while it is on and they can be changed there or in
 `Config.toml`. A key that is absent takes the level's value. The old `[vr] foveation` key (fixed,
 Quest only) is read as the same level when `foveated_rendering` is absent, so a file that said
 `foveation = "off"` stays off until the level is changed.
@@ -781,6 +782,23 @@ cache, no map waiting to be ready, no CPU wait on the GPU. Unlike a density map 
 Turnip's GMEM tiles: the full-rate ring is where I look, at the rate texel's grain. Vulkan does not
 allow both features on one device, so with the attachment the density maps stay off.
 `KARTFRAME_FOVEATION_PATH=fdm` asks for density maps instead, `=vrs` only for the attachment.
+
+**Coarse fragments and mip levels.** In the headset the water showed a seam where the rate changed (Peach
+Beach, High at 2160: the caustics jumped across a vertical line and the coarse side had blocky darker
+bands). A texture's mip level comes from the derivatives of its coordinates, and with a 2x2 or 4x4
+fragment those are taken between coarse fragments 2 or 4 pixels apart, so every texture samples one or two
+levels blurrier there. For an ordinary texture that is the average of the block's pixels, which is right.
+The water is not ordinary: its textures have arbitrary mips (levels drawn by hand, which Aurora already
+detects, `hasArbitraryMips`) and its caustics are moved by indirect stages, whose offsets a blurrier level
+flattens. So a GX shader now takes `-log2` of its fragment's size (the derivatives of its own position:
+1 at full rate, 2 or 4 when coarse) from the level bias of those samples only: every sample of a draw
+with indirect stages, and textures with arbitrary mips in any draw (`aurora-main/lib/gx/vrs_lod.hpp`).
+Elsewhere the blurrier level stays, since the sharper one would only alias in the coarse rings. Mock,
+both eyes in one place showing one frame (`MOCK_XR_IPD=0 MOCK_XR_FOV=sym`), left eye 1x1 and right eye
+4x4 (`KARTFRAME_VRS_DEBUG_RATES=0,4`), Peach Beach's intro over the water, mean difference of the eyes'
+16-pixel blocks: 2.7 levels without the compensation (13 % of the blocks off by more than 6), 0.9 with
+it (4 %); on every sample instead 0.85, but the scenery's 4x4 blocks then drift 25 % further from the
+average of their pixels. `KARTFRAME_VRS_LOD=0` turns it off, `=all` puts it on every sample.
 
 **Maps.** Where the device has no shading rate attachment (the Quest's driver), each eye's render pass
 runs under a fragment density map (`VK_EXT_fragment_density_map`,

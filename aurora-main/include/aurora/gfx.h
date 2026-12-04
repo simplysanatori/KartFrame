@@ -121,7 +121,7 @@ typedef struct {
   uint32_t level;        // 0 off, 1 low, 2 medium, 3 high
   uint32_t innerRadius;  // percent of half the eye image (across / up and down), 10-80
   uint32_t middleRadius; // 20-100
-  uint32_t middleRate;   // 0 1x1, 1 1x2, 2 2x2, 3 2x4, 4 4x4 (fragment width x height)
+  uint32_t middleRate;   // 0 1x1, 1 1x2, 2 2x2, 3 2x4 (2x2 on the Frame), 4 4x4 (fragment width x height)
   uint32_t outerRate;
 } AuroraStereoFoveation;
 void aurora_set_stereo_foveation(const AuroraStereoFoveation* params);

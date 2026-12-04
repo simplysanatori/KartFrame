@@ -124,7 +124,9 @@ Vec4<float> texture_size_bias(const gfx::TextureBind& tex) {
           ? log2(std::min(g_gxState.renderViewport.width / std::max(g_gxState.logicalViewport.width, 1.f),
                           g_gxState.renderViewport.height / std::max(g_gxState.logicalViewport.height, 1.f)))
           : 0.f;
-  return {width, height, tex.texObj.lod_bias() + vpBias, 0.0f};
+  // w: 1 for a texture with arbitrary mips, which takes the shading rate attachment's level compensation
+  // (gx/vrs_lod.hpp) in draws without indirect stages.
+  return {width, height, tex.texObj.lod_bias() + vpBias, tex.ref && tex.ref->hasArbitraryMips ? 1.0f : 0.0f};
 }
 
 Vec4<float> texcoord_scale(const TexCoordScale& scale) {

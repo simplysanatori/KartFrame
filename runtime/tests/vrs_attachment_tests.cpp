@@ -10,16 +10,21 @@
 // - the rings gfx/foveation.hpp builds for a gaze come out full rate around the gaze, 4x4 far from it;
 // - two rate sets written one after the other, with a pass after each and no CPU wait between, each
 //   reach their own pass (the rates go in the command stream);
-// - Dawn counted the uploads and the passes that took the attachment.
+// - Dawn counted the uploads and the passes that took the attachment;
+// - a texture whose mip levels have a colour each, one texel per 1.25 px: without the level
+//   compensation of the GX shaders (gx/vrs_lod.hpp) a coarse band samples a blurrier level (printed only:
+//   that is the driver's business), with it every band samples level 0, as at full rate.
 // SKIP (77) when the GPU has no attachment rates (lavapipe); the desktop's NVIDIA and the Frame's Turnip
 // both have them. Built for arm64 too, as the first job on the Frame (TU_DEBUG=gmem and sysmem).
 #include <aurora/dawn_fdm_abi.h>
 #include <gfx/foveation.hpp>
+#include <gx/vrs_lod.hpp>
 #include <webgpu/webgpu_cpp.h>
 
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <string>
 #include <vector>
 
 namespace {
@@ -132,7 +137,8 @@ Target make_target(uint32_t width, uint32_t height) {
 }
 
 // Draws through `view` and copies the image out; returns the buffer (mapped later).
-wgpu::Buffer draw(const Target& t, const wgpu::TextureView& view) {
+wgpu::Buffer draw(const Target& t, const wgpu::TextureView& view, const wgpu::RenderPipeline& pipeline = {},
+                  const wgpu::BindGroup& group = {}) {
     const wgpu::CommandEncoder encoder = g_device.CreateCommandEncoder();
     wgpu::RenderPassColorAttachment color{};
     color.view = view;
@@ -142,7 +148,8 @@ wgpu::Buffer draw(const Target& t, const wgpu::TextureView& view) {
     pass.colorAttachmentCount = 1;
     pass.colorAttachments = &color;
     const wgpu::RenderPassEncoder encoderPass = encoder.BeginRenderPass(&pass);
-    encoderPass.SetPipeline(t.pipeline);
+    encoderPass.SetPipeline(pipeline ? pipeline : t.pipeline);
+    if (group) encoderPass.SetBindGroup(0, group);
     encoderPass.Draw(3);
     encoderPass.End();
     wgpu::BufferDescriptor bufferDescriptor{};
@@ -206,6 +213,119 @@ void expect_rate(const Target& t, const std::vector<uint32_t>& px, uint32_t x0, 
     std::snprintf(line, sizeof line, "%s: %ux%u blocks flat %.3f, %ux%u %.3f, %ux%u %.3f", what, fw, fh, exact, fw * 2,
                   fh, wider, fw, fh * 2, taller);
     check(exact > 0.999 && wider < 0.05 && taller < 0.05, line);
+}
+
+// The mip test: a 256 x 256 texture, level n one colour (kMipColours), sampled at 1.25 texels per pixel
+// (level 0 at full rate: log2(1.25) rounds down), nearest level. With `compensate` the sample takes the GX
+// shaders' bias (kVrsLodWgsl).
+constexpr uint32_t kMipColours[] = {0xff0000ffu, 0xff00ff00u, 0xffff0000u, 0xffffffffu, 0xff00ffffu};
+constexpr uint32_t kMipSize = 256;
+constexpr uint32_t kMipLevels = 5;
+
+std::string mip_shader(bool compensate) {
+    std::string s = R"(
+@group(0) @binding(0) var tex : texture_2d<f32>;
+@group(0) @binding(1) var samp : sampler;
+struct VertexOutput { @builtin(position) pos : vec4f };
+@vertex fn vs(@builtin(vertex_index) i : u32) -> VertexOutput {
+  let p = array(vec2f(-1.0, -1.0), vec2f(3.0, -1.0), vec2f(-1.0, 3.0));
+  var out : VertexOutput;
+  out.pos = vec4f(p[i], 0.0, 1.0);
+  return out;
+}
+@fragment fn fs(in : VertexOutput) -> @location(0) vec4f {
+  )";
+    s += compensate ? aurora::gx::kVrsLodWgsl : "let vrs_lod = 0.0;";
+    s += R"(
+  return textureSampleBias(tex, samp, in.pos.xy * (1.25 / 256.0), vrs_lod);
+}
+)";
+    return s;
+}
+
+struct MipTest {
+    wgpu::RenderPipeline pipeline[2]; // without, with the compensation
+    wgpu::BindGroup group[2];
+};
+
+MipTest make_mip_test() {
+    MipTest m;
+    wgpu::TextureDescriptor descriptor{};
+    descriptor.size = {kMipSize, kMipSize, 1};
+    descriptor.format = wgpu::TextureFormat::RGBA8Unorm;
+    descriptor.usage = wgpu::TextureUsage::TextureBinding | wgpu::TextureUsage::CopyDst;
+    descriptor.mipLevelCount = kMipLevels;
+    const wgpu::Texture texture = g_device.CreateTexture(&descriptor);
+    for (uint32_t level = 0; level < kMipLevels; ++level) {
+        const uint32_t side = kMipSize >> level;
+        const std::vector<uint32_t> texels(size_t(side) * side, kMipColours[level]);
+        wgpu::TexelCopyTextureInfo destination{};
+        destination.texture = texture;
+        destination.mipLevel = level;
+        wgpu::TexelCopyBufferLayout layout{};
+        layout.bytesPerRow = side * 4;
+        layout.rowsPerImage = side;
+        const wgpu::Extent3D size{side, side, 1};
+        g_device.GetQueue().WriteTexture(&destination, texels.data(), texels.size() * 4, &layout, &size);
+    }
+    wgpu::SamplerDescriptor samplerDescriptor{};
+    samplerDescriptor.addressModeU = wgpu::AddressMode::Repeat;
+    samplerDescriptor.addressModeV = wgpu::AddressMode::Repeat;
+    samplerDescriptor.magFilter = wgpu::FilterMode::Nearest;
+    samplerDescriptor.minFilter = wgpu::FilterMode::Nearest;
+    samplerDescriptor.mipmapFilter = wgpu::MipmapFilterMode::Nearest;
+    const wgpu::Sampler sampler = g_device.CreateSampler(&samplerDescriptor);
+    const wgpu::TextureView view = texture.CreateView();
+    for (int compensate = 0; compensate < 2; ++compensate) {
+        const std::string code = mip_shader(compensate != 0);
+        wgpu::ShaderSourceWGSL wgsl{};
+        wgsl.code = code.c_str();
+        wgpu::ShaderModuleDescriptor moduleDescriptor{};
+        moduleDescriptor.nextInChain = &wgsl;
+        const wgpu::ShaderModule module = g_device.CreateShaderModule(&moduleDescriptor);
+        wgpu::ColorTargetState target{};
+        target.format = wgpu::TextureFormat::RGBA8Unorm;
+        wgpu::FragmentState fragment{};
+        fragment.module = module;
+        fragment.entryPoint = "fs";
+        fragment.targetCount = 1;
+        fragment.targets = &target;
+        wgpu::RenderPipelineDescriptor pipeline{};
+        pipeline.vertex.module = module;
+        pipeline.vertex.entryPoint = "vs";
+        pipeline.fragment = &fragment;
+        m.pipeline[compensate] = g_device.CreateRenderPipeline(&pipeline);
+        wgpu::BindGroupEntry entries[2]{};
+        entries[0].binding = 0;
+        entries[0].textureView = view;
+        entries[1].binding = 1;
+        entries[1].sampler = sampler;
+        wgpu::BindGroupDescriptor group{};
+        group.layout = m.pipeline[compensate].GetBindGroupLayout(0);
+        group.entryCount = 2;
+        group.entries = entries;
+        m.group[compensate] = g_device.CreateBindGroup(&group);
+    }
+    return m;
+}
+
+// Share of the pixels inside [x0, x1) x [y0, y1) of one colour.
+double share(const Target& t, const std::vector<uint32_t>& px, uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1,
+             uint32_t colour) {
+    uint32_t all = 0, same = 0;
+    for (uint32_t y = y0; y < y1; ++y)
+        for (uint32_t x = x0; x < x1; ++x) {
+            same += px[size_t(y) * t.width + x] == colour;
+            ++all;
+        }
+    return all > 0 ? double(same) / all : 0.0;
+}
+
+// The mip level most of a region sampled (-1: none of kMipColours).
+int level_of(const Target& t, const std::vector<uint32_t>& px, uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1) {
+    for (uint32_t level = 0; level < kMipLevels; ++level)
+        if (share(t, px, x0, y0, x1, y1, kMipColours[level]) > 0.5) return int(level);
+    return -1;
 }
 
 void write_rates(const Target& t, uint32_t texel, const std::vector<uint8_t>& rates, const char* what) {
@@ -307,11 +427,28 @@ int run() {
     expect_rate(t, read(t, first), 0, 0, t.width, t.height, 4, 4, "the first pass has the first set");
     expect_rate(t, read(t, second), 0, 0, t.width, t.height, 1, 1, "the second pass has the second set");
 
+    // Mip levels: the bands again, a texture sampled at 1.25 texels per pixel (level 0 at full rate).
+    write_rates(t, T, bands, "the bands' rates are set again");
+    const MipTest mips = make_mip_test();
+    const std::vector<uint32_t> blurred = read(t, draw(t, t.foveated, mips.pipeline[0], mips.group[0]));
+    const std::vector<uint32_t> compensated = read(t, draw(t, t.foveated, mips.pipeline[1], mips.group[1]));
+    const std::vector<uint32_t> fullRate = read(t, draw(t, t.plain, mips.pipeline[1], mips.group[1]));
+    for (uint32_t b = 0; b < 5; ++b) {
+        const uint32_t x0 = b * band, x1 = (b + 1) * band;
+        std::printf("  %s without the compensation samples level %d\n", kBands[b], level_of(t, blurred, x0, 0, x1, t.height));
+        char line[128];
+        std::snprintf(line, sizeof line, "%s with the compensation samples level 0 (%.3f of it)", kBands[b],
+                      share(t, compensated, x0, 0, x1, t.height, kMipColours[0]));
+        check(share(t, compensated, x0, 0, x1, t.height, kMipColours[0]) > 0.999, line);
+    }
+    check(share(t, fullRate, 0, 0, t.width, t.height, kMipColours[0]) > 0.999,
+          "the plain view (no attachment) with the compensation samples level 0");
+
     AuroraDawnVrsStats stats{};
     AuroraDawnVrsStatsGet(g_device.Get(), &stats);
     std::printf("Dawn: %llu uploads, %llu passes with the attachment, %u views bound\n",
                 (unsigned long long)stats.uploads, (unsigned long long)stats.passes, stats.images);
-    check(stats.uploads == 4 && stats.passes == 4 && stats.images == 2, "Dawn counted 4 uploads, 4 passes, 2 views");
+    check(stats.uploads == 5 && stats.passes == 6 && stats.images == 2, "Dawn counted 5 uploads, 6 passes, 2 views");
     check(AuroraDawnVrsSetRates(g_device.Get(), t.foveated.Get(), 0, 0, nullptr) == 1, "a view unbinds");
     AuroraDawnVrsStatsGet(g_device.Get(), &stats);
     check(stats.images == 1, "and its image goes");
