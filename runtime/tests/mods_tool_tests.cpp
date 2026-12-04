@@ -19,6 +19,7 @@
 #include <thread>
 #include <vector>
 
+#include <sched.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -27,6 +28,30 @@ using namespace kf::modstool;
 namespace {
 
 int g_fails = 0;
+
+// "0-6,8-15" -> 0..6, 8..15
+std::vector<int> ParseCpuList(const std::string& text) {
+    std::vector<int> cpus;
+    std::istringstream in(text);
+    std::string part;
+    while (std::getline(in, part, ',')) {
+        const size_t dash = part.find('-');
+        if (part.empty()) continue;
+        const int a = std::atoi(part.c_str()), b = dash == std::string::npos ? a : std::atoi(part.c_str() + dash + 1);
+        for (int c = a; c <= b; ++c) cpus.push_back(c);
+    }
+    return cpus;
+}
+
+std::vector<int> AllowedCpusForTest() {
+    std::vector<int> cpus;
+    cpu_set_t set;
+    CPU_ZERO(&set);
+    if (sched_getaffinity(0, sizeof(set), &set) == 0)
+        for (int c = 0; c < CPU_SETSIZE; ++c)
+            if (CPU_ISSET(c, &set)) cpus.push_back(c);
+    return cpus;
+}
 
 void Check(const std::string& name, bool ok) {
     std::cout << (ok ? "ok   " : "FAIL ") << name << std::endl;
@@ -234,7 +259,10 @@ int main() {
     Put(setup, "#!/bin/bash\n[ \"$1\" = --profile ] || exit 2\nd=$KARTFRAME_HOME/mods/$2\n"
                "echo \"60 compile Compiling\" > \"$KARTFRAME_PROGRESS\"\n"
                "[ -n \"$KF_TEST_SETUP_SLEEP\" ] && sleep \"$KF_TEST_SETUP_SLEEP\"\n"
-               "mkdir -p \"$d/bin\" && : > \"$d/bin/kartframe\"\n");
+               "mkdir -p \"$d/bin\" && : > \"$d/bin/kartframe\"\n"
+               // How it was started: threads, jobs, scheduling policy (5 is SCHED_IDLE), nice, CPUs.
+               "echo \"${KARTFRAME_THREADS:--} ${KARTFRAME_JOBS:--} $(cut -d')' -f2 /proc/$$/stat | awk '{print $39, $17}')"
+               " $(awk '/Cpus_allowed_list/{print $2}' /proc/$$/status)\" > \"$d/policy\"\n");
     setenv("KARTFRAME_SETUP", setup.c_str(), 1);
     const fs::path mods = CurrentPaths().mods;
 
@@ -407,6 +435,45 @@ int main() {
                                                             d.find("xml: \"riivolution/Deluxe.xml\"") != std::string::npos && d.find("choice: 1") != std::string::npos);
     Check("descriptor: online-only code writes", d.find("- \"0x800EDE84+76\"") != std::string::npos && d.find("enable_retro_wfc: false") != std::string::npos);
     fs::remove_all(mods / "deluxe-x");
+
+    // ---- the build beside a running game: idle priority, off CPU 7, 2 translator threads, 1 compile job
+    {
+        const BuildPolicy off = ChooseBuildPolicy(false, {0, 1, 2, 3, 4, 5, 6, 7});
+        Check("no game: the build as setup.sh chooses", !off.gameRunning && off.cpus.empty() && off.threads == 0 && off.jobs == 0);
+        const BuildPolicy on = ChooseBuildPolicy(true, {0, 1, 2, 3, 4, 5, 6, 7});
+        Check("game running: CPUs 0-6, 2 threads, 1 job",
+              on.gameRunning && on.cpus == std::vector<int>({0, 1, 2, 3, 4, 5, 6}) && on.threads == 2 && on.jobs == 1);
+        Check("game running on SteamOS's 0-4: CPUs unchanged", ChooseBuildPolicy(true, {0, 1, 2, 3, 4}).cpus.empty());
+        Check("game running, only CPU 7 allowed: kept", ChooseBuildPolicy(true, {7}).cpus.empty());
+    }
+    const auto policyRun = [&](const char* running) {
+        setenv("KARTFRAME_MODS_GAME_RUNNING", running, 1);
+        const fs::path files = tmp / "policy-files";
+        Put(files / "files" / "Binaries" / "Code.pul", Pul());
+        fs::create_directories(files / "riivolution");
+        const int code = RunJob("add", "deluxe-x", "blue", files.string());
+        unsetenv("KARTFRAME_MODS_GAME_RUNNING");
+        std::istringstream in(ReadFile(mods / "deluxe-x" / "policy"));
+        std::string threads, jobs, sched, nice, cpus;
+        in >> threads >> jobs >> sched >> nice >> cpus;
+        const std::string log = ReadFile(mods / "deluxe-x" / "build.log");
+        fs::remove_all(mods / "deluxe-x");
+        return std::vector<std::string>{std::to_string(code), threads, jobs, sched, nice, cpus, log.substr(0, log.find('\n'))};
+    };
+    {
+        const auto idle = policyRun("1");
+        bool hasSeven = false;
+        for (const auto& c : AllowedCpusForTest()) hasSeven |= c == 7;
+        const std::vector<int> used = ParseCpuList(idle[5]);
+        const bool sevenOut = std::find(used.begin(), used.end(), 7) == used.end() && !used.empty();
+        Check("game running: SCHED_IDLE (or nice 19), 2 threads, 1 job, CPU 7 left out",
+              idle[0] == "0" && idle[1] == "2" && idle[2] == "1" && (idle[3] == "5" || idle[4] == "19") && (!hasSeven || sevenOut));
+        Check("game running: build.log says what was chosen",
+              idle[6].rfind("[mods] the game is running: the build at ", 0) == 0 && idle[6].find("2 translator threads, 1 compile job") != std::string::npos);
+        const auto normal = policyRun("0");
+        Check("no game: setup.sh's own parallelism, normal scheduling", normal[0] == "0" && normal[1] == "-" && normal[2] == "-" && normal[3] == "0");
+        Check("no game: build.log says so", normal[6].rfind("[mods] the game is not running", 0) == 0);
+    }
 
     // ---- add from file, then Update: a pack from my own file is never replaced by a download
     const fs::path disc = tmp / "blue-files";

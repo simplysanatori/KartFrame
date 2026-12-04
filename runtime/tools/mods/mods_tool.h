@@ -117,6 +117,23 @@ void UnpackArchive(const std::string& id, const Edition& edition, const fs::path
 void WriteDescriptor(const Pack& pack, const Edition& edition, const std::string& version);
 void LinkSaves(const std::string& id, const fs::path& sd);
 
+/// How a pack's build (setup.sh --profile: the translator and the compiles) runs. With the game running it
+/// keeps out of the game's way: idle priority (SCHED_IDLE, else nice 19), off CPU 7 (the Frame's X4 core, the
+/// game thread's), 2 translator threads and 1 compile job. Without the game, as setup.sh chooses.
+struct BuildPolicy {
+    bool gameRunning = false;
+    std::vector<int> cpus;  ///< the CPUs it may use; empty: unchanged
+    int threads = 0;        ///< KARTFRAME_THREADS; 0: unset (setup.sh's default)
+    int jobs = 0;           ///< KARTFRAME_JOBS; 0: unset
+};
+/// allowed: the CPUs the job may use now. CPU 7 is left out only when another CPU remains.
+BuildPolicy ChooseBuildPolicy(bool gameRunning, const std::vector<int>& allowed);
+/// A game (a process named kartframe) runs; KARTFRAME_MODS_GAME_RUNNING=0/1 says so instead (tests).
+bool GameRunning();
+/// In the build's own process before setup.sh starts: the priority and CPUs, and a line for build.log that says
+/// what was chosen (and whether SCHED_IDLE was refused, nice 19 then).
+std::string ApplyBuildPolicy(const BuildPolicy& policy);
+
 /// The work of install/add/update/remove; 0 done, 1 failed (mods/<id>/error written).
 int RunJob(const std::string& action, const std::string& id, const std::string& edition, const std::string& file);
 

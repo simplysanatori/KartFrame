@@ -16,7 +16,10 @@
 #include <set>
 #include <sstream>
 
+#include <dirent.h>
 #include <fcntl.h>
+#include <sched.h>
+#include <sys/resource.h>
 #include <signal.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
@@ -145,8 +148,10 @@ uint64_t ProcStart(long pid) {
 }
 
 // fork + exec, the child's output in log (appended when append). The exit status, -1 on a signal.
+// before: run in the child once its output is the log, just before the exec.
 int RunProcess(const std::vector<std::string>& argv, const fs::path& log, bool append,
-               const std::vector<std::pair<std::string, std::string>>& env = {}) {
+               const std::vector<std::pair<std::string, std::string>>& env = {},
+               const std::function<void()>& before = {}) {
     std::fflush(nullptr);
     const pid_t pid = fork();
     if (pid < 0) throw ModError("Could not start a helper program.");
@@ -161,6 +166,7 @@ int RunProcess(const std::vector<std::string>& argv, const fs::path& log, bool a
             }
         }
         for (const auto& [k, v] : env) setenv(k.c_str(), v.c_str(), 1);
+        if (before) before();
         std::vector<char*> args;
         for (const auto& a : argv) args.push_back(const_cast<char*>(a.c_str()));
         args.push_back(nullptr);
@@ -945,12 +951,43 @@ CodeInfo Verify(const std::string& id, const Edition& edition, const fs::path& s
     return code;
 }
 
+std::vector<int> AllowedCpus() {
+    std::vector<int> cpus;
+    cpu_set_t set;
+    CPU_ZERO(&set);
+    if (sched_getaffinity(0, sizeof(set), &set) != 0) return cpus;
+    for (int c = 0; c < CPU_SETSIZE; ++c)
+        if (CPU_ISSET(c, &set)) cpus.push_back(c);
+    return cpus;
+}
+
+std::string CpuList(const std::vector<int>& cpus) {
+    std::string out;
+    for (size_t i = 0; i < cpus.size();) {
+        size_t j = i;
+        while (j + 1 < cpus.size() && cpus[j + 1] == cpus[j] + 1) ++j;
+        if (!out.empty()) out += ",";
+        out += std::to_string(cpus[i]) + (j > i ? "-" + std::to_string(cpus[j]) : "");
+        i = j + 1;
+    }
+    return out;
+}
+
 // frame/setup.sh --profile: translate and compile; it keeps the progress file current.
 void Build(const std::string& id) {
     Progress(id, 38, "translate", "Translating");
     const Paths paths = CurrentPaths();
+    const BuildPolicy policy = ChooseBuildPolicy(GameRunning(), AllowedCpus());
+    std::vector<std::pair<std::string, std::string>> env{{"KARTFRAME_HOME", paths.home.string()},
+                                                         {"KARTFRAME_PROGRESS", (paths.mods / id / "progress").string()}};
+    if (policy.threads > 0) env.emplace_back("KARTFRAME_THREADS", std::to_string(policy.threads));
+    if (policy.jobs > 0) env.emplace_back("KARTFRAME_JOBS", std::to_string(policy.jobs));
     const int rc = RunProcess({"nice", "-n", "5", "bash", paths.setup.string(), "--profile", id}, paths.mods / id / "build.log", false,
-                              {{"KARTFRAME_HOME", paths.home.string()}, {"KARTFRAME_PROGRESS", (paths.mods / id / "progress").string()}});
+                              env, [&policy] {
+                                  const std::string line = ApplyBuildPolicy(policy);
+                                  std::fprintf(stdout, "%s\n", line.c_str());
+                                  std::fflush(stdout);
+                              });
     if (rc != 0) throw BuildFailed("setup.sh --profile exited " + std::to_string(rc));
 }
 
@@ -991,6 +1028,63 @@ Json RunningJob(const std::string& id) {
     if (start == 0) return {};
     if (job["start"].IsNumber() && static_cast<uint64_t>(job["start"].AsInt()) != start) return {}; // the pid was reused
     return job;
+}
+
+BuildPolicy ChooseBuildPolicy(bool gameRunning, const std::vector<int>& allowed) {
+    BuildPolicy policy;
+    policy.gameRunning = gameRunning;
+    if (!gameRunning) return policy;
+    constexpr int kGameCore = 7;
+    for (int c : allowed)
+        if (c != kGameCore) policy.cpus.push_back(c);
+    if (policy.cpus.empty() || policy.cpus.size() == allowed.size()) policy.cpus.clear(); // nothing to leave out
+    policy.threads = 2;
+    policy.jobs = 1;
+    return policy;
+}
+
+bool GameRunning() {
+    const std::string forced = Env("KARTFRAME_MODS_GAME_RUNNING");
+    if (!forced.empty()) return forced != "0";
+    DIR* proc = opendir("/proc");
+    if (!proc) return false;
+    bool running = false;
+    while (dirent* e = readdir(proc)) {
+        if (!std::isdigit(static_cast<unsigned char>(e->d_name[0]))) continue;
+        std::ifstream comm(std::string("/proc/") + e->d_name + "/comm");
+        std::string name;
+        if (std::getline(comm, name) && name == "kartframe") {
+            running = true;
+            break;
+        }
+    }
+    closedir(proc);
+    return running;
+}
+
+std::string ApplyBuildPolicy(const BuildPolicy& policy) {
+    if (!policy.gameRunning) return "[mods] the game is not running: the build's priority, CPUs and parallelism as setup.sh chooses";
+    std::string line = "[mods] the game is running: the build at ";
+    sched_param param{};
+    param.sched_priority = 0;
+    if (sched_setscheduler(0, SCHED_IDLE, &param) == 0) {
+        line += "idle priority (SCHED_IDLE)";
+    } else {
+        const int err = errno;
+        setpriority(PRIO_PROCESS, 0, 19);
+        line += std::string("nice 19 (SCHED_IDLE refused: ") + std::strerror(err) + ")";
+    }
+    if (!policy.cpus.empty()) {
+        cpu_set_t set;
+        CPU_ZERO(&set);
+        for (int c : policy.cpus) CPU_SET(c, &set);
+        line += sched_setaffinity(0, sizeof(set), &set) == 0 ? ", CPUs " + CpuList(policy.cpus)
+                                                             : ", CPUs unchanged (" + std::string(std::strerror(errno)) + ")";
+    } else {
+        line += ", CPUs unchanged";
+    }
+    line += ", " + std::to_string(policy.threads) + " translator threads, " + std::to_string(policy.jobs) + " compile job";
+    return line;
 }
 
 int RunJob(const std::string& action, const std::string& id, const std::string& editionArg, const std::string& sourceFile) {
