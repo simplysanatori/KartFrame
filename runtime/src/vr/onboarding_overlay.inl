@@ -226,6 +226,17 @@ bool MarioKartPaused() {
         return probe.gpr[3]!=0;
     } catch (const Memory::AccessViolation&) { return false; }
 }
+// The race's stage (RaceManager, 0x809BD730, +0x28 as mkw_vr_first_person.cpp reads it): 0 the intro,
+// 1 the countdown, 2 racing, 3 the local players finished, 4 everyone did; -1 outside a race.
+int MarioKartRaceStage() {
+    uint32_t info=0, stage=0;
+    if(!Memory::TryRead32(0x809BD730u,info) || info==0 || !Memory::TryRead32(info+0x28,stage) || stage>4) return -1;
+    return static_cast<int>(stage);
+}
+const char* RaceStageName(int stage) {
+    static const char* names[]{"intro","countdown","racing","finished","everyone finished"};
+    return stage>=0 && stage<=4 ? names[stage] : "none";
+}
 // Online: the game is logged in to Wi-Fi Connection (DWC_GetState is not DWC_STATE_INIT), Retro WFC
 // included. The VR settings never pause a race then.
 bool MarioKartOnline() {
@@ -262,11 +273,23 @@ void UpdateIntroduction() {
         s_racePausedLogged=racePaused;
         RT_LOG(RT_TAG_RUNTIME) << "race pause: " << (racePaused ? "on" : "off") << std::endl;
     }
-    if(g_settingsPause.Update(settingsRace,settingsOpen,racePaused,ImGui::GetTime(),online)) {
+    // The stage in the log when it changes in a race: the game takes Start as a pause only while racing (a stage
+    // that cannot be read pauses as before).
+    const int raceStage=settingsPolicy.scene.mode==mkw::vr::VRSceneMode::Race ? MarioKartRaceStage() : -1;
+    static int s_raceStageLogged=-1;
+    if(raceStage!=s_raceStageLogged) {
+        s_raceStageLogged=raceStage;
+        if(raceStage>=0) RT_LOG(RT_TAG_RUNTIME) << "race stage: " << RaceStageName(raceStage) << std::endl;
+    }
+    const bool wasWaiting=g_settingsPause.waiting;
+    if(g_settingsPause.Update(settingsRace,settingsOpen,racePaused,ImGui::GetTime(),online,raceStage==2 || raceStage<0)) {
         mkw::vr::OpenXRRequestTutorialPause();
         RT_LOG(RT_TAG_RUNTIME) << "VR settings " << (settingsOpen ? "open: pausing the race (Start)" : "closed: resuming the race (Start)")
-                               << " (attempt " << g_settingsPause.attempts << ")" << std::endl;
+                               << " (attempt " << g_settingsPause.attempts << ", " << RaceStageName(raceStage) << ")" << std::endl;
     }
+    if(g_settingsPause.waiting && !wasWaiting)
+        RT_LOG(RT_TAG_RUNTIME) << "VR settings open: no pause while the race is in its " << RaceStageName(raceStage)
+                               << " stage (the game ignores Start); pausing once racing" << std::endl;
     static bool s_onlineLogged=false;
     if(online!=s_onlineLogged) {
         s_onlineLogged=online;

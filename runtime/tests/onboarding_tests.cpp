@@ -55,6 +55,21 @@ int main() {
     check(settings.Update(true,true,false,0)&&settings.requested,"offline race: opening the settings pauses");
     check(!settings.Update(true,true,true,.1)&&settings.owned,"offline race: that pause is owned");
     check(settings.Update(true,false,true,.2),"offline race: closing resumes it");
+    // The game ignores Start in the countdown and after the finish: the panel waits, then pauses once racing.
+    settings={};requests=0;
+    for(int i=0;i<10;++i) requests+=settings.Update(true,true,false,i,false,false);
+    check(requests==0&&settings.waiting,"countdown: no Start is wasted while the race cannot be paused");
+    check(settings.Update(true,true,false,10,false,true)&&settings.attempts==1&&!settings.waiting,"racing: the open panel pauses at once");
+    check(!settings.Update(true,true,true,10.1,false,true)&&settings.owned,"racing: that pause is owned");
+    check(settings.Update(true,false,true,11,false,true),"closing resumes the pause taken after the countdown");
+    settings={};requests=0;
+    for(int i=0;i<3;++i) requests+=settings.Update(true,true,false,i,false,true);
+    check(requests==3,"racing: three tries");
+    for(int i=3;i<6;++i) requests+=settings.Update(true,true,false,i,false,false);
+    check(requests==3&&settings.waiting,"finished: no further Start presses on the results");
+    settings={};
+    check(!settings.Update(true,true,false,0,false,false)&&!settings.Update(true,false,false,1,false,false)&&!settings.owned,
+          "closing a panel that never paused presses nothing");
     std::cout<<(failures?"FAIL":"PASS")<<": onboarding\n";
     return failures?1:0;
 }

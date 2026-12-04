@@ -35,19 +35,24 @@ inline std::array<float,3> ControllerCalloutAnchor(const UiHandPose& hand,float 
 inline unsigned TutorialBit(bool cockpit) { return cockpit?2u:1u; }
 // Own only pauses requested by the VR settings, never an existing player pause. Online (the game is
 // logged in to Wi-Fi Connection) nothing is requested: the race goes on for everyone else.
+// pausable: the game takes Start as a pause now. It does not in the countdown, nor once the player has finished
+// (the results); Start pressed then is lost, so the panel waits (waiting) and pauses as soon as the
+// race can be paused, its three tries counted from then.
 class SettingsPauseFlow {
 public:
-    bool requested=false,owned=false,wasOpen=false;
+    bool requested=false,owned=false,wasOpen=false,waiting=false;
     unsigned attempts=0;
     double lastRequest=-1;
-    bool Update(bool race,bool open,bool paused,double now,bool online=false) {
+    bool Update(bool race,bool open,bool paused,double now,bool online=false,bool pausable=true) {
         if(!race || online) { *this={};return false; }
         if(open && !wasOpen) { requested=false;owned=false;attempts=0;lastRequest=-1; }
         if(paused && requested) owned=true;
         if(!open && wasOpen) { attempts=0;lastRequest=-1; }
         wasOpen=open;
+        waiting=false;
         if(open) {
             if(paused) return false;
+            if(!pausable) { waiting=true;attempts=0;lastRequest=-1;return false; }
         } else {
             if(!owned || !paused) { *this={};return false; }
         }
