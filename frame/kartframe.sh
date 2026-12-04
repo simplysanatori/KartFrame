@@ -492,10 +492,15 @@ rm -f "$SESSION/.start"
 if [ -f "$CRASH_PY" ]; then
     [ -n "$CRASH_WATCH_PID" ] && wait "$CRASH_WATCH_PID" 2> /dev/null
     crash_answer
-    RUN_LOG=$(ls -d "$STATE/Logs"/*_pid"$GAME_PID" 2> /dev/null | head -1)
-    python3 -I "$CRASH_PY" prepare --session "$SESSION" --status "$rc" --run-log "$RUN_LOG" --app "$HERE" \
-        --config "$STATE/Config.toml" --out "$CRASH_DIR"
-    case $? in 0 | 3) ;; *) log "crash-report.py prepare failed" ;; esac
+    # 75 is the game asking for a restart into another game (the Mods page), not a crash.
+    if [ "$rc" = 75 ]; then
+        log "exit 75 is a restart, not a crash: no crash report"
+    else
+        RUN_LOG=$(ls -d "$STATE/Logs"/*_pid"$GAME_PID" 2> /dev/null | head -1)
+        python3 -I "$CRASH_PY" prepare --session "$SESSION" --status "$rc" --run-log "$RUN_LOG" --app "$HERE" \
+            --config "$STATE/Config.toml" --out "$CRASH_DIR"
+        case $? in 0 | 3) ;; *) log "crash-report.py prepare failed" ;; esac
+    fi
 fi
 REPORT=${KARTFRAME_REPORT_PY:-$HERE/tools/session-report.py}
 if [ -f "$REPORT" ]; then

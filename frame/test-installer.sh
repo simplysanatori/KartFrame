@@ -275,10 +275,13 @@ echo 'nope/../x' > "$W/home/mods/selected"; run
 check "a choice that is not installed starts the base game" has "$KARTFRAME_HOME/sessions/latest/game.log" "args: --steamarg"
 check "and says so" has "$KARTFRAME_HOME/sessions/latest/launch.log" "is not installed; starting the base game"
 sleep 1
+cp "$REPO/frame/tools/crash-report.py" "$W/app/tools/"  # the restart below must not prepare a crash report
 echo deluxe-x > "$W/home/mods/selected"; touch "$W/home/restart-once"; run
 check "exit 75 restarts the wrapper" bash -c "grep -qs 'the game asked to restart' '$KARTFRAME_HOME'/sessions/2*/launch.log"
 check "the restart starts the new choice (base)" bash -c "! grep -q 'pack deluxe-x' '$KARTFRAME_HOME/sessions/latest/game.log'"
 check "restart ends with the game's status" test "$(cat "$W/rc")" = 0
+check "a restart is not a crash: no crash report" bash -c "grep -qs 'exit 75 is a restart, not a crash' '$KARTFRAME_HOME'/sessions/2*/launch.log && ! test -e '$KARTFRAME_HOME/crash-report/whats-sent.txt'"
+rm -f "$W/app/tools/crash-report.py"
 mkdir -p "$W/app/kit"; echo '{"fingerprint":"kitA"}' > "$W/app/kit/kit.json"; echo kitA > "$W/home/bin/kartframe.fingerprint"
 echo kitB > "$W/home/mods/deluxe-x/bin/kartframe.fingerprint"; echo deluxe-x > "$W/home/mods/selected"; sleep 1; run
 check "a pack built for another kit gives way to the base game" has "$KARTFRAME_HOME/sessions/latest/launch.log" "game choice deluxe-x: the game was built for another kit"
