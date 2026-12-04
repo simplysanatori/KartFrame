@@ -334,7 +334,11 @@ check or a run without eye tracking; KARTFRAME_FDM=0|1 launches without density 
 either); KARTFRAME_FOVEATION_PATH=vrs|fdm asks only for the shading rate attachment or only for density maps (default
 both, the attachment wins; Android: debug.wiicompiled.foveation_path 0 both, 1 vrs, 2 fdm, default 2); KARTFRAME_FDM_DRYRUN=1 builds and caches maps without a device that has them (desktop, mock: never bound, ready
 counted after one frame; =2 does the same with the moved maps below); KARTFRAME_FDM_OFFSET=0 keeps the cached maps on a
-GPU that can move maps; KARTFRAME_FDM_LAYER=0 turns Valve's FDM injection layer off for an A/B. xrmock:
+GPU that can move maps; KARTFRAME_FDM_LAYER=0 turns Valve's FDM injection layer off for an A/B. KARTFRAME_VRS_LOD=0
+turns off the coarse-fragment mip compensation (OPENXR.md, Coarse fragments and mip levels), =all puts it on every
+sample; KARTFRAME_VRS_DEBUG_RATES=<left>,<right> (rate indexes 0-4) shades each eye's whole image at one rate while
+foveated (still only with a gaze and a level on). With xrmock's MOCK_XR_IPD=0 MOCK_XR_FOV=sym both eyes show one frame,
+so `KARTFRAME_VRS_DEBUG_RATES=0,4` compares full rate with 4x4 pixel for pixel. xrmock:
 MOCK_XR_GAZE=<yaw>,<pitch>[,<sweep deg>,<period s>] gives a tracked gaze pose (sweeping left and right) and reports eye
 gaze supported (MOCK_XR_GAZE_UNSUPPORTED=1: not supported, gaze still there; the row then waits for "first valid eye gaze",
 looked for while Off too). Log lines: "OpenXR eye gaze interaction enabled; the system reports eye gaze ...", "OpenXR foveation:
@@ -344,7 +348,8 @@ ready delay, eyes foveated vs split, left eye gaze texel). Tests: `foveation_tes
 `mkw_foveation_gaze_tests` (gaze to tangents, KARTFRAME_GAZE, the filter), `mkw_vr_config_tests` (keys, migration),
 `foveation_tests` FoveationRates (the rate bytes per gaze, size and level, on the Frame's asymmetric eye too) and
 `mkw_vrs_attachment_tests` (GPU: Dawn's attachment on a real device, each rate band read back from a hash-coloured
-draw, High's rings, two rate sets in a row without a CPU wait, unbinding; skips without the feature).
+draw, High's rings, two rate sets in a row without a CPU wait, the mip level a coarse band samples with and without
+the compensation, unbinding; skips without the feature).
 Mock run: `MOCK_XR_GAZE=5,5,15,4 KARTFRAME_FDM_DRYRUN=1` with a race started; the cache settles at 0 made, all reused.
 The desktop's NVIDIA has no VK_EXT_fragment_density_map, so binding, the image and GPU time are headset only.
 Map memory: Turnip reads a map on the CPU when the eye pass ends, through the pointer it took when the map's memory was

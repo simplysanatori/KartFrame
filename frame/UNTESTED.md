@@ -41,6 +41,10 @@ What is left:
   following it down and up; GPU time is not measured in a like-for-like race (the mock's demo race changes course every
   run). In the headset: "Shading rate attachment: enabled, 8x8", "passes with the rates" counting up; GPU time per level at
   0.80x and 1.00x eye resolution; no shimmer at the ring edges.
+- The coarse-fragment mip compensation (lane/vrs-water): checked in the mock on the NVIDIA (water seam gone at forced
+  4x4) and by `mkw_vrs_attachment_tests` there. On the Frame: that test's "with the compensation samples level 0"
+  lines in sysmem; in the headset, Peach Beach at High: no seam or colour step on the water where the rings are,
+  `KARTFRAME_VRS_LOD=0` to see the old one; no new shimmer in the outer ring; GPU time against before.
 - Eye-tracked foveated rendering with density maps (`KARTFRAME_FOVEATION_PATH=fdm`, the Quest's path): mock and dry run
   only. In the headset: the log says "the system reports eye gaze supported", "Fragment density maps: enabled",
   and "gaze valid" near 100 %; the sharp area follows the eyes with no visible lag (watch the ready delay in the

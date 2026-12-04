@@ -71,6 +71,7 @@
 //                             a compositor grid that matches the mock's
 //   MOCK_XR_LEAD=<refreshes>  predictedDisplayTime this many refreshes after xrWaitFrame's wake-up
 //                             (default 3: SteamVR's lead on the Frame was 25 to 27 ms at 120 Hz)
+//   MOCK_XR_IPD=<mm>          distance between the eyes (64); 0 with MOCK_XR_FOV=sym: both eyes see one image
 //   MOCK_XR_FOV=<l>,<r>,<u>,<d>  the left eye's field of view in degrees (the right eye mirrors it);
 //                             default the Frame's own, per eye (left -59.08,50.39,49.47,-60.00, right
 //                             -50.29,59.16,49.88,-59.55), "sym" the old symmetric +-48.1
@@ -1778,8 +1779,11 @@ static XrResult XRAPI_CALL mLocateViews(XrSession s, const XrViewLocateInfo* li,
     XrPosef head;
     headPose(li->displayTime, &yaw, &head);
     float c = cosf(yaw), sn = sinf(yaw);
+    // MOCK_XR_IPD=<mm> (64): 0 puts both eyes in one place, so with MOCK_XR_FOV=sym they see the same image.
+    static float halfIpd = -1.0f;
+    if (halfIpd < 0.0f) halfIpd = getenv("MOCK_XR_IPD") ? 0.0005f * (float)atof(getenv("MOCK_XR_IPD")) : 0.032f;
     for (uint32_t e = 0; e < 2 && e < cap; e++) {
-        float x = e ? 0.032f : -0.032f;
+        float x = e ? halfIpd : -halfIpd;
         v[e].pose.orientation = head.orientation;
         v[e].pose.position = (XrVector3f){x * c, head.position.y, -x * sn};
         const float rad = 3.14159265f / 180.0f;

@@ -903,6 +903,24 @@ struct FoveationLog {
 };
 FoveationLog g_foveationLog;
 
+// KARTFRAME_VRS_DEBUG_RATES=<left>,<right> (desktop tests only): with a gaze and a level on, each eye's whole
+// image at one rate (the menu's rate indexes: 0 = 1x1, 2 = 2x2, 4 = 4x4) instead of the rings. With the mock's
+// eyes in one place (MOCK_XR_IPD=0, MOCK_XR_FOV=sym) the two eyes show the same frame at two rates.
+int vrs_debug_rate(uint32_t eyeIndex) noexcept {
+  static const std::array<int, 2> rates = [] {
+    std::array<int, 2> out{-1, -1};
+    const char* env = std::getenv("KARTFRAME_VRS_DEBUG_RATES");
+    int left = 0;
+    int right = 0;
+    if (env != nullptr && std::sscanf(env, "%d,%d", &left, &right) == 2) {
+      out = {std::clamp(left, 0, static_cast<int>(gfx::foveation::kMaxRateIndex)),
+             std::clamp(right, 0, static_cast<int>(gfx::foveation::kMaxRateIndex))};
+    }
+    return out;
+  }();
+  return eyeIndex < rates.size() ? rates[eyeIndex] : -1;
+}
+
 // The view an immersive eye's passes render through while foveated, or none (full rate). The rings sit
 // around the eye's gaze texel; each map is immutable, so a gaze in a new texel gets a new map from the
 // eye's cache, and the previous map stays bound until the new one is ready. Without a gaze (or with it
@@ -958,6 +976,9 @@ wgpu::TextureView foveated_eye_view(uint32_t eyeIndex, const AuroraStereoFrame& 
     if (!target.ratesBound || !(key == target.rateKey)) {
       static thread_local gfx::foveation::Rates rates;
       gfx::foveation::build_rates(key, rates);
+      if (const int forced = vrs_debug_rate(eyeIndex); forced >= 0) {
+        std::fill(rates.bytes.begin(), rates.bytes.end(), gfx::foveation::rate_byte(static_cast<uint32_t>(forced)));
+      }
       ++g_foveationLog.rateUploads;
       if (!webgpu::vrs::set_rates(target.foveatedView, rates.width, rates.height, rates.bytes.data())) {
         if (g_foveationLog.bindFailures++ == 0) {
