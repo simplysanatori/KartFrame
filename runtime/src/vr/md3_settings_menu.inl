@@ -785,10 +785,10 @@ Md3Tab Md3DisplayTab() {
                                        uint32_t RuntimeConfigFile::VrFoveationRings::*field) {
                 return Md3Segmented(label, usable ? tooltip : reason,
                                     {kVrFoveationRateLabels.begin(), kVrFoveationRateLabels.end()},
-                                    [field] { return static_cast<int>(RuntimeConfigFile::VrFoveationRingsNow().*field); },
+                                    [field] { return RuntimeConfigFile::VrFoveationChoiceForRate(RuntimeConfigFile::VrFoveationRingsNow().*field); },
                                     [field](int i) {
                                         auto rings = RuntimeConfigFile::VrFoveationRingsNow();
-                                        rings.*field = static_cast<uint32_t>(i);
+                                        rings.*field = RuntimeConfigFile::VrFoveationRateForChoice(i);
                                         ApplyVrFoveationRings(rings);
                                     },
                                     usable);
@@ -801,12 +801,7 @@ Md3Tab Md3DisplayTab() {
                                 static_cast<float>(RuntimeConfigFile::kVrFoveationMiddleRadiusMin),
                                 static_cast<float>(RuntimeConfigFile::kVrFoveationMiddleRadiusMax),
                                 &RuntimeConfigFile::VrFoveationRings::middleRadius));
-#if defined(__linux__) && defined(__aarch64__) && !defined(__ANDROID__)
-            const char* rateTip = "Lower saves more GPU time. The Frame has no 1/8: it shades as 1/4.";
-#else
-            const char* rateTip = "Lower saves more GPU time.";
-#endif
-            rows.push_back(rate("Middle ring resolution", rateTip,
+            rows.push_back(rate("Middle ring resolution", "Lower saves more GPU time.",
                                 &RuntimeConfigFile::VrFoveationRings::middleRate));
             rows.push_back(rate("Outer ring resolution", "1/16 is the fastest.",
                                 &RuntimeConfigFile::VrFoveationRings::outerRate));

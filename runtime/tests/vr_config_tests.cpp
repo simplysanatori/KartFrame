@@ -61,6 +61,34 @@ int main() {
         Require(!Parse("[vr]\nfoveation = \"" + std::string(level) + "\"\n").vrFoveatedRendering.has_value());
 #endif
     }
+    // The ring resolution choices. Other builds: Full, 1/2, 1/4, 1/8, 1/16 are rates 0 to 4.
+    Require(C::VrFoveationRateChoiceCount(false) == 5);
+    for (int i = 0; i < 5; ++i) {
+        Require(C::VrFoveationRateForChoice(i, false) == static_cast<uint32_t>(i));
+        Require(C::VrFoveationChoiceForRate(static_cast<uint32_t>(i), false) == i);
+    }
+    // The Frame: no 1/8 (its Turnip shades 2x4 as 2x2). Full, 1/2, 1/4, 1/16 write 0, 1, 2, 4, and a saved 3
+    // shows as the 1/4 choice, so nothing looks different; 3 is never written from the menu.
+    Require(C::VrFoveationRateChoiceCount(true) == 4);
+    constexpr uint32_t kFrameRates[] = {0, 1, 2, 4};
+    for (int i = 0; i < 4; ++i) {
+        Require(C::VrFoveationRateForChoice(i, true) == kFrameRates[i]);
+        Require(C::VrFoveationChoiceForRate(kFrameRates[i], true) == i);
+    }
+    Require(C::VrFoveationChoiceForRate(3, true) == 2);
+    Require(C::VrFoveationRateForChoice(C::VrFoveationChoiceForRate(3, true), true) == 2);
+    Require(C::VrFoveationChoiceForRate(9, true) == 3 && C::VrFoveationChoiceForRate(9, false) == 4);
+    // A file with rate 3 loads as 3 (the renderer shades it 2x2 on the Frame) and the menu shows it as 1/4.
+    {
+        const auto config = Parse("[vr]\nfoveation_middle_rate = 3\nfoveation_outer_rate = 3\n");
+        Require(config.vrFoveationMiddleRate == 3u && config.vrFoveationOuterRate == 3u);
+        Require(C::VrFoveationChoiceForRate(*config.vrFoveationMiddleRate, true) == 2);
+    }
+#if defined(__linux__) && defined(__aarch64__) && !defined(__ANDROID__)
+    Require(C::kVrFoveationNoEighthRate && C::VrFoveationRateChoiceCount() == 4);
+#else
+    Require(!C::kVrFoveationNoEighthRate && C::VrFoveationRateChoiceCount() == 5);
+#endif
     // The new key wins over the old one; unknown values are ignored.
     Require(Parse("[vr]\nfoveation = \"off\"\nfoveated_rendering = \"high\"\n").vrFoveatedRendering == "high");
 #if defined(__ANDROID__)

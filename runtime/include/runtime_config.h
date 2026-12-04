@@ -377,6 +377,27 @@ inline constexpr VrFoveationRings VrFoveationPreset(uint32_t level) {
     }
 }
 
+// The menu's ring resolution choices. The Frame's Turnip has no 2x4 fragment and shades rate 3 (1/8) as 2x2,
+// so the Frame build leaves 1/8 out: Full, 1/2, 1/4 and 1/16 for rates 0, 1, 2 and 4, and a saved 3 shows as
+// 1/4, which is how it already shades. The file keeps its 3 until a choice is picked.
+#if defined(__linux__) && defined(__aarch64__) && !defined(__ANDROID__)
+inline constexpr bool kVrFoveationNoEighthRate = true;
+#else
+inline constexpr bool kVrFoveationNoEighthRate = false;
+#endif
+inline constexpr int VrFoveationRateChoiceCount(bool noEighth = kVrFoveationNoEighthRate) {
+    return noEighth ? 4 : static_cast<int>(kVrFoveationRateMax) + 1;
+}
+inline constexpr uint32_t VrFoveationRateForChoice(int choice, bool noEighth = kVrFoveationNoEighthRate) {
+    const uint32_t c = choice < 0 ? 0u : std::min(static_cast<uint32_t>(choice), kVrFoveationRateMax);
+    return noEighth && c >= 3 ? kVrFoveationRateMax : c;
+}
+inline constexpr int VrFoveationChoiceForRate(uint32_t rate, bool noEighth = kVrFoveationNoEighthRate) {
+    const uint32_t r = std::min(rate, kVrFoveationRateMax);
+    if (!noEighth) return static_cast<int>(r);
+    return r == 3 ? 2 : r == 4 ? 3 : static_cast<int>(r);
+}
+
 // What the desktop window shows while the headset is running: "normal" leaves
 // the ordinary desktop view alone, "both", "left" and "right" mirror the
 // headset's eyes, and "none" blacks the window out. Matches
