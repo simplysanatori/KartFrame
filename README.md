@@ -35,11 +35,11 @@ Based on heurazy's [Wiicompiled VR PLUS](https://github.com/heurazy/Wiicompiled_
    cd KartFrame
    ```
 
-2. Download `kartframe-1.0.1-linux-arm64.tar.gz` and its `.sha256` from [Releases](https://github.com/simplysanatori/KartFrame/releases). Check and install it:
+2. Download `kartframe-1.1.0-linux-arm64.tar.gz` and its `.sha256` from [Releases](https://github.com/simplysanatori/KartFrame/releases). Check and install it:
 
    ```sh
-   (cd ~/Downloads && sha256sum -c kartframe-1.0.1-linux-arm64.tar.gz.sha256)
-   frame/install.sh ~/Downloads/kartframe-1.0.1-linux-arm64.tar.gz
+   (cd ~/Downloads && sha256sum -c kartframe-1.1.0-linux-arm64.tar.gz.sha256)
+   frame/install.sh ~/Downloads/kartframe-1.1.0-linux-arm64.tar.gz
    ```
 
 3. Build the game from your disc (about 6 minutes):
