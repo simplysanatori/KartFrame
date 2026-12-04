@@ -30,7 +30,8 @@ inline constexpr uint32_t kMaxRateIndex = 4;
 // radius 100 % reaches half the image's width across and half its height up and down. Inside the inner
 // ring every pixel is shaded; between the rings at middleRate; beyond the middle ring at outerRate.
 // Rates: 0 = 1x1 (full), 1 = 1x2 (1/2), 2 = 2x2 (1/4), 3 = 2x4 (1/8), 4 = 4x4 (1/16), as fragment width x
-// height in pixels.
+// height in pixels. The Frame's Turnip has no 2x4 for the shading rate attachment and shades rate 3 as 2x2
+// (Vulkan clamps a size the device lacks to a smaller one it has; mkw_vrs_attachment_tests on the Frame).
 struct Params {
   uint32_t level = 0;
   uint32_t innerPct = 40;
@@ -271,7 +272,7 @@ inline void build_offset_map(const MapKey& key, Map& map) {
 
 // The shading rate attachment (VK_KHR_fragment_shading_rate, webgpu/vrs.hpp): one byte per rate texel,
 // log2(fragment width) << 2 | log2(fragment height), so the menu's rates 1x1, 1x2, 2x2, 2x4 and 4x4 are
-// 0, 1, 5, 6 and 10 (Azahar VR's RateByte).
+// 0, 1, 5, 6 and 10 (Azahar VR's RateByte). 6 shades 2x2 on the Frame's Turnip, which has no 2x4.
 inline constexpr uint8_t rate_byte(uint32_t rate) noexcept {
   switch (rate) {
   case 0:

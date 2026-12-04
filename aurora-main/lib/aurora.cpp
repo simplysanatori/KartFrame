@@ -4371,7 +4371,7 @@ void aurora_set_stereo_foveation(const AuroraStereoFoveation* params) {
   if (logged.exchange(packed, std::memory_order_relaxed) == packed) return;
   const fov::Params p = fov::unpack(packed);
   static constexpr std::array<const char*, fov::kLevelCount> kLevels{"off", "low", "medium", "high"};
-  static constexpr std::array<const char*, fov::kMaxRateIndex + 1> kRates{"1x1", "1x2", "2x2", "2x4", "4x4"};
+  static constexpr std::array<const char*, fov::kMaxRateIndex + 1> kRates{"1x1", "1x2", "2x2", "2x4 (2x2 on the Frame)", "4x4"};
   aurora::Log.info("Foveation {}: inner ring {}%, middle ring {}% at {}, beyond at {}", kLevels[p.level], p.innerPct,
                    p.middlePct, kRates[p.middleRate], kRates[p.outerRate]);
 }

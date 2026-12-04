@@ -750,7 +750,8 @@ half its height up and down:
 
 Choosing a level writes its four ring keys (`foveation_inner_radius` 10 to 80, `foveation_middle_radius`
 20 to 100, `foveation_middle_rate` and `foveation_outer_rate` 0 to 4 for full, 1/2, 1/4, 1/8 (2x4) and
-1/16); the Display tab shows them under the level while it is on and they can be changed there or in
+1/16; the Frame's GPU has no 2x4 fragment for the shading rate attachment and shades 1/8 as 1/4, 2x2, so
+its menu shows that choice as 1/4); the Display tab shows them under the level while it is on and they can be changed there or in
 `Config.toml`. A key that is absent takes the level's value. The old `[vr] foveation` key (fixed,
 Quest only) is read as the same level when `foveated_rendering` is absent, so a file that said
 `foveation = "off"` stays off until the level is changed.

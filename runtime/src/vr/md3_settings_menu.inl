@@ -801,7 +801,12 @@ Md3Tab Md3DisplayTab() {
                                 static_cast<float>(RuntimeConfigFile::kVrFoveationMiddleRadiusMin),
                                 static_cast<float>(RuntimeConfigFile::kVrFoveationMiddleRadiusMax),
                                 &RuntimeConfigFile::VrFoveationRings::middleRadius));
-            rows.push_back(rate("Middle ring resolution", "Lower saves more GPU time.",
+#if defined(__linux__) && defined(__aarch64__) && !defined(__ANDROID__)
+            const char* rateTip = "Lower saves more GPU time. The Frame has no 1/8: it shades as 1/4.";
+#else
+            const char* rateTip = "Lower saves more GPU time.";
+#endif
+            rows.push_back(rate("Middle ring resolution", rateTip,
                                 &RuntimeConfigFile::VrFoveationRings::middleRate));
             rows.push_back(rate("Outer ring resolution", "1/16 is the fastest.",
                                 &RuntimeConfigFile::VrFoveationRings::outerRate));
