@@ -353,6 +353,48 @@ sleep 1
 echo kitA > "$W/home/bin/kartframe.fingerprint"; run
 check "matching kit starts" test "$(cat "$W/rc")" = 0
 sleep 1
+# After an app update (a new kit): with the app's setup.sh the wrapper brings the game over before it starts.
+# A stand-in setup.sh: update/--profile write the kit's fingerprint (unless SETUP_FAILS), plan prints $W/plan.
+cat > "$W/app/setup.sh" << SH
+echo "setup.sh \$* LD=\${LD_LIBRARY_PATH:-}" >> "$W/setup-calls.log"
+[ -f "$W/setup-fails" ] && exit 1
+case \$1 in
+    update) echo kitA > "\$KARTFRAME_HOME/bin/kartframe.fingerprint" ;;
+    --profile) echo kitA > "\$KARTFRAME_HOME/mods/\$2/bin/kartframe.fingerprint" ;;
+    plan) cat "$W/plan" ;;
+    commit) d=\$KARTFRAME_HOME/bin; [ "\${2:-}" = --profile ] && d=\$KARTFRAME_HOME/mods/\$3/bin; rm -rf "\$d"; mv "\$d.next" "\$d" ;;
+esac
+SH
+mkdir -p "$W/app/kit/bin"
+printf '#!/bin/bash\necho "helper: $* running=${KARTFRAME_MODS_GAME_RUNNING:-}" >> "$KARTFRAME_HOME/helper-calls.log"\n' > "$W/app/kit/bin/kartframe-mods"
+chmod +x "$W/app/kit/bin/kartframe-mods"
+sc() { grep -c "^setup.sh $1" "$W/setup-calls.log" 2> /dev/null; }
+echo kitB > "$W/home/bin/kartframe.fingerprint"; run LD_LIBRARY_PATH=/steam-runtime/lib
+check "update: a stale base game is updated before it starts" bash -c "[ \$(cat '$W/rc') = 0 ] && grep -q 'base game updated for this kit' '$S/launch.log'"
+check "update: setup.sh update ran once, without the Steam runtime's library paths" bash -c "[ \$(grep -c '^setup.sh update LD=\$' '$W/setup-calls.log') = 1 ]"
+sleep 1
+touch "$W/setup-fails"; echo kitB > "$W/home/bin/kartframe.fingerprint"; run
+check "update: when the update fails, it still refuses (exit 78)" bash -c "[ \$(cat '$W/rc') = 78 ] && grep -q REFUSING '$S/launch.log'"
+rm -f "$W/setup-fails"; echo kitA > "$W/home/bin/kartframe.fingerprint"; sleep 1
+mkdir -p "$W/home/mods/deluxe-x/bin"
+printf '#!/bin/bash\nmkdir -p "$KARTFRAME_HOME/UserData/Logs/run1"; echo "pack deluxe-x $(cat "$(dirname "$0")/v" 2>/dev/null)" > "$KARTFRAME_HOME/UserData/Logs/run1/console.log"\n' > "$W/home/mods/deluxe-x/bin/kartframe"
+chmod +x "$W/home/mods/deluxe-x/bin/kartframe"; echo deluxe-x > "$W/home/mods/selected"
+echo kitB > "$W/home/mods/deluxe-x/bin/kartframe.fingerprint"; echo relink > "$W/plan"; : > "$W/setup-calls.log"; run
+check "update: a pack that needs a relink is relinked and started" bash -c "[ $(sc '--profile deluxe-x') = 1 ] && grep -q 'relinked deluxe-x' '$S/launch.log' && grep -q 'pack deluxe-x' '$S/game.log'"
+sleep 1
+echo kitB > "$W/home/mods/deluxe-x/bin/kartframe.fingerprint"; printf 'full the translated code read ppc_runtime.h\n' > "$W/plan"; : > "$W/setup-calls.log"; run
+sleep 1
+check "update: a pack that needs a full build gives way to the base game" bash -c "[ \$(cat '$W/rc') = 0 ] && [ $(sc '--profile') = 0 ] && ! grep -q 'pack deluxe-x' '$S/game.log' && grep -q 'starting the base game, its rebuild runs on the Mods page' '$S/launch.log'"
+check "update: and its rebuild starts as a Mods job, with the game's build policy" has "$KARTFRAME_HOME/helper-calls.log" "^helper: rebuild deluxe-x running=1$"
+echo "the build failed" > "$W/home/mods/deluxe-x/error"; : > "$KARTFRAME_HOME/helper-calls.log"; run; sleep 1
+check "update: not started again after a failed job" bash -c "! grep -q 'rebuild' '$KARTFRAME_HOME/helper-calls.log' && grep -q 'its last job failed' '$S/launch.log'"
+rm -f "$W/home/mods/deluxe-x/error"; sleep 1
+# a build that finished while its game ran waits in bin.next: setup.sh commit swaps it in at the start
+cp -a "$W/home/mods/deluxe-x/bin" "$W/home/mods/deluxe-x/bin.next"; echo kitA > "$W/home/mods/deluxe-x/bin.next/kartframe.fingerprint"
+echo new > "$W/home/mods/deluxe-x/bin.next/v"; : > "$W/home/mods/deluxe-x/bin.next/kartframe.build.txt"; : > "$W/setup-calls.log"; run
+check "bin.next: the waiting pack build takes over and starts" bash -c "[ $(sc 'commit --profile deluxe-x') = 1 ] && grep -q 'pack deluxe-x new' '$S/game.log' && grep -q 'was waiting: now in bin' '$S/launch.log'"
+rm -rf "$W/app/setup.sh" "$W/app/kit" "$W/home/mods" "$W/plan" "$W/setup-calls.log" "$KARTFRAME_HOME/helper-calls.log"
+sleep 1
 # not a library launch
 run SteamAppId=; check "no SteamAppId: settings skipped, game still runs" has "$KARTFRAME_HOME/sessions/latest/launch.log" "no SteamAppId"
 echo

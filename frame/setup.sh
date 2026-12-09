@@ -576,6 +576,22 @@ cmd_translate_pack() {
     step "pack translate done in $(elapsed "$t0"): $out"
 }
 
+# The translation depends on the translator, the game and what the translator reads of the kit
+# (translation_inputs_sha), and for a pack on its descriptor and Code.pul; never on the rest of the kit, so an
+# app update that leaves those alone keeps it.
+base_translate_key() {
+    printf '%s\n%s\n%s\n' "$(sha256_of "$(translator_bin)")" "$(sha256_of "$home/game/.complete")" \
+        "$(translation_inputs_sha "$(workspace_src)")" | sha256sum | awk '{print $1}'
+}
+pack_translate_key() {  # <descriptor>
+    printf '%s\n%s\n%s\n%s\n' "$(sha256_of "$(translator_bin)")" "$(sha256_of "$1")" "$(sha256_of "$home/game/.complete")" \
+        "$(translation_inputs_sha "$(workspace_src)")" | sha256sum | awk '{print $1}'
+}
+pack_translated() {  # <pack build dir> <descriptor>: its translation is current
+    [[ -f $1/translate.done && $(cat "$1/translate.done") == "$(pack_translate_key "$2")" &&
+       $(cat "$1/code_pul.sha256" 2>/dev/null) == "$(sha256_of "$(dirname "$2")/$(yaml_value "$2" code_pul)" 2>/dev/null)" ]]
+}
+
 cmd_pack() {
     [[ $# -ge 1 && $# -le 2 ]] || fail "usage: setup.sh --profile <id> [<descriptor>]"
     local id=$1 desc=${2:-$home/mods/$1/profile.yml} t0 kit fp
@@ -587,12 +603,8 @@ cmd_pack() {
     fp=$(verify_kit "$kit")
     t0=$(now)
     step "pack $id (kit ${fp:0:12})"
-    # The translation depends on the pack, the translator, the game and what the translator reads of the kit
-    # (translation_inputs_sha), never on the rest of the kit: an app update that leaves those alone keeps it.
-    local want; want=$(printf '%s\n%s\n%s\n%s\n' "$(sha256_of "$(translator_bin)")" "$(sha256_of "$desc")" "$(sha256_of "$home/game/.complete")" \
-        "$(translation_inputs_sha "$(workspace_src)")" | sha256sum | awk '{print $1}')
-    if [[ -f $out/translate.done && $(cat "$out/translate.done") == "$want" &&
-          $(cat "$out/code_pul.sha256" 2>/dev/null) == "$(sha256_of "$(dirname "$desc")/$(yaml_value "$desc" code_pul)" 2>/dev/null)" ]]; then
+    local want; want=$(pack_translate_key "$desc")
+    if pack_translated "$out" "$desc"; then
         step "translate: already done for this pack and translator"
     else
         rm -f "$out/translate.done"
@@ -644,10 +656,8 @@ cmd_status() {
 # cmd_base <force> <fp>: the base game's translation and build up to date with the installed kit (the base tree
 # locked by the caller). Translates again only when what the translator reads changed.
 cmd_base() {
-    local force=$1 fp=$2 tr key d
-    tr=$(translator_bin)
-    key=$(printf '%s\n%s\n%s\n' "$(sha256_of "$tr")" "$(sha256_of "$home/game/.complete")" "$(translation_inputs_sha "$(workspace_src)")" |
-          sha256sum | awk '{print $1}')
+    local force=$1 fp=$2 key d
+    key=$(base_translate_key)
     if [[ $force == 0 && -f $home/build/translate.done && $(cat "$home/build/translate.done") == "$key" ]]; then
         step "translate: already done for this translator and these runtime sources"
     else
@@ -688,7 +698,9 @@ cmd_update() {
 
 # cmd_plan [--profile <id>]: what the base game (or a pack) needs for the installed kit, one line:
 #   current       built for it (perhaps waiting in bin.next)
-#   relink        the translated code is kept: the translation (if the runtime's sources changed) and the link
+#   relink        the translated code is kept: the link and the few files that changed
+#   relink translate   the same, after the translation runs again (the runtime's sources changed; the
+#                 translator writes the same code, so the compiled code is still kept)
 #   full <why>    everything is compiled again
 #   none          not built
 cmd_plan() {
@@ -705,7 +717,9 @@ cmd_plan() {
     m=$(record_check "$out/kit-build" "$kit" "$fp" "$(compiler_id "$tc")")
     case $m in
         fresh) echo "full no compiled code" ;;
-        relink*) echo relink ;;
+        relink*)
+            if [[ -n $id ]]; then pack_translated "$out" "$home/mods/$id/profile.yml" && echo relink || echo "relink translate"
+            else [[ $(cat "$out/translate.done" 2>/dev/null) == "$(base_translate_key)" ]] && echo relink || echo "relink translate"; fi ;;
         *) echo "$m" ;;
     esac
 }
@@ -731,6 +745,13 @@ cmd_record() {
         dest=$home/bin; [[ $out == "$home/build" ]] || dest=$(dirname "$out")/bin
         if ! built_for "$dest" "$fp" || [[ -f $bld/building-for ]]; then step "record: $out was not built for this kit; skipped"; continue; fi
         if ! "$TC_NINJA" -C "$bld" -n 2>/dev/null | grep -q 'no work to do'; then step "record: $out has unfinished work; skipped"; continue; fi
+        # ninja's "no work" is blind to kit changes (every release pins the same mtimes), so a tree that an older
+        # setup.sh brought over from an earlier kit can hold PCHs and objects compiled against that kit's headers.
+        # Only a tree whose every object and PCH is newer than this kit's unpacking (kit.json's ctime, which the
+        # tarball does not pin) is known to be compiled against it; any other gets one full build.
+        if [[ -n $(find "$bld" -type f \( -name '*.o' -o -name '*.pch' \) ! -newermc "$kit/kit.json" -print -quit 2>/dev/null) ]]; then
+            step "record: $out has objects older than this kit; skipped"; continue
+        fi
         if (lock_tree "$out"; record_write "$bld" "$kit" "$out" "$fp" "$cid"); then
             n=$((n + 1)); step "record: $out recorded"
         else
@@ -757,7 +778,7 @@ cmd_refresh() {
         p=$(cmd_plan --profile "$id") || { rc=1; continue; }
         case $p in
             none|current) step "refresh: pack $id is built for this kit" ;;
-            relink) ( cmd_pack "$id" ) || { rc=1; step "refresh: pack $id was not updated"; } ;;
+            relink|"relink translate") ( cmd_pack "$id" ) || { rc=1; step "refresh: pack $id was not updated"; } ;;
             *)
                 if [[ $all == 1 ]]; then ( cmd_pack "$id" ) || { rc=1; step "refresh: pack $id was not updated"; }
                 else step "refresh: pack $id needs a full build (${p#full }); its Rebuild on the Mods page, or setup.sh --profile $id"; fi ;;

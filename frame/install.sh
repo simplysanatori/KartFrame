@@ -83,12 +83,23 @@ copy_build() {  # BUILD_DIR: the binary and the resources the game wants beside 
     done
     return 0
 }
+# An update replaces the kit the game and the packs were built for. Before it does, setup.sh record writes the
+# build record of any tree built before records existed (1.1.0 and older), with the old kit and toolchain, so the
+# update can relink them instead of compiling everything again (setup.sh refresh, below).
+record_old_kit() {
+    [ -f "$APP/kit/kit.json" ] && [ -x "$APP/toolchain/bin/clang++" ] && [ -f "$HERE/setup.sh" ] || return 0
+    ls -d "$KFHOME"/build/kit-build/obj "$KFHOME"/mods/*/build/kit-build/obj > /dev/null 2>&1 || return 0
+    echo "recording what the installed game was built from (setup.sh record)"
+    KARTFRAME_HOME=$KFHOME KARTFRAME_KIT=$APP/kit KARTFRAME_TOOLCHAIN=$APP/toolchain KARTFRAME_TRANSLATOR=$APP/translator/Translator.Cli \
+        bash "$HERE/setup.sh" record || echo "warning: setup.sh record failed; the update compiles everything again once"
+}
 if [ "$DEV" = 1 ]; then
     echo "dev install: copying the build in $BUILD to $KFHOME/bin (run again after a rebuild)"
     copy_build "$BUILD"
 elif [ -d "$SRC" ] && [ -f "$SRC/setup.sh" ] && [ -d "$SRC/kit" ]; then
     echo "installing the unpacked release in $SRC into $APP"
     if [ "$(readlink -f "$SRC")" != "$(readlink -f "$APP")" ]; then
+        record_old_kit
         for e in "$SRC"/*; do
             n=$(basename "$e")
             case $n in
@@ -105,6 +116,7 @@ else
     echo "installing $SRC into $APP"
     TOPS=$(tar -tzf "$SRC" | sed 's|^\./||; s|/.*||' | sort -u | wc -l)
     STRIP=0; [ "$TOPS" = 1 ] && [ -z "$(tar -tzf "$SRC" | sed 's|^\./||' | grep -m1 '^kartframe.sh$')" ] && STRIP=1
+    record_old_kit
     tar -xzf "$SRC" -C "$APP" --strip-components=$STRIP
 fi
 # Seed the game's Config.toml if there is none.
@@ -119,6 +131,15 @@ mkdir -p "$APP/mods"; cp "$HERE/mods/catalog.json" "$APP/mods/catalog.json"; rm 
 cp "$HERE/steam-cef.py" "$APP/tools/steam-cef.py"
 chmod +x "$APP/kartframe.sh" "$APP/tools/steam-cef.py"
 for f in collect-logs.sh uninstall.sh; do cp "$HERE/$f" "$APP/tools/$f" 2> /dev/null && chmod +x "$APP/tools/$f"; done
+
+# An update: the game (and the packs) built for the old kit are brought to the new one now, the cheap way where
+# they can (setup.sh refresh; a pack that needs a full build is left for the Mods page). Nothing to do on a first
+# install (no disc extracted yet) or when nothing changed. The launch wrapper does the same if this is cut short.
+if [ "$DEV" = 0 ] && [ -f "$APP/setup.sh" ] && [ -f "$APP/kit/kit.json" ] && [ -f "$KFHOME/game/.complete" ]; then
+    echo "bringing the installed game and mod packs to this version (setup.sh refresh)"
+    KARTFRAME_HOME=$KFHOME bash "$APP/setup.sh" refresh ||
+        echo "warning: setup.sh refresh did not finish; the next start of the game finishes it"
+fi
 
 # The Frame's own controller models, converted from this Frame's SteamVR (lane C's script, if present).
 if [ "$MODELS" = 1 ] && [ -f "$HERE/frame-controller-models.py" ]; then
