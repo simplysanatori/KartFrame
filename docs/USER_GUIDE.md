@@ -209,7 +209,17 @@ The game does not write to `~/.local/share/WiiCompiled`.
 
 ## Reporting a problem
 
-Open an [issue](https://github.com/simplysanatori/KartFrame/issues) with what you did, what you expected and what happened, and the output of:
+In the menu: **System** > **Troubleshooting** > **Report a problem**. It makes a report of this session and shows it before anything happens:
+
+- **See what's sent** shows the whole report, exactly as it would be sent.
+- **Send report** sends it to me through [Sentry](https://sentry.io), the same way as a crash report. It only sends when you choose it, and only that one report.
+- **Cancel** deletes it. Nothing is sent.
+
+The report holds this session's game log (the last 2,000 lines), the launch log, `Config.toml`, KartFrame's version, SteamOS's version and your graphics chip and driver. It's masked the same way as `collect-logs.sh` below. If sending fails, the report is kept: **Send report** tries again, now or the next time you open **Report a problem**. A build without a crash reporting address has no **Send report**; use `collect-logs.sh`.
+
+There's no text box in the headset, so say what happened in an issue as well if you can.
+
+Or open an [issue](https://github.com/simplysanatori/KartFrame/issues) with what you did, what you expected and what happened, and the output of:
 
 ```sh
 ~/Games/KartFrame/app/tools/collect-logs.sh

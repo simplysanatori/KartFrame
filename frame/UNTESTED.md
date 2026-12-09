@@ -135,6 +135,10 @@ What is left:
   (the question and its answer file) and `frame/test-wrapper-crash-report.sh` (crash, question, Send report and
   Don't send through kartframe.sh, to a Sentry stand-in on 127.0.0.1) pass, and a desktop mock run shows the question.
 - Sentry naming the functions from `frame/upload-symbols.sh` for a player's build (same build id as the owner's?).
+- Report a problem in the headset: the row, the page with the percentage, See what's sent scrolling through the
+  whole log, and Send report to the real Sentry project from the wrapper on the Frame. On the desktop
+  `mkw_problem_report_tests` and `frame/test-wrapper-problem-report.sh` pass (fake DSN on 127.0.0.1).
+- How long making the report takes on the Frame (`std::regex` over 2,000 lines): measured on the desktop only.
 
 ## Mods page
 
