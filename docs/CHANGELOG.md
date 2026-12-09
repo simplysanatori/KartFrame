@@ -10,8 +10,8 @@
 
 ### Controls
 
-- Share buttons: one Frame button can press several controls instead of swapping them. On the Controls tab, under Edit controls.
-- Fixed: a button set for two controls in Config.toml was taken off the second one.
+- Share buttons: one Frame button can press several controls instead of swapping them. On the Controls tab, under Edit controls. Requested by KiyoNetcat in [#2](https://github.com/simplysanatori/KartFrame/issues/2).
+- Fixed: a button set for two controls in Config.toml was taken off the second one. Reported by KiyoNetcat in [#2](https://github.com/simplysanatori/KartFrame/issues/2).
 
 ### Menu
 
