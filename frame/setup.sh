@@ -40,6 +40,7 @@
 #   KARTFRAME_THREADS     translator threads (default nproc)
 #   KARTFRAME_PROGRESS    file to keep "<percent> <stage> <text>" in while a pack builds (the Mods page reads it)
 #   KARTFRAME_PROGRESS_TEXT  the text of those lines instead of each step's own ("Updating for this version")
+#   KARTFRAME_PROGRESS_RANGE "<lo> <hi>": the part of the progress bar this run fills (default "0 100")
 #
 # After a kit update a build recompiles only what the update changed for it: see "what a kit update
 # recompiles" below (kit-build/compiled.record). A new build is installed through bin.next (the base game's
@@ -82,10 +83,14 @@ translation_inputs_sha() {
 }
 now() { date +%s.%N; }
 elapsed() { awk -v a="$1" -v b="$(now)" 'BEGIN{printf "%.1fs", b-a}'; }
-# progress <percent> <stage> <text...>: one line, replaced atomically, when KARTFRAME_PROGRESS is set.
+# progress <percent> <stage> <text...>: one line, replaced atomically, when KARTFRAME_PROGRESS is set. With
+# KARTFRAME_PROGRESS_RANGE="<lo> <hi>" the percent is mapped into that part of the bar (refresh shares one bar
+# out between the base game and the packs; the app updater gives refresh the end of its own bar).
+progress_range() { read -r PR_LO PR_HI <<< "${KARTFRAME_PROGRESS_RANGE:-0 100}"; PR_LO=${PR_LO:-0}; PR_HI=${PR_HI:-100}; }
 progress() {
     [[ -n ${KARTFRAME_PROGRESS:-} ]] || return 0
     local pct=$1 stage=$2; shift 2
+    progress_range; pct=$(( PR_LO + pct * (PR_HI - PR_LO) / 100 ))
     printf '%s %s %s\n' "$pct" "$stage" "$*" > "$KARTFRAME_PROGRESS.tmp" && mv -f "$KARTFRAME_PROGRESS.tmp" "$KARTFRAME_PROGRESS"
 }
 
@@ -440,10 +445,11 @@ cmd_build() {
     t1=$(now)
     # The compile is most of a pack build: 40-99 % of the Mods page's progress row.
     run_ninja() {
-        nice -n 5 "$tc/bin/ninja" -C "$bld" -j"$jobs" 2>&1 | tee "$bld/ninja.log" | awk -v pf="${KARTFRAME_PROGRESS:-}" -v label="$label" '
+        progress_range
+        nice -n 5 "$tc/bin/ninja" -C "$bld" -j"$jobs" 2>&1 | tee "$bld/ninja.log" | awk -v pf="${KARTFRAME_PROGRESS:-}" -v label="$label" -v lo="$PR_LO" -v hi="$PR_HI" '
             /^\[[0-9]+\/[0-9]+\]/ {
                 n++; split(substr($1, 2), f, "/"); sub(/\]$/, "", f[2])
-                if (pf != "" && f[2] > 0) { printf "%d compile %s · %s of %s\n", 40 + int(59 * f[1] / f[2]), label, f[1], f[2] > (pf ".tmp"); close(pf ".tmp"); system("mv -f \"" pf ".tmp\" \"" pf "\"") }
+                if (pf != "" && f[2] > 0) { printf "%d compile %s · %s of %s\n", lo + int((40 + int(59 * f[1] / f[2])) * (hi - lo) / 100), label, f[1], f[2] > (pf ".tmp"); close(pf ".tmp"); system("mv -f \"" pf ".tmp\" \"" pf "\"") }
                 if (n % 10 == 0 || /LINK|PCH/) print "[setup] " $1 " " $2 " " $3; fflush() ; next }
             { print }'
     }
@@ -662,6 +668,7 @@ cmd_base() {
         step "translate: already done for this translator and these runtime sources"
     else
         rm -f "$home/build/translate.done"
+        progress 2 translate "${KARTFRAME_PROGRESS_TEXT:-Translating the game}"
         cmd_translate "$home/game" "$home/build"
         printf '%s\n' "$key" > "$home/build/translate.done"
     fi
@@ -765,11 +772,12 @@ cmd_record() {
 # installed pack that needs only the relink. A pack that needs a full build is left for the Mods page (or the
 # wrapper, when it is chosen) unless --all is given. Safe while the game runs: new builds wait in bin.next.
 cmd_refresh() {
-    local all=0 rc=0 d id p
+    local all=0 rc=0 d id p n i lo hi
+    local -a work=()
     [[ ${1:-} == --all ]] && { all=1; shift; }
     [[ $# -eq 0 ]] || fail "usage: setup.sh refresh [--all]"
     if [[ -f $home/game/.complete ]] && [[ -x $home/bin/kartframe || -x $home/bin.next/kartframe ]]; then
-        ( cmd_update ) || { rc=1; step "refresh: the base game was not updated"; }
+        work+=(base)
     fi
     for d in "$home"/mods/*/; do
         id=$(basename "$d")
@@ -778,12 +786,25 @@ cmd_refresh() {
         p=$(cmd_plan --profile "$id") || { rc=1; continue; }
         case $p in
             none|current) step "refresh: pack $id is built for this kit" ;;
-            relink|"relink translate") ( cmd_pack "$id" ) || { rc=1; step "refresh: pack $id was not updated"; } ;;
+            relink|"relink translate") work+=("$id") ;;
             *)
-                if [[ $all == 1 ]]; then ( cmd_pack "$id" ) || { rc=1; step "refresh: pack $id was not updated"; }
+                if [[ $all == 1 ]]; then work+=("$id")
                 else step "refresh: pack $id needs a full build (${p#full }); its Rebuild on the Mods page, or setup.sh --profile $id"; fi ;;
         esac
     done
+    # Each tree fills its own equal part of the caller's progress range (the app updater's bar).
+    progress_range; lo=$PR_LO; hi=$PR_HI; n=${#work[@]}
+    for ((i = 0; i < n; i++)); do
+        id=${work[i]}
+        export KARTFRAME_PROGRESS_RANGE="$((lo + (hi - lo) * i / n)) $((lo + (hi - lo) * (i + 1) / n))"
+        if [[ $id == base ]]; then
+            ( cmd_update ) || { rc=1; step "refresh: the base game was not updated"; }
+        else
+            ( cmd_pack "$id" ) || { rc=1; step "refresh: pack $id was not updated"; }
+        fi
+    done
+    export KARTFRAME_PROGRESS_RANGE="$lo $hi"
+    progress 100 done "Ready"
     return $rc
 }
 

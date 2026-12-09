@@ -25,6 +25,11 @@
 #   KARTFRAME_STEAM_DIR=DIR  edit the shortcuts.vdf files of this (copied) Steam folder offline
 #                            instead of the live one: DIR/userdata/*/config/shortcuts.vdf, grid art
 #                            beside it. Used for dry runs; nothing of the real Steam is touched.
+#   KARTFRAME_ALLOW_OLDER=1  install a release older than the one installed (otherwise nothing changes)
+#
+# Safe while the game runs (the built-in updater runs it then): every file and folder of the program is
+# replaced by a rename, never written over, so the running game, its wrapper and a Mods job keep the files they
+# have open. kartframe.sh waits for $APP/.install.lock, which this holds while it copies.
 set -e
 HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$HERE/.." && pwd)
@@ -74,6 +79,47 @@ fi
 # it from the user's disc); --dev and a build-tree install copy the build's binary there.
 mkdir -p "$APP/tools" "$KFHOME/bin"
 : > "$KFHOME/portable.txt"
+
+# Never an older release over a newer one (an old FrameDrop zip, a stale tarball): a note, and nothing changes.
+release_version() {  # the VERSION of a release folder or tarball, empty when it has none
+    if [ -d "$1" ]; then head -n 1 "$1/VERSION" 2> /dev/null | tr -d '\r[:space:]'
+    elif [ -f "$1" ]; then tar -xzOf "$1" VERSION 2> /dev/null | head -n 1 | tr -d '\r[:space:]'; fi
+    return 0
+}
+if [ "$DEV" = 0 ] && [ -f "$APP/VERSION" ] && [ "${KARTFRAME_ALLOW_OLDER:-}" != 1 ]; then
+    HAVE=$(head -n 1 "$APP/VERSION" | tr -d '\r[:space:]'); NEW=$(release_version "$SRC")
+    if [ -n "$HAVE" ] && [ -n "$NEW" ] && [ "$HAVE" != "$NEW" ] && [ "$(printf '%s\n%s\n' "$HAVE" "$NEW" | sort -V | tail -n 1)" = "$HAVE" ]; then
+        echo "KartFrame $HAVE is installed in $APP and this release is $NEW, an older one: nothing changed."
+        echo "(KARTFRAME_ALLOW_OLDER=1 installs it anyway.)"
+        exit 0
+    fi
+fi
+
+# Held while the program's files are replaced; kartframe.sh waits for it before it starts anything.
+if command -v flock > /dev/null; then
+    exec {INSTALL_LOCK}> "$APP/.install.lock"
+    flock "$INSTALL_LOCK"
+fi
+# put SRC DEST: DEST replaced by a copy of SRC in one rename (a file the game or its wrapper has open keeps
+# its old contents). A folder goes through .NAME.new and .NAME.old beside it, so its swap is two renames.
+# link=1: the copy hard-links SRC's files when it can (kit, toolchain, translator: no second 250 MB copy).
+put() {
+    local src=$1 dest=$2 link=${3:-0} dir name
+    dir=$(dirname "$dest"); name=$(basename "$dest")
+    rm -rf "${dir:?}/.$name.new" "${dir:?}/.$name.old"
+    if [ "$link" = 1 ]; then
+        cp -al "$src" "$dir/.$name.new" 2> /dev/null || { rm -rf "${dir:?}/.$name.new"; cp -a "$src" "$dir/.$name.new"; }
+    else
+        cp -a "$src" "$dir/.$name.new"
+    fi
+    if [ -d "$dest" ] && [ ! -L "$dest" ]; then
+        mv -T "$dest" "$dir/.$name.old"
+        mv -T "$dir/.$name.new" "$dest"
+        rm -rf "${dir:?}/.$name.old"
+    else
+        mv -fT "$dir/.$name.new" "$dest"
+    fi
+}
 copy_build() {  # BUILD_DIR: the binary and the resources the game wants beside its executable
     local B=$1 r
     [ -x "$B/kartframe" ] || { echo "no kartframe in $B" >&2; exit 1; }
@@ -103,9 +149,8 @@ elif [ -d "$SRC" ] && [ -f "$SRC/setup.sh" ] && [ -d "$SRC/kit" ]; then
         for e in "$SRC"/*; do
             n=$(basename "$e")
             case $n in
-                kit | toolchain | translator)   # replaced as a whole; hard-linked when possible, so no second 250 MB copy
-                    rm -rf "${APP:?}/$n"; cp -al "$e" "$APP/$n" 2> /dev/null || { rm -rf "${APP:?}/$n"; cp -a "$e" "$APP/$n"; } ;;
-                *) cp -a "$e" "$APP/" ;;
+                kit | toolchain | translator) put "$e" "$APP/$n" 1 ;;   # hard-linked when possible
+                *) put "$e" "$APP/$n" ;;
             esac
         done
     fi
@@ -122,15 +167,16 @@ fi
 # Seed the game's Config.toml if there is none.
 mkdir -p "$KFHOME/UserData"
 [ -f "$KFHOME/UserData/Config.toml" ] || sed "s|@DVD_ROOT@|$KFHOME/game/DATA|" "$HERE/Config.frame.toml" > "$KFHOME/UserData/Config.toml"
-cp "$HERE/kartframe.sh" "$APP/kartframe.sh"
-cp "$HERE/Config.frame.toml" "$APP/Config.frame.toml"
-for t in vrtiming.py session-report.py crash-report.py; do cp "$HERE/tools/$t" "$APP/tools/$t"; done
-mkdir -p "$APP/mods"; cp "$HERE/mods/catalog.json" "$APP/mods/catalog.json"; rm -f "$APP/mods/kartframe_mods.py"   # the Mods page's list (its helper is in the kit)
+put "$HERE/kartframe.sh" "$APP/kartframe.sh"
+put "$HERE/Config.frame.toml" "$APP/Config.frame.toml"
+for t in vrtiming.py session-report.py crash-report.py; do put "$HERE/tools/$t" "$APP/tools/$t"; done
+mkdir -p "$APP/mods"; put "$HERE/mods/catalog.json" "$APP/mods/catalog.json"; rm -f "$APP/mods/kartframe_mods.py"   # the Mods page's list (its helper is in the kit)
 # A development install has no VERSION: crash reports name the commit it was built from instead.
 [ -f "$APP/VERSION" ] || git -C "$REPO" rev-parse --short HEAD > "$APP/tools/build-commit" 2> /dev/null || rm -f "$APP/tools/build-commit"
-cp "$HERE/steam-cef.py" "$APP/tools/steam-cef.py"
+put "$HERE/steam-cef.py" "$APP/tools/steam-cef.py"
 chmod +x "$APP/kartframe.sh" "$APP/tools/steam-cef.py"
-for f in collect-logs.sh uninstall.sh; do cp "$HERE/$f" "$APP/tools/$f" 2> /dev/null && chmod +x "$APP/tools/$f"; done
+for f in collect-logs.sh uninstall.sh; do [ -f "$HERE/$f" ] && put "$HERE/$f" "$APP/tools/$f" && chmod +x "$APP/tools/$f"; done
+[ -z "${INSTALL_LOCK:-}" ] || exec {INSTALL_LOCK}>&-   # the program is in place; the refresh below may take a while
 
 # An update: the game (and the packs) built for the old kit are brought to the new one now, the cheap way where
 # they can (setup.sh refresh; a pack that needs a full build is left for the Mods page). Nothing to do on a first
