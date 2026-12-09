@@ -12,8 +12,10 @@ Everything KartFrame connects to, and when. It has no account, no analytics and 
 | When you install or update Retro Rewind | `update.rwfc.net` | Retro Rewind's own files and versions |
 | When you install a Deluxe X edition | Google Drive | That edition's files |
 | When you choose Send report | Sentry | That one crash report or problem report |
+| At start, at most once a day, unless Check for updates is off | GitHub (`api.github.com`, KartFrame's latest release) | Whether there's a newer KartFrame |
+| When you choose Update | GitHub (KartFrame's release downloads) | The new release and its checksum |
 
-The mods helper only downloads from GitHub, Google Drive and Retro Rewind's server. Any other address is refused.
+The mods helper, which also does the updates, only connects to GitHub, Google Drive and Retro Rewind's server. Any other address is refused.
 
 ## Crash reports and problem reports
 
