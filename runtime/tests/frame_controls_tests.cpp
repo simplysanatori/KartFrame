@@ -193,7 +193,12 @@ static void EditControlsTests() {
         Check(frame::SourcesToToml(S({Button::A, Button::RightTrigger})) == "[\"a\", \"right_trigger\"]" &&
               frame::SourcesToToml(0) == "[]", "sources are written as a list");
         Section twice; twice.lists = {{"gc_a", {"a"}}, {"gc_b", {"a", "b"}}};
-        Check(At(twice.Read(Mode::Gamepad), Target::B) == S({Button::B}), "a source named twice stays with the first target");
+        const auto tw = twice.Read(Mode::Gamepad);
+        Check(At(tw, Target::A) == S({Button::A}) && At(tw, Target::B) == S({Button::A, Button::B}),
+              "a source named twice stays in both targets");
+        Check(At(tw, Target::X) == S({Button::X}), "a missing key still has its default");
+        Section moved; moved.lists = {{"gc_a", {"right_bumper"}}};
+        Check(At(moved.Read(Mode::Gamepad), Target::Z) == 0, "a missing key's default still gives way to a key");
         Check(frame::DescribeSources(S({Button::A, Button::RightTrigger})) == "Right trigger or A" &&
               frame::DescribeSources(0) == "None", "sources are described");
     }
@@ -239,6 +244,68 @@ static void EditControlsTests() {
             }
         }
         Check(unique, "a source presses one target");
+    }
+    // Share buttons: a press adds the source to the target, or takes it off, and the rest stay.
+    {
+        frame::Table t = frame::kRemoteDefaults;
+        auto changed = frame::Share(t, Mode::WiiRemote, Target::DpadDown, Button::B);
+        Check(changed == std::vector<Target>{Target::DpadDown}, "only the chosen target changes");
+        Check(At(t, Target::DpadDown) == S({Button::B, Button::DpadDown}) &&
+                  At(t, Target::B) == S({Button::B, Button::RightTrigger}),
+              "slot B presses Wii B and D-pad down (issue #2)");
+        // The Frame's A is slot B By position: brake and D-pad down together.
+        frame::Inputs a; a.a = true;
+        Check(frame::RemoteButtons(a, t) == (wii_remote::kButtonB | wii_remote::kButtonDown),
+              "one Frame button presses both Wii buttons");
+        frame::Share(t, Mode::WiiRemote, Target::DpadDown, Button::B);
+        Check(At(t, Target::DpadDown) == S({Button::DpadDown}) && At(t, Target::B) == S({Button::B, Button::RightTrigger}),
+              "the same press again takes it off that target only");
+        Check(frame::Share(t, Mode::WiiRemote, Target::DpadDown, Button::DpadDown).empty() &&
+                  At(t, Target::DpadDown) == S({Button::DpadDown}),
+              "a target's last source is not taken off");
+        frame::Table none = frame::kRemoteDefaults;
+        frame::Share(none, Mode::WiiRemote, Target::Minus, Button::LeftBumper);
+        Check(At(none, Target::Minus) == S({Button::LeftBumper}) && At(none, Target::C) == S({Button::LeftBumper}),
+              "a target with none (Minus) can be given a shared one");
+        // Gamepad mode: slot B on GameCube B and D-pad down brakes and pushes the tricks axis down.
+        frame::Table g = frame::kGamepadDefaults;
+        frame::Share(g, Mode::Gamepad, Target::DpadDown, Button::B);
+        frame::Inputs ga; ga.a = true; // the Frame's A is slot B By position
+        const auto gq = frame::Map(ga, {}, {}, g);
+        Check(gq.brake && gq.tricks_y < -0.5f, "Gamepad: one Frame button brakes and presses D-pad down");
+        Check(frame::Share(t, Mode::Gamepad, Target::C, Button::A).empty(), "Share: Nunchuk C is not on the GameCube controller");
+        // Written and read back, a shared source stays shared.
+        frame::Table w = frame::kRemoteDefaults;
+        frame::Share(w, Mode::WiiRemote, Target::DpadDown, Button::B);
+        Section file;
+        for (Target tt : frame::kRemoteTargets) {
+            std::vector<std::string> keys;
+            for (size_t i = 0; i < frame::kButtons; ++i) {
+                if (At(w, tt) & (1u << i)) keys.emplace_back(frame::kButtonKeys[i]);
+            }
+            file.lists[std::string(frame::TargetKey(Mode::WiiRemote, tt))] = keys;
+        }
+        Check(file.Read(Mode::WiiRemote) == w, "a shared table reads back as written");
+        // Share off on a shared table: Assign takes the source from every target that has it.
+        frame::Table o = w;
+        frame::Assign(o, Mode::WiiRemote, Target::A, Button::B);
+        Check(At(o, Target::A) == S({Button::B}) && !(At(o, Target::B) & S({Button::B})) &&
+                  !(At(o, Target::DpadDown) & S({Button::B})),
+              "Share off: the button leaves every target that shared it");
+        Check(At(o, Target::B) == S({Button::A, Button::RightTrigger}) && At(o, Target::DpadDown) == S({Button::A, Button::DpadDown}),
+              "Share off: each of them takes the edited target's old button, as Boto VR's PadEdit");
+        // Edit: Share buttons picks Share, off picks Assign.
+        frame::Edit e;
+        e.Begin(Mode::WiiRemote, frame::kRemoteDefaults);
+        e.Choose(Target::DpadDown);
+        Check(e.Press(Button::B, true) == frame::Edit::Event::Changed &&
+                  At(e.View().table, Target::DpadDown) == S({Button::B, Button::DpadDown}) &&
+                  At(e.View().table, Target::B) == S({Button::B, Button::RightTrigger}),
+              "Edit with Share buttons adds");
+        e.Begin(Mode::WiiRemote, frame::kRemoteDefaults);
+        e.Choose(Target::DpadDown);
+        e.Press(Button::B);
+        Check(At(e.View().table, Target::DpadDown) == S({Button::B}), "Edit without it swaps, as before");
     }
     // Rebinding in the game's terms (Face buttons by position: the Frame's X is slot Y, and so on).
     {

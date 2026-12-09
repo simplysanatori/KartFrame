@@ -563,6 +563,10 @@ Md3Tab Md3ControlsTab(Md3Surface& surface) {
     }
     rows.push_back(Md3Button("Edit controls", Md3Icon::kChevronRight, [] { Md3OpenEdit(); }, kf::md3::ButtonStyle::Tonal,
                              "Which Steam Frame button presses each control of the game's controller."));
+    // Boto VR's Share Buttons: Edit controls adds a button to a control instead of swapping it.
+    rows.push_back(Md3Switch("Share buttons", "Lets one button press several controls instead of swapping them.",
+                             [] { return RuntimeConfigFile::Get().vrShareButtons; },
+                             Md3VrBool("share_buttons", config.vrShareButtons)));
     // The swaps are for other VR controllers; Steam Frame controllers have Edit controls.
     if (mkw::vr::OpenXRIsRunning() && !mkw::vr::OpenXRReadFrameButtons().layout) {
         rows.push_back(Md3Switch("Swap item and trick", "",

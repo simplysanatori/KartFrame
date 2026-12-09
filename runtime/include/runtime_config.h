@@ -61,6 +61,8 @@ struct RuntimeUserConfig {
     mkw::vr::frame::Table vrFrameRemote = mkw::vr::frame::kRemoteDefaults;
     // Face buttons ([vr] face_buttons = "position" | "label"): which Frame button is in each face slot.
     mkw::vr::frame::Face vrFaceButtons = mkw::vr::frame::Face::Position;
+    // Share buttons ([vr] share_buttons): in Edit controls a press adds a button instead of swapping.
+    bool vrShareButtons = false;
     bool vrHandHud = true;
     int vrMenuShaderQuality = kDefaultMenuShaderQuality;
     std::optional<bool> widescreen;
@@ -977,6 +979,7 @@ inline RuntimeUserConfig ParseConfigDocument(const toml::value& document) {
             if (*value == mkw::vr::frame::kFaceKeys[i]) config.vrFaceButtons = static_cast<mkw::vr::frame::Face>(i);
         }
     }
+    config.vrShareButtons = FindConfigValue<bool>(document, "vr", "share_buttons").value_or(false);
     config.vrHandHud = FindConfigValue<bool>(document, "vr", "hand_hud").value_or(true);
     config.vrMenuShaderQuality = std::clamp(FindConfigValue<int>(document, "vr", "menu_shader_quality").value_or(RuntimeUserConfig::kDefaultMenuShaderQuality), 0, 3);
     config.vrFirstPerson = FindConfigValue<bool>(document, "vr", "first_person");

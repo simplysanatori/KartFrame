@@ -296,7 +296,8 @@ void UpdateMd3Edit(const kf::md3::Pointer& pointer, bool on_cancel) {
     const auto now = std::chrono::steady_clock::now();
     const float seconds = std::min(std::chrono::duration<float>(now - e.last).count(), 0.25f);
     e.last = now;
-    frame::Edit::Event event = e.edit.Update(held, seconds, on_cancel, Md3Face());
+    frame::Edit::Event event =
+        e.edit.Update(held, seconds, on_cancel, Md3Face(), RuntimeConfigFile::Get().vrShareButtons);
     // The mouse on Cancel (the headset's trigger there is handled by Update).
     if (event == frame::Edit::Event::None && click && on_cancel) event = e.edit.Cancel();
     if (event == frame::Edit::Event::Changed) Md3EditSave();

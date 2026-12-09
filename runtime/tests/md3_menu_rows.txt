@@ -10,6 +10,7 @@ Controls / Deadzone: vr.stick_deadzone
 Controls / Face buttons: vr.face_buttons
 Controls / Keep scanning: controller.wii_continuous_scan_opt_in
 Controls / Outer range: vr.stick_outer
+Controls / Share buttons: vr.share_buttons
 Controls / Use Wii Remotes: controller.wii_remotes
 Controls / VR controllers: vr.controller_mode
 Controls / Vibration: controller.rumble

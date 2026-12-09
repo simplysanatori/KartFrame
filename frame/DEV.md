@@ -407,7 +407,10 @@ Config.toml, every target of a mode at once: `[vr_frame_gamepad] gc_a = ["a"]`, 
 "right_trigger"]`. A section without target keys is the 2026-12-01 layout (`a = "accelerate"`, one key per button,
 only changed ones) and is read by `frame::ReadTable`: unchanged (or no section) it is today's defaults; changed, the
 buttons keep their jobs in the slots they are in by position, the triggers keep their old fixed jobs, and Wii Remote
-Menu becomes Plus unless the file gave Menu a job. Edit controls (`runtime/src/vr/md3_frame_controls.inl`, button on
+Menu becomes Plus unless the file gave Menu a job. A button can be in several targets' lists and presses all of them;
+a target with no key gives up the default buttons that keys name. Share buttons (`[vr] share_buttons`, off by default,
+Controls tab under Edit controls) makes Edit controls add the pressed button to the control, or take it off (never the
+last one), instead of swapping (`frame::Share`; `frame::Assign` when off), the same as Boto VR's Share Buttons. Edit controls (`runtime/src/vr/md3_frame_controls.inl`, button on
 the Controls tab under Face buttons) works as in Baiji VR and Azahar VR: the game controller's drawing
 (`runtime/src/md3/pad_art.cpp`, ported from Baiji VR's PadArt) with a chip per control naming the Frame buttons (as
 printed, under the current Face buttons) that press it; select a chip, press a Steam Frame button within 6 s

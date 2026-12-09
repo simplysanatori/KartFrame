@@ -81,6 +81,11 @@ What is left:
   page gone); KARTFRAME_LEGACY_MENU=1 shows the old ImGui panel and welcome (mock dumps) and F10 draws no Material 3
   window. Not seen on the desktop: the old F10 bar itself (headless runs never present) and the controls guide in
   the game (only as a render).
+- Share buttons (Controls tab, `[vr] share_buttons`, off by default; lane/share-buttons, issue #2): with it on, Edit
+  controls adds the pressed button and a second press takes it off. Desktop tests only. In the headset: the row, then
+  Wii Remote + Nunchuk, D-pad down given slot B (the Frame's A) while Wii B keeps it, A brakes and presses down in a
+  race; a chip with three or more buttons still fits its 172 dp; off again, a press swaps the same as previous
+  versions.
 - Edit controls on the game's controller (2026-12-01, lane/edit-controls; replaces the action list and the Steam Frame
   diagram). In the headset, not yet:
   - Gamepad and Wii Remote + Nunchuk pages on the panel: the GameCube and Wii Remote + Nunchuk drawings, the chips,

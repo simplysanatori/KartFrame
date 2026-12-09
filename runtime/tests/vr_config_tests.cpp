@@ -186,6 +186,14 @@ int main() {
         Require(label.vrFrameGamepad == now.vrFrameGamepad && label.vrFrameRemote == now.vrFrameRemote);
         const auto labelOld = Parse("[vr]\nface_buttons = \"label\"\n[vr_frame_gamepad]\ny = \"drift\"\n");
         Require(labelOld.vrFrameGamepad == Parse("[vr_frame_gamepad]\ny = \"drift\"\n").vrFrameGamepad);
+        // One button on two controls (issue #2): slot B brakes and presses D-pad down, both kept.
+        const auto shared = Parse("[vr_frame_wii_remote]\nwii_b = [\"b\", \"right_trigger\"]\n"
+                                  "wii_dpad_down = [\"b\", \"dpad_down\"]\n");
+        Require(shared.vrFrameRemote[static_cast<size_t>(Target::B)] == (Bit(Button::B) | Bit(Button::RightTrigger)));
+        Require(shared.vrFrameRemote[static_cast<size_t>(Target::DpadDown)] == (Bit(Button::B) | Bit(Button::DpadDown)));
+        // Share buttons: off unless the file says so.
+        Require(!none.vrShareButtons);
+        Require(Parse("[vr]\nshare_buttons = true\n").vrShareButtons);
     }
     return 0;
 }

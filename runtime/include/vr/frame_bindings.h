@@ -15,6 +15,8 @@
 // ([vr] face_buttons) says which Frame button is in each (By position, the default: the one in the
 // game controller's place, so slot A is the Frame's B; By label: the one printed so). Flipping it
 // never rewrites the table. Physical() and Slots() turn one into the other.
+// A button can be in several targets' lists: it presses all of them (Share buttons in Edit controls,
+// or a hand edit).
 // Older builds (2026-12-01) saved the other way round, one key per Frame button naming its action
 // (`a = "accelerate"`, only changed buttons); ReadTable converts those.
 
@@ -203,6 +205,18 @@ inline std::vector<Target> Assign(Table& table, Mode mode, Target target, Button
     return changed;
 }
 
+// Edit controls with Share buttons on (Boto VR's PadEdit the same): `source` is added to `target`,
+// or taken off it when it had it already, unless it is the last one (a control is not left with
+// none by accident). The other targets keep theirs, so one button can press several. Returns
+// `target`, or none when nothing changed or `target` is not in `mode`.
+inline std::vector<Target> Share(Table& table, Mode mode, Target target, Button source) {
+    if (source == Button::Count || !HasTarget(mode, target)) return {};
+    Sources& s = table[static_cast<size_t>(target)];
+    if (s == Bit(source)) return {};
+    s = static_cast<Sources>(s ^ Bit(source));
+    return {target};
+}
+
 // "Right trigger or A", "None".
 inline std::string DescribeSources(Sources s) {
     std::string out;
@@ -273,16 +287,18 @@ template <typename List, typename Text> Table ReadTable(Mode mode, List&& list, 
         }
     }
     if (any) {
-        // A source presses one target: the first key that names it keeps it, and a missing key's
-        // default only gets what no key names.
-        Sources seen = 0;
-        for (const bool keyed : {true, false}) {
-            for (Target t : TargetsOf(mode)) {
-                if (given[static_cast<size_t>(t)] != keyed) continue;
-                Sources& s = table[static_cast<size_t>(t)];
-                s = static_cast<Sources>(s & ~seen);
-                seen |= s;
-            }
+        // Each key keeps every source it names, even one another key names too (Share buttons, or a
+        // hand edit: one button can press several targets, as in Boto VR's profiles). A missing key's
+        // default only gets what no key names, so a file from a build without that key keeps the
+        // buttons it moved.
+        Sources named = 0;
+        for (Target t : TargetsOf(mode)) {
+            if (given[static_cast<size_t>(t)]) named |= table[static_cast<size_t>(t)];
+        }
+        for (Target t : TargetsOf(mode)) {
+            if (given[static_cast<size_t>(t)]) continue;
+            Sources& s = table[static_cast<size_t>(t)];
+            s = static_cast<Sources>(s & ~named);
         }
         return table;
     }

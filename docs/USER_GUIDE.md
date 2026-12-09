@@ -85,7 +85,7 @@ In Wii Remote + Nunchuk mode:
 
 **Face buttons** (Controls tab): By position, the default, uses the Frame's **A**, **B**, **X** and **Y** by where they sit, as in the tables. By label uses the letter printed on them: **A** is GameCube A, **B** is B, **X** is X and **Y** is Y; on the Wii Remote **A** is A, **B** is B, **X** is 1 and **Y** is 2 (the right trigger stays B). It changes the game's buttons only, not the menus' own pointing.
 
-To change the buttons, open the settings, then Controls, then Edit controls. The page shows the game's controller: the GameCube controller in Gamepad mode, the Wii Remote and Nunchuk in Wii Remote + Nunchuk mode. Select one of its buttons, then press the Steam Frame button that should press it. If another of the game's buttons had that Steam Frame button, the two swap. Reset to defaults brings the tables above back.
+To change the buttons, open the settings, then Controls, then Edit controls. The page shows the game's controller: the GameCube controller in Gamepad mode, the Wii Remote and Nunchuk in Wii Remote + Nunchuk mode. Select one of its buttons, then press the Steam Frame button that should press it. If another of the game's buttons had that Steam Frame button, the two swap. With **Share buttons** on (Controls tab), the Steam Frame button is added to the game's button instead and the others keep theirs, so one Steam Frame button can press several: press it again on the same game button to take it off (not the game button's last one). Reset to defaults brings the tables above back.
 
 In the game's menus, point with a controller and pull the trigger to select. In the settings panel, the trigger or **A** selects and **B** goes back.
 
