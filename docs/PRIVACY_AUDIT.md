@@ -6,7 +6,7 @@ Everything KartFrame connects to, and when. It has no account, no analytics and 
 
 | When | Where | What for |
 |---|---|---|
-| Install | SteamGridDB (`cdn2.steamgriddb.com`, and its API only if you have a key in `~/.config/steamgriddb/api_key`) | The Steam library art |
+| Install | SteamGridDB (`cdn2.steamgriddb.com`, and its API only if you have your own key) | The Steam library art |
 | First run, once | GitHub (encounter/nod releases) | nodtool, which extracts your disc. Checked against its sha256 |
 | Each start, in the background | `raw.githubusercontent.com` (gc-wii-game-fixes) | The Mods page's list. One fetch per run |
 | When you install or update Retro Rewind | `update.rwfc.net` | Retro Rewind's own files and versions |
