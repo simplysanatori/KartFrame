@@ -5,7 +5,8 @@
 HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$HERE/.." && pwd)
 T=${1:-$HOME/.cache/kf-test-installer}
-rm -rf "$T"; mkdir -p "$T"
+[ ! -e "$T" ] || [ -z "$(ls -A "$T")" ] || [ "$T" = "$HOME/.cache/kf-test-installer" ] || [ -f "$T/.kf-test-scratch" ] || { echo "$T is not this test's scratch dir (no .kf-test-scratch); refusing to empty it" >&2; exit 2; }
+rm -rf "$T"; mkdir -p "$T"; : > "$T/.kf-test-scratch"
 fails=0
 ok() { echo "ok   $*"; }
 bad() { echo "FAIL $*"; fails=$((fails + 1)); }

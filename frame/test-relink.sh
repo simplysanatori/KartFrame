@@ -27,7 +27,8 @@
 set -u
 REPO=$(cd "$(dirname "$0")/.." && pwd)
 W=${1:-$(mktemp -d /tmp/kf-relink-XXXXXX)}
-rm -rf "$W"; mkdir -p "$W"; W=$(cd "$W" && pwd)
+[ ! -e "$W" ] || [ -z "$(ls -A "$W")" ] || [ -f "$W/.kf-test-scratch" ] || { echo "$W is not this test's scratch dir (no .kf-test-scratch); refusing to empty it" >&2; exit 2; }
+rm -rf "$W"; mkdir -p "$W"; W=$(cd "$W" && pwd); : > "$W/.kf-test-scratch"
 fails=0
 check() { local name=$1; shift; if "$@" > /dev/null 2>&1; then echo "ok   $name"; else echo "FAIL $name"; fails=$((fails + 1)); fi; }
 has() { grep -qE -- "$2" "$1"; }
