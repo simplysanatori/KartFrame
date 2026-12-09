@@ -5,7 +5,7 @@
 ### Updates
 
 - Updates in the VR menu: System > Updates installs a new version while you play, then Restart now. It checks GitHub once a day; Check for updates turns that off.
-- Your built game and mod packs carry over to a new version. Most updates only relink them instead of building them again.
+- Built games and mod packs carry over to new versions. Most updates only relink them instead of building them again.
 - A pack that does need a new build shows Needs a rebuild on the Mods tab, with Rebuild for this version.
 
 ### Controls
