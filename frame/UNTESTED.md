@@ -69,6 +69,8 @@ What is left:
 
 - The Mario Kart Wii library art and the dock icon after a Steam restart, on a Frame that did not install them
   from this repository.
+- The new art in Steam on the Frame: the portrait and wide with my logo put on at install by the kit's
+  kartframe-mods (arm64), the logo over the hero, the icon. Desktop only so far (x86 helper, previews).
 - Updating from 0.9.0-alpha.1 (new kit, so `setup.sh` runs again).
 - setup.sh from the release tarball on a clean Frame, start to finish, by someone other than the owner.
 - uninstall.sh on a real install.

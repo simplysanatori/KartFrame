@@ -88,6 +88,58 @@ mkdir -p "$T/art"; echo png > "$T/art/p.png"; echo png > "$T/art/icon.png"
 "$HERE/install.sh" --art "$T/art" "$BUILD" > "$T/install3.log" 2>&1
 APPID=$(field KartFrame appid)
 check "art copied under the appid" test -f "$STEAM/userdata/1/config/grid/${APPID}p.png" -a -f "$STEAM/userdata/1/config/grid/${APPID}_icon.png"
+
+# ---- art.py: our logo over the downloaded portrait and wide (kartframe-mods art-title), or the art as it is ----
+# KARTFRAME_ART_SRC stands in for SteamGridDB: PNGs of the right sizes. A fake helper writes "logo <layout>".
+SG=$T/sgdb; mkdir -p "$SG"
+python3 -I - "$SG" << 'PY'
+import struct, sys, zlib
+def png(path, w, h):  # a grey PNG of w x h
+    chunk = lambda t, d: struct.pack('>I', len(d)) + t + d + struct.pack('>I', zlib.crc32(t + d))
+    rows = b''.join(b'\x00' + b'\x90' * (3 * w) for _ in range(h))
+    open(path, 'wb').write(b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 2, 0, 0, 0))
+                           + chunk(b'IDAT', zlib.compress(rows)) + chunk(b'IEND', b''))
+for n, w, h in (('p', 600, 900), ('wide', 920, 430), ('hero', 1920, 620)):
+    png(f'{sys.argv[1]}/{n}.png', w, h)
+PY
+cat > "$T/helper-ok" << 'SH'
+#!/bin/bash
+echo "$*" >> "${0%/*}/helper.log"
+while [ $# -gt 0 ]; do case $1 in --out) out=$2; shift ;; --layout) lay=$2; shift ;; esac; shift; done
+echo "logo $lay" > "$out"
+SH
+printf '#!/bin/bash\necho "art-title: the art is 1x1, the wide layout needs 920x430" >&2\nexit 1\n' > "$T/helper-bad"
+chmod +x "$T/helper-ok" "$T/helper-bad"
+artpy() { local g=$1; shift; rm -rf "$g"; env KARTFRAME_ART_SRC="$SG" python3 "$HERE/art/art.py" --grid "$g" --appid 7 --home "$T/arthome" --sgdb yes "$@"; }
+artpy "$T/g1" --helper "$T/helper-ok" > "$T/art1.log" 2>&1
+check "art.py: the portrait and wide get our logo" test "$(cat "$T/g1/7p.png")" = "logo portrait" -a "$(cat "$T/g1/7.png")" = "logo wide"
+check "art.py: the hero as it is" cmp -s "$T/g1/7_hero.png" "$SG/hero.png"
+check "  and the logo slot is logo.png" cmp -s "$T/g1/7_logo.png" "$HERE/art/logo.png"
+check "art.py: the helper got the shipped logo" has "$T/helper.log" "--logo $HERE/art/logo.png"
+check "art.py: says so" has "$T/art1.log" "wide: our logo in place of the game's title"
+artpy "$T/g2" --helper "$T/helper-bad" > "$T/art2.log" 2>&1
+check "art.py: a failing helper leaves the art as it is" cmp -s "$T/g2/7.png" "$SG/wide.png"
+check "  and says why" has "$T/art2.log" "wide: could not put our logo on, so the game's own title stays (art-title: the art is 1x1"
+artpy "$T/g3" --helper "$T/no-such-helper" > "$T/art3.log" 2>&1
+check "art.py: no helper: the art as it is" cmp -s "$T/g3/7p.png" "$SG/p.png"
+check "  and says so" has "$T/art3.log" "p: no kartframe-mods to put our logo on"
+if [ -n "$KF_MODS_TOOL" ] && [ -x "$KF_MODS_TOOL" ]; then
+    artpy "$T/g4" --helper "$KF_MODS_TOOL" > "$T/art4.log" 2>&1
+    check "art.py with the real kartframe-mods: composited PNGs of the right size" python3 -I -c '
+import struct, sys
+for f, w, h in ((sys.argv[1] + "/7p.png", 600, 900), (sys.argv[1] + "/7.png", 920, 430)):
+    d = open(f, "rb").read(24)
+    assert d[:8] == b"\x89PNG\r\n\x1a\n" and struct.unpack(">II", d[16:24]) == (w, h), f
+' "$T/g4"
+    check "  and not the art as it is" bash -c "! cmp -s '$T/g4/7.png' '$SG/wide.png' && grep -q 'p: our logo in place' '$T/art4.log'"
+else
+    echo "skip  art.py with the real kartframe-mods (set KF_MODS_TOOL)"
+fi
+# install.sh hands art.py the helper it installed (a build tree's kartframe-mods goes to KARTFRAME_HOME/bin)
+cp "$T/helper-ok" "$BUILD/kartframe-mods"
+KARTFRAME_ART_SGDB=auto KARTFRAME_ART_SRC=$SG "$HERE/install.sh" "$BUILD" > "$T/install-art.log" 2>&1
+check "install.sh: art.py uses the installed kartframe-mods" test "$(cat "$STEAM/userdata/1/config/grid/${APPID}.png")" = "logo wide"
+rm -f "$BUILD/kartframe-mods" "$K/bin/kartframe-mods"
 KARTFRAME_APP=$T/app-dev "$HERE/install.sh" --dev "$BUILD" > "$T/install4.log" 2>&1
 check "--dev adds a separate shortcut" test "$(count 'KartFrame (dev)')" = 1 -a "$(count KartFrame)" = 1
 check "--dev copies the build to bin and points at it" test "$(field 'KartFrame (dev)' Exe)" = "\"$K/bin/kartframe\"" -a -x "$T/app-dev/kartframe.sh"

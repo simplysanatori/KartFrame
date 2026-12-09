@@ -224,9 +224,10 @@ else
     GRID=$(ls -d "$STEAM"/userdata/*/config 2> /dev/null | head -1)/grid
 fi
 
-# Library art; Steam finds it by the shortcut's appid. Our own set (frame/art) unless --art DIR is given.
-# With a SteamGridDB key and ffmpeg the portrait, wide and hero are made from Mario Kart Wii key art
-# instead (see frame/art/art.py); anything replaced is backed up under ~/.local/share/icon-backups.
+# Library art; Steam finds it by the shortcut's appid. frame/art/art.py unless --art DIR is given: Mario Kart Wii
+# key art from SteamGridDB for the portrait, wide and hero, with our logo put over the game's title by the kit's
+# kartframe-mods (art-title), our logo and icon; a slot whose download fails gets the backdrop in frame/art/set.
+# Anything replaced is backed up under ~/.local/share/icon-backups.
 if [ "$NOART" = 0 ] && [ "$APPID" != none ] && [ -n "$GRID" ]; then
     if [ -n "$ART" ]; then
         mkdir -p "$GRID"
@@ -236,7 +237,9 @@ if [ "$NOART" = 0 ] && [ "$APPID" != none ] && [ -n "$GRID" ]; then
         done
     elif [ -f "$HERE/art/art.py" ]; then
         [ -n "$KARTFRAME_STEAM_DIR" ] && export KARTFRAME_ART_SGDB=${KARTFRAME_ART_SGDB:-no}   # a copied Steam folder: no network
-        python3 "$HERE/art/art.py" --grid "$GRID" --appid "$APPID" --home "$KFHOME" ||
+        HELPER=
+        for h in "$APP/kit/bin/kartframe-mods" "$KFHOME/bin/kartframe-mods"; do [ -x "$h" ] && HELPER=$h && break; done
+        python3 "$HERE/art/art.py" --grid "$GRID" --appid "$APPID" --home "$KFHOME" ${HELPER:+--helper "$HELPER"} ||
             echo "warning: could not install the library art"
         # The dock icon: Steam's own call when Steam is live; offline, an edit of the copied shortcuts.vdf.
         if [ -n "$KARTFRAME_STEAM_DIR" ]; then
