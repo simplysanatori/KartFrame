@@ -23,6 +23,7 @@ struct Md3Surface {
     bool advanced = false; // "Advanced mapping": the ImGui controller pages
     bool editing = false;  // showing Edit controls (md3_frame_controls.inl)
     int tab_before_edit = 0;
+    kf::md3::sound::Dispatcher sound; // thins the ticks of the ray (menu sounds)
 };
 Md3Surface g_md3Panel;
 Md3Surface g_md3Desktop;
@@ -122,6 +123,7 @@ Md3Row Md3Button(std::string label, char32_t icon, std::function<void()> action,
     row.style = style;
     row.tooltip = std::move(tooltip);
     row.enabled = enabled;
+    if (icon == Md3Icon::kClose) row.press_sound = Md3Row::PressSound::Back;
     return row;
 }
 
@@ -861,6 +863,19 @@ Md3Tab Md3AudioTab(bool desktop) {
         rows.push_back(Md3Button(std::string("Mute key: ") + KeyBindingName(g_muteHotkey), 0,
                                  [] { BeginRebind(RebindKind::MuteHotkey, 0, "Mute key"); }));
     }
+    {
+        Md3Row sounds = Md3Switch("Menu sounds", "Plays a sound when you point at, switch or toggle a menu control.",
+                                  [] { return g_menuSounds; }, [](bool v) {
+                                      g_menuSounds = v;
+                                      kf::md3::sound::SetEnabled(v);
+                                      RuntimeConfigFile::SetAudioMenuSounds(v);
+                                      // Its own sound when it is turned on: the press itself is silent.
+                                      if (v) kf::md3::sound::Play(kf::md3::sound::Cue::ToggleOn,
+                                                                  AudioBackend::Instance().EffectiveGain());
+                                  });
+        sounds.press_sound = Md3Row::PressSound::Silent;
+        rows.push_back(std::move(sounds));
+    }
     std::string mediaState;
     if (g_attenuateMusicWhenMediaPlays) {
         mediaState = MusicAttenuation::IsExternalMediaPlaying()                 ? "Other media is playing, so music is muted."
@@ -1003,9 +1018,21 @@ bool EnsureMd3Surface(Md3Surface& surface, int width, int height, float pxPerDp)
     return true;
 }
 
+// Menu sounds: what the pointer did in this Update, at the master volume (0 while muted). Only the
+// open menu is updated, so nothing sounds with it closed.
+void PlayMd3Sounds(Md3Surface& surface) {
+    const auto events = surface.menu->TakeEvents();
+    if (events.empty()) return;
+    const int64_t now = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                            std::chrono::steady_clock::now().time_since_epoch()).count();
+    kf::md3::sound::PlayEvents(surface.sound, events, now, AudioBackend::Instance().EffectiveGain());
+}
+
 void UpdateMd3Surface(Md3Surface& surface, const std::vector<Md3Row>& header, const kf::md3::Pointer& pointer,
                       bool desktop) {
-    if (UpdateMd3Menu(surface, header, pointer, desktop)) {
+    const bool redrawn = UpdateMd3Menu(surface, header, pointer, desktop);
+    PlayMd3Sounds(surface);
+    if (redrawn) {
         aurora_imgui_update_dynamic_texture(surface.texture, surface.menu->Canvas().px.data());
     }
 }
@@ -1719,7 +1746,9 @@ bool DrawMd3DesktopMenu() {
         Md3Button("Recenter", Md3Icon::kRecenter, [] { mkw::vr::OpenXRRequestRecenter(); },
                   kf::md3::ButtonStyle::Tonal, {}, mkw::vr::OpenXRIsRunning()),
     };
-    if (UpdateMd3Menu(surface, header, pointer, true)) {
+    const bool redrawn = UpdateMd3Menu(surface, header, pointer, true);
+    PlayMd3Sounds(surface);
+    if (redrawn) {
         aurora_imgui_update_dynamic_texture(surface.texture, surface.menu->Canvas().px.data());
         // KARTFRAME_MENU_DESKTOP_DUMP=<dir> (a test run): each redraw of this window as a PPM, and where it is.
         static const char* dump = std::getenv("KARTFRAME_MENU_DESKTOP_DUMP");

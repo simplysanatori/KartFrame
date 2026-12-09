@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <mutex>
@@ -22,6 +23,8 @@ public:
     // Applied to the final host output, covering both AX and direct AI DMA.
     void SetMasterVolume(float volume);
     void SetMuted(bool muted);
+    // Master volume, or 0 while muted: what the menu sounds follow. Lock-free, any thread.
+    float EffectiveGain() const { return m_effectiveGain.load(std::memory_order_relaxed); }
 
 private:
     AudioBackend() = default;
@@ -43,6 +46,7 @@ private:
     bool m_initialized = false;
     float m_masterVolume = 1.0f;
     bool m_muted = false;
+    std::atomic<float> m_effectiveGain{1.0f};
     bool m_reportedDroppedBlock = false;
     std::vector<int16_t> m_convertBuffer;
 };

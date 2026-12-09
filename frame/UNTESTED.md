@@ -19,6 +19,12 @@ What is left:
   starts the game, and the menus' pointer, the menu button's Start and the panel's race pause reach it. Mock
   only (KARTFRAME_MOCK_STEAM_PAD=1); the log's "GameCube ports:" and "first rumble" lines show it in the headset.
 
+## Settings menu
+
+- Menu sounds (Audio tab, `audio.menu_sounds`): the tick, click, tab and Close tones in the headset panel, quiet and not
+  doubled by the game; nothing in a race while the panel is closed; silent on Mute and at Master 0; the Steam click
+  read from the Frame's Steam install. Unit tests and an SDL dummy-driver run only.
+
 ## Rendering and performance
 
 - The game's window never shown in VR (lane nowin): no "desktop game" overlay in the headset, the settings panel

@@ -35,6 +35,7 @@ extern "C" void func_800D26CC(CpuContext* context);
 #include "vr/openxr_wii_remote.h"
 #include "wii_remote_input.h"
 #include "md3/settings_menu.h"
+#include "md3/menu_sound.h"
 #include "md3/pad_art.h"
 #include "vr/frame_bindings.h"
 #include "vr/frame_edit.h"
@@ -140,6 +141,7 @@ int g_voicesVolumePercent = static_cast<int>(std::lround(RuntimeConfigFile::Voic
 bool g_audioMuted = RuntimeConfigFile::AudioMuted(false);
 int32_t g_muteHotkey = RuntimeConfigFile::MuteHotkey(SDL_SCANCODE_BACKSLASH);
 bool g_audioMixWorker = RuntimeConfigFile::AudioMixWorkerEnabled(true);
+bool g_menuSounds = RuntimeConfigFile::AudioMenuSounds(true);
 bool g_attenuateMusicWhenMediaPlays = RuntimeConfigFile::AttenuateMusicWhenMediaPlays(false);
 int g_frameInterpolationMode = [] {
     switch (RuntimeConfigFile::FrameInterpolationFps(0)) {
@@ -2572,6 +2574,7 @@ void InitializeRuntimeSettings() noexcept {
     ApplyConfiguredMappings();
     AudioBackend::Instance().SetMasterVolume(static_cast<float>(g_audioVolumePercent) / 100.0f);
     AudioBackend::Instance().SetMuted(g_audioMuted);
+    kf::md3::sound::SetEnabled(g_menuSounds);
     MusicAttenuation::SetMusicVolume(static_cast<float>(g_musicVolumePercent) / 100.0f);
     MusicAttenuation::SetSoundEffectsVolume(static_cast<float>(g_soundEffectsVolumePercent) / 100.0f);
     MusicAttenuation::SetUiVolume(static_cast<float>(g_uiVolumePercent) / 100.0f);

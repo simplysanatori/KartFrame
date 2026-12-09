@@ -420,6 +420,17 @@ bool SettingsMenu::Update(const std::vector<Tab>& tabs, const std::vector<Row>& 
         }
     }
 
+    // Menu sounds: a tick when the ray comes onto a control that reacts (not while a slider is held).
+    if (pointer.valid && drag_row < 0 && !Same(hover, prev_hover) && hover.index >= 0) {
+        bool reacts = true;
+        if (hover.part == Item::Part::Row) {
+            const Row::Kind kind = tab.rows[static_cast<std::size_t>(hover.index)].kind;
+            reacts = kind != Row::Kind::Text && !(kind == Row::Kind::Custom && hover.segment < 0);
+        }
+        if (reacts) Emit(Event::Hover);
+    }
+    prev_hover = pointer.valid ? hover : Item{};
+
     const bool down = pointer.valid && pointer.down;
     if (down && !was_down) {
         pressed = hover;
@@ -430,6 +441,7 @@ bool SettingsMenu::Update(const std::vector<Tab>& tabs, const std::vector<Row>& 
         } else if (hover.part == Item::Part::Row && hover.index >= 0 &&
                    tab.rows[static_cast<std::size_t>(hover.index)].kind == Row::Kind::Slider) {
             drag_row = hover.index;
+            Emit(Event::Press);
         }
         if (hover.part == Item::Part::Row) focus_row = hover.index;
     }
@@ -500,6 +512,7 @@ bool SettingsMenu::Update(const std::vector<Tab>& tabs, const std::vector<Row>& 
         if (Same(hover, pressed)) {
             switch (hover.part) {
             case Item::Part::Rail:
+                Emit(Event::Tab);
                 if (hover.index != active_tab) {
                     SetActiveTab(hover.index);
                     focus_row = -1;
@@ -508,11 +521,14 @@ bool SettingsMenu::Update(const std::vector<Tab>& tabs, const std::vector<Row>& 
                 break;
             case Item::Part::Header: {
                 const Row& b = header[static_cast<std::size_t>(hover.index)];
+                if (b.press_sound == Row::PressSound::Back) Emit(Event::Back);
+                else if (b.press_sound == Row::PressSound::Click) Emit(Event::Press);
                 if (b.action) b.action();
                 break;
             }
             case Item::Part::MenuOption: {
                 const Row& row = tab.rows[static_cast<std::size_t>(hover.index)];
+                Emit(Event::Press);
                 if (row.set_index && (!row.get_index || row.get_index() != hover.segment)) {
                     row.set_index(hover.segment);
                 }
@@ -521,6 +537,18 @@ bool SettingsMenu::Update(const std::vector<Tab>& tabs, const std::vector<Row>& 
             }
             case Item::Part::Row: {
                 const Row& row = tab.rows[static_cast<std::size_t>(hover.index)];
+                // Sliders sounded when grabbed; Text rows and a Custom row's dead places do nothing.
+                if (row.kind == Row::Kind::Section) {
+                    Emit(Event::Tab);
+                } else if (row.press_sound == Row::PressSound::Back) {
+                    Emit(Event::Back);
+                } else if (row.press_sound == Row::PressSound::Click && row.kind != Row::Kind::Slider &&
+                           row.kind != Row::Kind::Text &&
+                           (row.kind != Row::Kind::Custom ||
+                            (hover.segment >= 0 && hover.segment < static_cast<int>(row.hits.size()) &&
+                             row.hits[static_cast<std::size_t>(hover.segment)].enabled))) {
+                    Emit(Event::Press);
+                }
                 switch (row.kind) {
                 case Row::Kind::Section:
                     if (row.expanded != nullptr) *row.expanded = !*row.expanded;

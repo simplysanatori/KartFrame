@@ -143,6 +143,12 @@ what the menu draws, in `runtime/src/md3/md3_fonts.h` (made by `frame/tools/make
 - **stb_truetype** v1.26 - public domain or MIT (the reader's choice), Sean Barrett.
   `runtime/src/md3/stb_truetype.h`. Source: <https://github.com/nothings/stb>.
 
+The settings menu's sounds (`runtime/src/md3/menu_sound.*`) are ported from the same Azahar VR
+(`src/frame_xr/ui_sound*`, GPLv3 or any later version, headers kept): the cues are made in code, so no
+sound file is bundled. The click is Steam's own UI sound (`steamui/sounds/deck_ui_navigation.wav`),
+read at run time from the Steam install on the machine when there is one; nothing of Valve's is
+shipped or copied.
+
 ---
 
 ## Fetched at build time and redistributed in release builds
