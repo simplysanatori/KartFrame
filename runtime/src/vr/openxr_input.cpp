@@ -316,7 +316,11 @@ bool OpenXRInput::Create(OpenXRRuntime& runtime) {
 
 bool OpenXRInput::CreateActions() {
     XrActionSetCreateInfo set_info{XR_TYPE_ACTION_SET_CREATE_INFO};
-    std::strncpy(set_info.actionSetName, "mkw_gameplay", XR_MAX_ACTION_SET_NAME_SIZE - 1);
+    // SteamVR keeps a binding per action set and action name. 1.1.0 added frame_left_bumper (the left
+    // bumper's only route) and eye_gaze under the old "mkw_gameplay", so a binding SteamVR saved for
+    // 1.0.x can leave them unbound. A new name (heurazy's, upstream 5a636a3f) gets the full suggested
+    // bindings; bump it again when actions are added.
+    std::strncpy(set_info.actionSetName, "mkw_vr_controls_v2", XR_MAX_ACTION_SET_NAME_SIZE - 1);
     std::strncpy(set_info.localizedActionSetName, "Gameplay", XR_MAX_LOCALIZED_ACTION_SET_NAME_SIZE - 1);
     set_info.priority = 0;
     if (!Check(xrCreateActionSet(m_runtime->Instance(), &set_info, &m_action_set), "xrCreateActionSet")) {

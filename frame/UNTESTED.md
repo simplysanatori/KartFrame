@@ -81,6 +81,8 @@ What is left:
   page gone); KARTFRAME_LEGACY_MENU=1 shows the old ImGui panel and welcome (mock dumps) and F10 draws no Material 3
   window. Not seen on the desktop: the old F10 bar itself (headless runs never present) and the controls guide in
   the game (only as a render).
+- Action set renamed `mkw_vr_controls_v2` (upstream 5a636a3f): on a Frame that ran 1.0.x/1.1.0, the left bumper
+  (Nunchuk C) and the rest still answer, and the log's bindings-accepted line appears once.
 - Share buttons (Controls tab, `[vr] share_buttons`, off by default; lane/share-buttons, issue #2): with it on, Edit
   controls adds the pressed button and a second press takes it off. Desktop tests only. In the headset: the row, then
   Wii Remote + Nunchuk, D-pad down given slot B (the Frame's A) while Wii B keeps it, A brakes and presses down in a
