@@ -7,6 +7,7 @@
 #include "input_bindings.h"
 #include "game_graphics_options.h"
 #include "log_export.h"
+#include "problem_report.h"
 #include "physical_wheel.h"
 #include "music_attenuation.h"
 #include "runtime_config.h"

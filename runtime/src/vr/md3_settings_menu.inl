@@ -23,6 +23,8 @@ struct Md3Surface {
     bool advanced = false; // "Advanced mapping": the ImGui controller pages
     bool editing = false;  // showing Edit controls (md3_frame_controls.inl)
     int tab_before_edit = 0;
+    bool reporting = false; // showing Report a problem (md3_problem_report.inl)
+    int tab_before_report = 0;
 };
 Md3Surface g_md3Panel;
 Md3Surface g_md3Desktop;
@@ -540,6 +542,7 @@ std::function<void(bool)> Md3VrBool(const char* key, bool& field) {
 }
 
 std::vector<Md3Tab> BuildMd3Tabs(Md3Surface& surface, bool desktop);
+#include "vr/md3_problem_report.inl"
 #include "vr/md3_frame_controls.inl"
 
 Md3Tab Md3ControlsTab(Md3Surface& surface) {
@@ -933,6 +936,8 @@ Md3Tab Md3SystemTab(bool desktop) {
                              exportMessage.empty() ? "Copies recent logs and Config.toml to a folder you choose."
                                                    : exportMessage,
                              !g_logExportInProgress.load(std::memory_order_acquire)));
+    rows.push_back(Md3Button("Report a problem", Md3Icon::kBugReport, OpenProblemReport, kf::md3::ButtonStyle::Tonal,
+                             "Makes a report of this session; nothing is sent unless you choose Send report."));
     rows.push_back(Md3Section("Developer", &g_md3DeveloperOpen));
     rows.push_back(Md3Switch("Stop eye at display copy", "", [] { return g_vrStopAtDisplayCopy; }, [](bool v) {
         g_vrStopAtDisplayCopy = v;
