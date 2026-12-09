@@ -87,6 +87,8 @@ install -m 0644 "$here/tools/vrtiming.py" "$here/tools/session-report.py" "$here
 mkdir -p "$stage/mods"
 install -m 0644 "$here/mods/catalog.json" "$stage/mods/"
 [[ -x $stage/kit/bin/kartframe-mods ]] || fail "the kit has no bin/kartframe-mods (the Mods page's helper; make the kit again)"
+# Without libpng the helper is built without art-title and every install keeps the game's own title.
+grep -q 'KartFrame-ring' "$stage/kit/bin/kartframe-mods" || fail "the kit's kartframe-mods has no art-title (built without libpng; make the kit again)"
 printf '%s\n' "$VERSION" > "$stage/VERSION"
 . "$here/sentry-dsn.sh"
 [[ -z $KARTFRAME_SENTRY_DSN ]] || printf '%s\n' "$KARTFRAME_SENTRY_DSN" > "$stage/tools/sentry-dsn"
