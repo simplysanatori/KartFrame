@@ -24,7 +24,7 @@
 # when that binary was built against the kit being released.
 set -euo pipefail
 
-VERSION=1.1.0
+VERSION=1.1.1
 NAME=kartframe-$VERSION-linux-arm64
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 repo=$(cd "$here/.." && pwd)
