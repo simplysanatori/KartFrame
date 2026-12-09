@@ -138,7 +138,8 @@ What is left:
 - Report a problem in the headset: the row, the page with the percentage, See what's sent scrolling through the
   whole log, and Send report to the real Sentry project from the wrapper on the Frame. On the desktop
   `mkw_problem_report_tests` and `frame/test-wrapper-problem-report.sh` pass (fake DSN on 127.0.0.1).
-- How long making the report takes on the Frame (`std::regex` over 2,000 lines): measured on the desktop only.
+- How long making the report takes on the Frame (`std::regex` over 2,000 lines). The desktop masks 2,250 log lines in
+  0.17 s.
 
 ## Mods page
 
