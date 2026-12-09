@@ -5,7 +5,8 @@
 #   frame/test-wrapper-recorder.sh [SCRATCH_DIR]      (default ~/.cache/kf-test-wrapper-recorder, emptied first)
 HERE=$(cd "$(dirname "$0")" && pwd)
 T=${1:-$HOME/.cache/kf-test-wrapper-recorder}
-rm -rf "$T"; mkdir -p "$T/bin" "$T/home" "$T/cache"
+[ ! -e "$T" ] || [ "$T" = "$HOME/.cache/kf-test-wrapper-recorder" ] || [ -f "$T/.kf-test-scratch" ] || { echo "$T is not this test's scratch dir (no .kf-test-scratch); refusing to empty it" >&2; exit 2; }
+rm -rf "$T"; mkdir -p "$T/bin" "$T/home" "$T/cache"; : > "$T/.kf-test-scratch"
 fails=0
 ok() { echo "ok   $*"; }
 bad() { echo "FAIL $*"; fails=$((fails + 1)); }

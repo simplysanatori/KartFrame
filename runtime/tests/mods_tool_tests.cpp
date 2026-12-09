@@ -279,13 +279,13 @@ int main() {
               purple.install.Members().size() == 2 && purple.size == 5635584227LL &&
               purple.layout["riivolution"].Str("xml") == "riivolution/Deluxe.xml" &&
               purple.layout["riivolution"]["options"].Items()[0].Str("section") == "MKW Deluxe" && purple.version == "2026-02-08");
-    bool discOnly = true, unverified = true;
+    bool discOnly = true, unmarked = true;
     for (size_t i = 0; i < dxPack.editions.size(); ++i) {
         if (i >= 2) discOnly &= dxPack.editions[i].InstallType() == "link" && dxPack.editions[i].layout["riivolution"].IsNull();
-        unverified &= dxPack.editions[i].tooltip.find("unverified") != std::string::npos;
+        unmarked &= dxPack.editions[i].tooltip.find("unverified") == std::string::npos;
     }
     Check("disc editions are add-from-file only, without Riivolution", discOnly);
-    Check("edition tooltips say unverified", unverified);
+    Check("edition tooltips have no (unverified) marker", unmarked);
     const Edition& rr = FindPack(packs, "retro-rewind")->editions[0];
     Check("Retro Rewind: the feed, the layout's xml, the entry's options and size",
           rr.InstallType() == "retro_rewind_feed" && rr.install.Members().size() == 1 &&
