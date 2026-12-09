@@ -453,3 +453,52 @@ repo; `frame/release.sh` puts it in the tarball). Symbols: `frame/upload-symbols
 `python3 frame/tools/crash-report-test.py`, `frame/test-wrapper-crash-report.sh [dir] [crash file]` (the wrapper flow, to a
 stand-in on 127.0.0.1), and the runtime tests `mkw_host_stack_tests [dir]` (writes a real `crash_sigsegv.txt` for the
 wrapper test) and `mkw_crash_prompt_tests`. The host stack code is `runtime/include/host_stack_linux.h`. Details: docs/TECHNICAL_NOTES.md, Crash reports.
+
+## App updates and the build record
+Every release changes the kit fingerprint, since it hashes every kit file. Before this the wrapper refused a stale
+base game (exit 78) and dropped a stale pack to the base game, and `setup.sh` translated and compiled everything
+again, because the fingerprint was in the translate keys. A pack took 32 min at -j1.
+
+What really depends on what:
+- The translation reads the translator, the disc, `recomp.yml`, `MAP.txt` and `runtime/src` (.cpp/.h/.hpp,
+  NativeSourceParsing.cs). The translate keys hash exactly those now, not the fingerprint. The base translation
+  is deterministic on the desktop (two runs differ only in output paths), so a rerun writes the same files. A
+  pack's translate-mod and emit-build-shards I haven't checked: if they aren't, the shards that differ compile
+  again, never a wrong build.
+- Translated objects read the headers `mkw_pch.h` pulls in, plus the flags, the compiler and the sysroot. Most
+  updates leave those alone (1.0.1 to 1.1.0 changed one, `recomp_mod_loader.h`).
+- The link reads the kit's objects and libs, which change every time.
+
+Kit files all carry the tarball's pinned mtime, so ninja alone never saw a header change and kept stale objects.
+`kit-build/compiled.record` fixes that: after each build, the sha and mtime of every dependency ninja logged, as
+`t` (read by translated code), `r` (the rest) and `w` (translation output). `setup.sh build` checks it first:
+- every `t` file unchanged and the same compiler: a relink. Unchanged files get their recorded mtimes back, so
+  ninja rebuilds only what really changed. If an `r` file changed, the runtime and product objects and their PCHs
+  go too.
+- a changed `t` file, another compiler, a new header that could shadow one the translated code read, an unfinished
+  build for another kit, or no record: a full build, and the log says which.
+- a relink that fails falls back to one full build.
+
+The pieces:
+- `setup.sh plan [--profile <id>]` prints current, relink, relink translate (the translation runs first, since
+  runtime/src changed, which is most VR updates), full <why> or none, and builds nothing.
+- `setup.sh update` brings the base game over. `setup.sh refresh` runs update, then relinks every pack that only
+  needs a relink (with or without the translation); `--all` does the full ones too.
+- `setup.sh record` writes the missing record of a tree built for the installed kit (trees from 1.1.0 and older).
+  install.sh runs it with the old app's kit and toolchain before it copies the new app over, then runs refresh.
+  A tree with any object or PCH older than the kit's unpacking (kit.json's ctime) is skipped: an older setup.sh
+  could have kept a PCH from the kit before across an update, and ninja would not have seen it.
+- New builds install through `bin.next`. If that game is running the build waits there, and `setup.sh commit` (the
+  wrapper, at each start) swaps it in. One `setup.sh` per tree (`setup.lock`, flock); a second one exits 3.
+- At start the wrapper relinks the chosen pack only when plan says relink. For relink translate or full the base
+  game starts instead and `kartframe-mods rebuild <id>` runs as a Mods job at idle priority. A stale base game
+  gets `setup.sh update` before it starts (translation included), since nothing else can start.
+- `kartframe-mods status` has `stale` per pack: built, but not for this kit (a finished build in bin.next counts).
+  The Mods page shows "Needs a rebuild" and a "Rebuild for this version" button.
+
+Updater hook: run the new release's `install.sh`, or `<app>/setup.sh refresh` after anything else that replaces the
+app folder. Both are safe while the game runs.
+
+Tests: `frame/test-relink.sh` (host clang, small kits in the release's shape; `KF_MODS_TOOL=<build>/kartframe-mods`
+adds the whole update through install.sh, the wrapper and the real helper), `frame/test-installer.sh`,
+`mkw_mods_tool_tests`, `mkw_mods_page_tests`.

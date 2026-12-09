@@ -24,7 +24,7 @@ The installer also gives the entry its library art: Mario Kart Wii key art from 
 
 **`setup.sh`.** Setup checks that the disc is RMCP01, extracts it to `~/.local/share/KartFrame/game`, translates the game, compiles it with the bundled compiler and installs the finished program. It took about 6 minutes on my Frame. It can be run again after an interruption and picks up where it stopped.
 
-**Updating.** To update, run `frame/install.sh` with the new tarball. If the launch wrapper then reports a kit mismatch, run `setup.sh` again.
+**Updating.** To update, run `frame/install.sh` with the new tarball. It brings the base game and your installed packs over to the new version by itself. Most updates only change the VR side. Then the compiled game is kept: the translation may run again (it comes out the same), and only the link and a few files compile. When an update changes what the translated game is compiled against, the base game is compiled again (about 5 minutes), and a pack is rebuilt in the background the next time you start into it. If the game is running during the update, the new build waits and takes over at the next start.
 
 **Uninstalling.** The installer changes nothing outside the folders listed under [Files](#files), the Steam shortcut and the controller models. To remove KartFrame, run `~/Games/KartFrame/app/tools/uninstall.sh`. It keeps your data folder unless you pass `--purge`.
 
@@ -34,7 +34,7 @@ The installer also gives the entry its library art: Mario Kart Wii key art from 
 
 ## First run
 
-The launch wrapper checks that the installed program was built for the installed kit. If it was not, it stops and writes the reason to the session log; run `setup.sh` again.
+The launch wrapper checks that the installed program was built for the installed kit. If it was not (an update that did not finish), it builds it for the kit before the game starts and logs that to `setup.log` in the session folder. It only stops when that build fails, with the reason in `launch.log`; then run `setup.sh` again.
 
 On the very first start the game creates its own settings file and a fresh Wii save area. The game makes the Wii licence in-game on first boot.
 
@@ -163,6 +163,8 @@ Hold left View, then open **Mods**. Each pack is built on the Frame from your ow
 
 **Play** restarts the game into the pack. To go back, pick **Mario Kart Wii** under **Game**, then **Restart now**. **Update** gets a pack's new version, and **Remove** deletes it.
 
+After an app update that needs a pack compiled again, its row says **Needs a rebuild**. **Rebuild for this version** builds it from the files already there, with no download. Starting into that pack starts the same rebuild by itself and runs the base game until it is done.
+
 A build takes a while. While you play it only uses spare CPU, so it takes longer. Each pack needs about 3 GB (Retro Rewind) to 7 GB (Mario Kart Wii Deluxe) free.
 
 ## Performance
@@ -201,7 +203,7 @@ The game does not write to `~/.local/share/WiiCompiled`.
 ## Troubleshooting
 
 - **`install.sh` says Steam's debugging port is not reachable.** Start Steam and run it again.
-- **The game does not start and `launch.log` says it refuses.** Read the reason in `~/.local/share/KartFrame/sessions/latest/launch.log`. If it names a kit mismatch, run `setup.sh` again.
+- **The game does not start and `launch.log` says it refuses.** Read the reason in `~/.local/share/KartFrame/sessions/latest/launch.log`. If it names a kit mismatch, the build before the start failed: `setup.log` in the same folder says why. Run `setup.sh` again.
 - **`setup.sh` says the disc is not Mario Kart Wii RMCP01.** Only the clean PAL disc is supported.
 - **SteamVR's per-app settings were not applied.** `launch.log` lists each one and what SteamVR holds after the write. They are only set when the game is started from the Steam library.
 - **Motion is uneven.** `report.txt` shows late and repeated sets per second and, on its `machine` line, how much CPU other processes used. A few percent late is normal; more usually means something else is using the GPU or the CPUs (a recording, a stream, a compiler), or KartFrame's settings panel is open (the SteamVR dashboard itself costs nothing).

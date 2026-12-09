@@ -93,7 +93,7 @@ git pull
 frame/install.sh ~/Downloads/kartframe-<version>-linux-arm64.tar.gz
 ```
 
-If the game then reports a kit mismatch, run `setup.sh` again.
+The installer brings the built game and installed mod packs over to the new version by itself.
 
 ## Uninstall
 
