@@ -19,6 +19,7 @@ float AudioBackend::EffectiveGainLocked() const {
 }
 
 void AudioBackend::ApplyGainLocked() {
+    m_effectiveGain.store(EffectiveGainLocked(), std::memory_order_relaxed);
     if (m_stream && !SDL_SetAudioStreamGain(m_stream, EffectiveGainLocked())) {
         RT_LOG(RT_TAG_AUDIO) << "SDL_SetAudioStreamGain failed: " << SDL_GetError() << std::endl;
     }

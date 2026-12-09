@@ -21,6 +21,14 @@
 
 namespace kf::md3 {
 
+/// What the pointer did in the menu, for the menu sounds (md3/menu_sound.h): the menu only reports it.
+enum class Event : uint8_t {
+    Hover, ///< the ray came onto a control that reacts
+    Tab,   ///< a tab of the rail, or a section, was pressed
+    Press, ///< any other control was pressed (a slider when it is grabbed)
+    Back,  ///< a control marked PressSound::Back was pressed
+};
+
 /// A trailing button of an Item row.
 struct RowAction {
     std::string label;
@@ -39,6 +47,9 @@ struct Row {
     std::string tooltip; ///< a plain tooltip over the row while the pointer is on it, enabled or not
     bool restart = false; ///< applies after a restart: a trailing icon, said in the tooltip
     bool enabled = true;
+    /// The sound of a press on the row: Silent when its own setter plays one (Menu sounds).
+    enum class PressSound : uint8_t { Click, Silent, Back };
+    PressSound press_sound = PressSound::Click;
 
     // Switch
     std::function<bool()> get_bool;
@@ -122,6 +133,12 @@ public:
         scroll = 0.0f;
         dirty = true;
     }
+    /// The events since the last call, oldest first (the caller plays their sounds).
+    std::vector<Event> TakeEvents() {
+        std::vector<Event> out;
+        out.swap(events);
+        return out;
+    }
     /// Whether the pointer is holding something (a slider), so the caller can keep the menu up.
     bool Dragging() const {
         return drag_row >= 0;
@@ -178,6 +195,12 @@ private:
     int tip_action = -1; ///< an Item row's button whose tooltip shows (else the row's)
     int focus_row = -1; ///< the row last pressed: thumbstick steps go to it when the pointer is off the rows
     std::string last_signature;
+    std::vector<Event> events;
+    /// Keeps the event for the caller; a page nobody drains (a dialog) cannot grow it past 64.
+    void Emit(Event event) {
+        if (events.size() < 64) events.push_back(event);
+    }
+    Item prev_hover;   ///< what the pointer was on in the last Update
     mutable float rail_w = 96.0f; ///< the rail's width: none for a single page (a dialog)
     mutable std::unordered_map<std::string, std::size_t> text_lines; ///< wrapped line counts of Text rows
 };

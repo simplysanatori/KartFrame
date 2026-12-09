@@ -449,6 +449,23 @@ endif()
   target_include_directories(mkw_md3_menu_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
   target_compile_features(mkw_md3_menu_tests PRIVATE cxx_std_20)
   add_test(NAME mkw_md3_menu_tests COMMAND mkw_md3_menu_tests)
+  # The settings menu's sounds (src/md3/menu_sound.*): events, cues, WAVE reader, gain, audio.menu_sounds.
+  add_executable(mkw_menu_sound_tests tests/menu_sound_tests.cpp src/md3/menu_sound.cpp src/md3/settings_menu.cpp
+                 src/md3/md3.cpp src/md3/pad_art.cpp src/md3/ui_canvas.cpp src/md3/ui_ttf.cpp src/md3/stb_truetype.cpp)
+  target_include_directories(mkw_menu_sound_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src"
+                             "${CMAKE_CURRENT_LIST_DIR}/include")
+  target_link_libraries(mkw_menu_sound_tests PRIVATE mkw::toml11)
+  target_compile_features(mkw_menu_sound_tests PRIVATE cxx_std_20)
+  add_test(NAME mkw_menu_sound_tests COMMAND mkw_menu_sound_tests)
+  # The menu sounds' player on SDL's dummy audio driver: signals only, a cue reaches a stream, off and muted start nothing.
+  add_executable(mkw_menu_sound_player_tests tests/menu_sound_player_tests.cpp src/md3/menu_sound.cpp
+                 src/md3/menu_sound_player.cpp src/md3/settings_menu.cpp src/md3/md3.cpp src/md3/pad_art.cpp
+                 src/md3/ui_canvas.cpp src/md3/ui_ttf.cpp src/md3/stb_truetype.cpp)
+  target_include_directories(mkw_menu_sound_player_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src"
+                             "${CMAKE_CURRENT_LIST_DIR}/include")
+  target_link_libraries(mkw_menu_sound_player_tests PRIVATE SDL3::SDL3 Threads::Threads)
+  target_compile_features(mkw_menu_sound_player_tests PRIVATE cxx_std_20)
+  add_test(NAME mkw_menu_sound_player_tests COMMAND mkw_menu_sound_player_tests)
   # The settings panel in an immersive race: the ray on the panel points, hover and A reach the md3 menu.
   add_executable(mkw_vr_panel_race_pointer_tests tests/vr_panel_race_pointer_tests.cpp src/md3/settings_menu.cpp
                  src/md3/md3.cpp src/md3/pad_art.cpp src/md3/ui_canvas.cpp src/md3/ui_ttf.cpp src/md3/stb_truetype.cpp)

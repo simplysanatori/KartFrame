@@ -145,6 +145,7 @@ struct RuntimeUserConfig {
     std::optional<float> audioVoicesVolume;
     std::optional<bool> audioMuted;
     std::optional<bool> audioMixWorker;
+    std::optional<bool> audioMenuSounds;
     std::optional<bool> attenuateMusicWhenMediaPlays;
     // Real Wii Remotes (with or without Nunchuk / Classic Controller) and Wii U Pro
     // Controllers paired over Bluetooth, driven by SDL's HIDAPI Wii driver. The driver
@@ -776,7 +777,9 @@ inline void EnsureConfigFile() {
               "# Runs the AX/DSP voice mix on its own thread, joined before the\n"
               "# guest can observe it. Set to false to mix inline on the guest\n"
               "# thread exactly as the runtime did before.\n"
-              "mix_worker = true\n\n"
+              "mix_worker = true\n"
+              "# A soft sound when you point at or press something in the settings menu.\n"
+              "menu_sounds = true\n\n"
               "[network]\n"
               "enabled = true\n\n"
               "[discord]\n"
@@ -1104,6 +1107,7 @@ inline RuntimeUserConfig ParseConfigDocument(const toml::value& document) {
     config.audioVoicesVolume = readVolume("voices_volume");
     config.audioMuted = FindConfigValue<bool>(document, "audio", "muted");
     config.audioMixWorker = FindConfigValue<bool>(document, "audio", "mix_worker");
+    config.audioMenuSounds = FindConfigValue<bool>(document, "audio", "menu_sounds");
     config.attenuateMusicWhenMediaPlays =
         FindConfigValue<bool>(document, "audio", "attenuate_music_when_media_plays");
     config.wiiRemotes = FindConfigValue<bool>(document, "controller", "wii_remotes");
@@ -1694,6 +1698,11 @@ inline bool SetAudioMixWorker(bool value) {
     return WriteSetting("audio", "mix_worker", value ? "true" : "false");
 }
 
+inline bool SetAudioMenuSounds(bool value) {
+    Mutable().audioMenuSounds = value;
+    return WriteSetting("audio", "menu_sounds", value ? "true" : "false");
+}
+
 inline bool SetAttenuateMusicWhenMediaPlays(bool value) {
     Mutable().attenuateMusicWhenMediaPlays = value;
     return WriteSetting("audio", "attenuate_music_when_media_plays", value ? "true" : "false");
@@ -1751,6 +1760,11 @@ inline bool AudioMuted(bool fallback = false) {
 // Off-thread AX/DSP mix. Default on; false restores the fully synchronous mix.
 inline bool AudioMixWorkerEnabled(bool fallback = true) {
     return Get().audioMixWorker.value_or(fallback);
+}
+
+// The settings menu's own sounds (md3/menu_sound.h). Default on.
+inline bool AudioMenuSounds(bool fallback = true) {
+    return Get().audioMenuSounds.value_or(fallback);
 }
 
 // Whether background music should duck automatically for other media playback.
