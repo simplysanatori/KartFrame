@@ -781,6 +781,31 @@ if(MKW_PLATFORM_LINUX)
         add_executable(kartframe_mods tools/mods/main.cpp)
         set_target_properties(kartframe_mods PROPERTIES OUTPUT_NAME kartframe-mods UNITY_BUILD OFF)
         target_link_libraries(kartframe_mods PRIVATE kf_mods_core)
+        # art-title (tools/mods/art_title.h): the library art's logo, which art.py composites at install. It links
+        # aurora's own static libpng (aurora-main/extern, built from source on Linux), so the helper still needs
+        # only the system's libraries at run time.
+        if(TARGET png_static)
+            add_library(kf_art_title STATIC tools/mods/art_title.cpp)
+            target_include_directories(kf_art_title PUBLIC "${CMAKE_CURRENT_LIST_DIR}/tools/mods")
+            target_compile_features(kf_art_title PUBLIC cxx_std_17)
+            target_link_libraries(kf_art_title PRIVATE png_static)
+            set_target_properties(kf_art_title PROPERTIES UNITY_BUILD OFF)
+            target_link_libraries(kartframe_mods PRIVATE kf_art_title)
+            target_compile_definitions(kartframe_mods PRIVATE KF_HAVE_ART_TITLE=1)
+        else()
+            message(STATUS "No static libpng: kartframe-mods is built without art-title")
+        endif()
+        if(MKW_BUILD_TESTS AND TARGET kf_art_title)
+            # The compositor on drawn images (a region cleared, the logo placed, bad input refused) and on the
+            # shipped frame/art/logo.png, through the real kartframe-mods.
+            add_executable(mkw_art_title_tests tests/art_title_tests.cpp)
+            target_link_libraries(mkw_art_title_tests PRIVATE kf_art_title)
+            target_compile_definitions(mkw_art_title_tests PRIVATE KF_MODS_TOOL="$<TARGET_FILE:kartframe_mods>"
+                KF_ART_LOGO="${CMAKE_CURRENT_LIST_DIR}/../frame/art/logo.png")
+            add_dependencies(mkw_art_title_tests kartframe_mods)
+            set_target_properties(mkw_art_title_tests PROPERTIES UNITY_BUILD OFF)
+            add_test(NAME mkw_art_title_tests COMMAND mkw_art_title_tests)
+        endif()
         if(MKW_BUILD_TESTS)
             add_executable(mkw_mods_tool_tests tests/mods_tool_tests.cpp)
             target_link_libraries(mkw_mods_tool_tests PRIVATE kf_mods_core)
