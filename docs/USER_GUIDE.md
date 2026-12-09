@@ -18,7 +18,7 @@ Known issues:
 
 The steps are in the [README](../README.md#install). What each step does:
 
-**`frame/install.sh`.** The installer unpacks the program into `~/Games/KartFrame/app`. It adds **KartFrame** to your Steam library as a non-Steam shortcut, or updates the entry if it is there. It converts the Frame's controller models from SteamVR's own files. The script talks to Steam through its local debugging port, which SteamOS has on by default.
+**`frame/install.sh`.** The installer unpacks the program into `~/Games/KartFrame/app`. It adds **KartFrame Wii** to your Steam library as a non-Steam shortcut, or updates the entry if it is there. An entry still called KartFrame from 1.1.0 or older is renamed, not added again. It converts the Frame's controller models from SteamVR's own files. The script talks to Steam through its local debugging port, which SteamOS has on by default.
 
 The installer also gives the entry its library art: Mario Kart Wii key art from SteamGridDB for the portrait, wide and hero images (downloaded at install from fixed links, never shipped; ffmpeg is needed for the hero; credits in `frame/art/CREDITS.md`), the KartFrame logo and the dock icon. On the portrait and wide, the KartFrame logo goes where the game's title was. Without a network or ffmpeg, a slot gets the backdrop that ships in `frame/art`. Art it replaces is saved under `~/.local/share/icon-backups`. `--no-art` skips all of it, and `--art DIR` installs your own images (`p.png`, `wide.png`, `hero.png`, `logo.png`, `icon.png`). If Steam does not take the dock icon while it runs, stop Steam and run `python3 frame/art/art.py --vdf ~/.local/share/Steam/userdata/<id>/config/shortcuts.vdf --appid <appid>`.
 

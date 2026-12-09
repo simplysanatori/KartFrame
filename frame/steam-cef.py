@@ -4,7 +4,10 @@ Usage: steam-cef.py 'JS expression'   (awaits promises; prints JSON result)
 
 Offline mode, for a copied Steam config (install.sh with KARTFRAME_STEAM_DIR; Steam must not be
 running when the real file is edited): the same shortcut operations on a shortcuts.vdf.
-  steam-cef.py --vdf FILE --name N --exe E --startdir D [--opts O]    add or update; prints the appid
+  steam-cef.py --vdf FILE --name N --exe E --startdir D [--opts O] [--old-name M]
+                                                                      add or update; prints the appid. With
+                                                                      no shortcut N, one named M is renamed
+                                                                      to N and keeps its appid
   steam-cef.py --vdf FILE --name N --remove                           remove; prints 1 or 0
 """
 import json, os, socket, struct, sys, base64, urllib.request
@@ -120,13 +123,18 @@ def vdf_save(path, d):
     open(tmp, 'wb').write(vdf_dump(d))
     os.replace(tmp, path)
 
-def vdf_shortcut(path, name, exe, startdir, opts):
+def vdf_shortcut(path, name, exe, startdir, opts, old_name=None):
     d = vdf_load(path); sc = d['shortcuts']
     key = next((k for k, v in sc.items() if v.get('AppName') == name), None)
+    renamed = False
+    if key is None and old_name:
+        key = next((k for k, v in sc.items() if v.get('AppName') == old_name), None)
+        renamed = key is not None
     if key is None:
         key = str(max([int(k) for k in sc] + [-1]) + 1)
-    appid = zlib.crc32((exe + name).encode()) | 0x80000000
     old = sc.get(key, {})
+    # A renamed shortcut keeps its appid: Steam's art and play time are filed under it.
+    appid = old['appid'] if renamed and 'appid' in old else zlib.crc32((exe + name).encode()) | 0x80000000
     old.update({'appid': appid, 'AppName': name, 'Exe': exe, 'StartDir': startdir, 'LaunchOptions': opts})
     for k, v in (('icon', ''), ('ShortcutPath', ''), ('IsHidden', 0), ('AllowDesktopConfig', 1), ('AllowOverlay', 1),
                  ('OpenVR', 1), ('Devkit', 0), ('DevkitGameID', ''), ('LastPlayTime', 0)):
@@ -154,6 +162,6 @@ if __name__ == '__main__':
         if opt.get('remove'):
             print(1 if vdf_remove(a[1], opt['name']) else 0)
         else:
-            print(vdf_shortcut(a[1], opt['name'], opt['exe'], opt['startdir'], opt.get('opts', '')))
+            print(vdf_shortcut(a[1], opt['name'], opt['exe'], opt['startdir'], opt.get('opts', ''), opt.get('old-name')))
     else:
         print(json.dumps(evaluate(sys.argv[1]), indent=1))

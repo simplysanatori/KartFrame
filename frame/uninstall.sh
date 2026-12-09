@@ -8,7 +8,7 @@
 # --purge also removes $KARTFRAME_HOME (game files, saves, Config.toml); there is no undo.
 set -e
 HERE=$(cd "$(dirname "$0")" && pwd)
-DEV=0; NAME=; PURGE=0
+DEV=0; NAME=; OLD_NAME=; PURGE=0
 while [ $# -gt 0 ]; do
     case $1 in
         --dev) DEV=1 ;;
@@ -22,7 +22,8 @@ done
 if [ "$DEV" = 1 ]; then
     NAME=${NAME:-KartFrame (dev)}; APP=${KARTFRAME_APP:-$HOME/Games/KartFrame/app-dev}
 else
-    NAME=${NAME:-KartFrame}; APP=${KARTFRAME_APP:-$HOME/Games/KartFrame/app}
+    [ -n "$NAME" ] || OLD_NAME="KartFrame"   # the shortcut's name up to 1.1.0, in case it was never renamed
+    NAME=${NAME:-KartFrame Wii}; APP=${KARTFRAME_APP:-$HOME/Games/KartFrame/app}
 fi
 KFHOME=${KARTFRAME_HOME:-$HOME/.local/share/KartFrame}
 STEAM=${KARTFRAME_STEAM_DIR:-$HOME/.local/share/Steam}
@@ -33,20 +34,24 @@ if [ -n "$KARTFRAME_SKIP_STEAM" ]; then
 elif [ -n "$KARTFRAME_STEAM_DIR" ]; then
     for CFG in "$STEAM"/userdata/*/config; do
         [ -d "$CFG" ] || continue
-        N=$(python3 "$HERE/steam-cef.py" --vdf "$CFG/shortcuts.vdf" --name "$NAME" --remove)
-        echo "shortcut '$NAME' in $CFG/shortcuts.vdf: removed=$N"
+        for N0 in "$NAME" ${OLD_NAME:+"$OLD_NAME"}; do
+            N=$(python3 "$HERE/steam-cef.py" --vdf "$CFG/shortcuts.vdf" --name "$N0" --remove)
+            echo "shortcut '$N0' in $CFG/shortcuts.vdf: removed=$N"
+        done
     done
 else
     curl -s --max-time 3 127.0.0.1:8080/json > /dev/null || { echo "Steam is not reachable; start it, or the shortcut stays" >&2; exit 1; }
     CEF="python3 $HERE/steam-cef.py"
-    ID=$($CEF "(() => { for (const a of (appStore.allApps || [])) { if (a.display_name === '$NAME' && a.app_type === 1073741824) return a.appid; } return 0; })()" 2> /dev/null || echo 0)
-    if [ "$ID" != 0 ] && [ -n "$ID" ]; then
-        $CEF "(() => { SteamClient.Apps.RemoveShortcut($ID); return 1; })()" > /dev/null
-        echo "removed the '$NAME' shortcut (appid $ID)"
-        rm -f "$HOME"/.local/share/Steam/userdata/*/config/grid/"$ID"{,p,_hero,_logo,_icon}.png
-    else
-        echo "Steam has no '$NAME' shortcut"
-    fi
+    for N0 in "$NAME" ${OLD_NAME:+"$OLD_NAME"}; do
+        ID=$($CEF "(() => { for (const a of (appStore.allApps || [])) { if (a.display_name === '$N0' && a.app_type === 1073741824) return a.appid; } return 0; })()" 2> /dev/null || echo 0)
+        if [ "$ID" != 0 ] && [ -n "$ID" ]; then
+            $CEF "(() => { SteamClient.Apps.RemoveShortcut($ID); return 1; })()" > /dev/null
+            echo "removed the '$N0' shortcut (appid $ID)"
+            rm -f "$HOME"/.local/share/Steam/userdata/*/config/grid/"$ID"{,p,_hero,_logo,_icon}.png
+        elif [ "$N0" = "$NAME" ]; then
+            echo "Steam has no '$NAME' shortcut"
+        fi
+    done
 fi
 
 [ -d "$APP" ] && { rm -rf "$APP"; echo "removed $APP"; }

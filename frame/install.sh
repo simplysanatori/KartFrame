@@ -7,7 +7,8 @@
 #   frame/install.sh --dev [BUILD_DIR]     a separate "KartFrame (dev)" shortcut that runs the build
 #                                          build's binary into KARTFRAME_HOME/bin (default <repo>/build-linux)
 #
-#   --name NAME     shortcut name (default "KartFrame", with --dev "KartFrame (dev)")
+#   --name NAME     shortcut name (default "KartFrame Wii", with --dev "KartFrame (dev)"). A shortcut still
+#                   named "KartFrame" (1.1.0 and older) is renamed in place, with the same appid and art
 #   --art DIR       your own library art instead of the bundled set: p.png (portrait), wide.png, hero.png,
 #                   logo.png, icon.png (the bundled KartFrame art is installed when this is not given)
 #   --no-art        install no library art
@@ -34,7 +35,7 @@
 set -e
 HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$HERE/.." && pwd)
-DEV=0; NAME=; ART=; NOART=0; MODELS=1; SRC=
+DEV=0; NAME=; OLD_NAME=; ART=; NOART=0; MODELS=1; SRC=
 while [ $# -gt 0 ]; do
     case $1 in
         --dev) DEV=1 ;;
@@ -54,7 +55,8 @@ if [ "$DEV" = 1 ]; then
     BUILD=$(cd "${SRC:-$REPO/build-linux}" 2> /dev/null && pwd) || { echo "no build tree at ${SRC:-$REPO/build-linux}" >&2; exit 1; }
     [ -x "$BUILD/kartframe" ] || { echo "no kartframe in $BUILD (build with kfbuild.sh first)" >&2; exit 1; }
 else
-    NAME=${NAME:-KartFrame}
+    [ -n "$NAME" ] || OLD_NAME="KartFrame"   # the shortcut's name up to 1.1.0
+    NAME=${NAME:-KartFrame Wii}
     APP=${KARTFRAME_APP:-$HOME/Games/KartFrame/app}
     # Run from an unpacked release (the tarball's own install.sh, e.g. started by Frametanium): install that folder.
     [ -n "$SRC" ] || { [ -f "$HERE/setup.sh" ] && [ -f "$HERE/kartframe.sh" ] && [ -d "$HERE/kit" ] && SRC=$HERE; } || true
@@ -204,15 +206,17 @@ elif [ -n "$KARTFRAME_STEAM_DIR" ]; then
     for CFG in "$STEAM"/userdata/*/config; do
         [ -d "$CFG" ] || continue
         APPID=$(python3 "$HERE/steam-cef.py" --vdf "$CFG/shortcuts.vdf" --name "$NAME" --exe "\"$EXE\"" \
-            --startdir "\"$KFHOME/bin\"" --opts "$LAUNCH")
+            --startdir "\"$KFHOME/bin\"" --opts "$LAUNCH" ${OLD_NAME:+--old-name "$OLD_NAME"})
         echo "shortcut '$NAME' written to $CFG/shortcuts.vdf (appid $APPID)"
         GRID=$CFG/grid
     done
     [ "$APPID" != none ] || echo "warning: no userdata/*/config in $STEAM; no shortcut written"
 else
     CEF="python3 $HERE/steam-cef.py"
-    EXISTING=$($CEF "(() => { for (const a of (appStore.allApps || [])) { if (a.display_name === '$NAME' && a.app_type === 1073741824) return a.appid; } return 0; })()" 2> /dev/null || echo 0)
+    # The shortcut by its name, else by the name up to 1.1.0, renamed in place (same appid, art and play time).
+    EXISTING=$($CEF "(() => { const apps = (appStore.allApps || []).filter(a => a.app_type === 1073741824); for (const a of apps) { if (a.display_name === '$NAME') return a.appid; } if ('$OLD_NAME') { for (const a of apps) { if (a.display_name === '$OLD_NAME') { SteamClient.Apps.SetShortcutName(a.appid, '$NAME'); return 'r' + a.appid; } } } return 0; })()" 2> /dev/null || echo 0)
     if [ "$EXISTING" != "0" ] && [ -n "$EXISTING" ]; then
+        case $EXISTING in r*) EXISTING=${EXISTING#r}; echo "renamed the '$OLD_NAME' shortcut to '$NAME' (appid $EXISTING)" ;; esac
         APPID=$EXISTING
         echo "Steam already has a '$NAME' shortcut (appid $APPID): updating it"
         $CEF "(() => { SteamClient.Apps.SetShortcutExe($APPID, '\"$EXE\"'); SteamClient.Apps.SetShortcutStartDir($APPID, '\"$KFHOME/bin\"'); return 1; })()" > /dev/null

@@ -78,15 +78,27 @@ K=$T/kfhome
 check "binary and resources copied to KARTFRAME_HOME/bin" test -x "$K/bin/kartframe" -a -f "$K/bin/dsp_coef.bin" -a -f "$K/bin/resources/a"
 check "portable.txt and seeded UserData/Config.toml" test -f "$K/portable.txt" && has "$K/UserData/Config.toml" "dvd_root = \"$K/game/DATA\""
 check "wrapper, tools, config installed" test -x "$T/app/kartframe.sh" -a -f "$T/app/tools/vrtiming.py" -a -f "$T/app/tools/session-report.py" -a -f "$T/app/Config.frame.toml" -a ! -e "$T/app/kartframe"
-check "shortcut added once" test "$(count KartFrame)" = 1
+check "shortcut added once, as KartFrame Wii" test "$(count 'KartFrame Wii')" = 1 -a "$(count KartFrame)" = 0
 check "shortcut count grew by one" test "$(count)" = $((BEFORE + 1))
-check "launch options run the wrapper" test "$(field KartFrame LaunchOptions)" = "\"$T/app/kartframe.sh\" %command%"
-check "exe is the installed binary" test "$(field KartFrame Exe)" = "\"$K/bin/kartframe\""
+check "launch options run the wrapper" test "$(field 'KartFrame Wii' LaunchOptions)" = "\"$T/app/kartframe.sh\" %command%"
+check "exe is the installed binary" test "$(field 'KartFrame Wii' Exe)" = "\"$K/bin/kartframe\""
 "$HERE/install.sh" "$BUILD" > "$T/install2.log" 2>&1
-check "second install updates, not duplicates" test "$(count KartFrame)" = 1
+check "second install updates, not duplicates" test "$(count 'KartFrame Wii')" = 1
+# A shortcut from 1.1.0 or older is still called KartFrame: the install renames it and keeps its appid.
+OLDID=$(field 'KartFrame Wii' appid)
+python3 -I -c '
+import importlib.util, sys
+s = importlib.util.spec_from_file_location("c", sys.argv[1]); m = importlib.util.module_from_spec(s); s.loader.exec_module(m)
+data = m.vdf_load(sys.argv[2])
+for v in data["shortcuts"].values():
+    if v.get("AppName") == "KartFrame Wii": v["AppName"] = "KartFrame"
+m.vdf_save(sys.argv[2], data)' "$HERE/steam-cef.py" "$VDF"
+"$HERE/install.sh" "$BUILD" > "$T/install-rename.log" 2>&1
+check "an old KartFrame shortcut is renamed, not added again" test "$(count 'KartFrame Wii')" = 1 -a "$(count KartFrame)" = 0 -a "$(count)" = $((BEFORE + 1))
+check "  and keeps its appid" test "$(field 'KartFrame Wii' appid)" = "$OLDID"
 mkdir -p "$T/art"; echo png > "$T/art/p.png"; echo png > "$T/art/icon.png"
 "$HERE/install.sh" --art "$T/art" "$BUILD" > "$T/install3.log" 2>&1
-APPID=$(field KartFrame appid)
+APPID=$(field 'KartFrame Wii' appid)
 check "art copied under the appid" test -f "$STEAM/userdata/1/config/grid/${APPID}p.png" -a -f "$STEAM/userdata/1/config/grid/${APPID}_icon.png"
 
 # ---- art.py: our logo over the downloaded portrait and wide (kartframe-mods art-title), or the art as it is ----
@@ -141,7 +153,7 @@ KARTFRAME_ART_SGDB=auto KARTFRAME_ART_SRC=$SG "$HERE/install.sh" "$BUILD" > "$T/
 check "install.sh: art.py uses the installed kartframe-mods" test "$(cat "$STEAM/userdata/1/config/grid/${APPID}.png")" = "logo wide"
 rm -f "$BUILD/kartframe-mods" "$K/bin/kartframe-mods"
 KARTFRAME_APP=$T/app-dev "$HERE/install.sh" --dev "$BUILD" > "$T/install4.log" 2>&1
-check "--dev adds a separate shortcut" test "$(count 'KartFrame (dev)')" = 1 -a "$(count KartFrame)" = 1
+check "--dev adds a separate shortcut" test "$(count 'KartFrame (dev)')" = 1 -a "$(count 'KartFrame Wii')" = 1
 check "--dev copies the build to bin and points at it" test "$(field 'KartFrame (dev)' Exe)" = "\"$K/bin/kartframe\"" -a -x "$T/app-dev/kartframe.sh"
 # a tarball (top folder or flat)
 mkdir -p "$T/tb/kartframe-1"; cp -r "$BUILD"/* "$T/tb/kartframe-1/"; tar -czf "$T/rel.tar.gz" -C "$T/tb" kartframe-1
@@ -149,10 +161,13 @@ rm -rf "$T/app"; "$HERE/install.sh" "$T/rel.tar.gz" > "$T/install5.log" 2>&1
 check "tarball unpacks into the app dir only" test -x "$T/app/kartframe" -a -f "$T/app/resources/a"
 mkdir -p "$T/kf"; mkdir -p "$KARTFRAME_HOME/game"; mkdir -p "$HOME/.local/share/WiiCompiled"; echo mine > "$HOME/.local/share/WiiCompiled/x"; echo save > "$KARTFRAME_HOME/keep.txt"
 "$HERE/uninstall.sh" > "$T/un1.log" 2>&1
-check "uninstall removes shortcut and app" test "$(count KartFrame)" = 0 -a ! -d "$T/app"
+check "uninstall removes shortcut and app" test "$(count 'KartFrame Wii')" = 0 -a ! -d "$T/app"
 check "uninstall keeps the dev shortcut and the user data" test "$(count 'KartFrame (dev)')" = 1 -a -f "$KARTFRAME_HOME/keep.txt"
 KARTFRAME_APP=$T/app-dev "$HERE/uninstall.sh" --dev > "$T/un2.log" 2>&1
 check "uninstall --dev removes it" test "$(count 'KartFrame (dev)')" = 0 -a "$(count)" = "$BEFORE"
+python3 "$HERE/steam-cef.py" --vdf "$VDF" --name KartFrame --exe '"x"' --startdir '"y"' > /dev/null
+"$HERE/uninstall.sh" > "$T/un-old.log" 2>&1
+check "uninstall also removes a shortcut still called KartFrame" test "$(count KartFrame)" = 0 -a "$(count)" = "$BEFORE"
 "$HERE/uninstall.sh" --purge > "$T/un3.log" 2>&1
 check "--purge removes KARTFRAME_HOME only" test ! -e "$KARTFRAME_HOME" -a -f "$HOME/.local/share/WiiCompiled/x"
 
