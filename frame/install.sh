@@ -216,6 +216,7 @@ else
     # The shortcut by its name, else by the name up to 1.1.0, renamed in place (same appid, art and play time).
     EXISTING=$($CEF "(() => { const apps = (appStore.allApps || []).filter(a => a.app_type === 1073741824); for (const a of apps) { if (a.display_name === '$NAME') return a.appid; } if ('$OLD_NAME') { for (const a of apps) { if (a.display_name === '$OLD_NAME') { SteamClient.Apps.SetShortcutName(a.appid, '$NAME'); return 'r' + a.appid; } } } return 0; })()" 2> /dev/null || echo 0)
     if [ "$EXISTING" != "0" ] && [ -n "$EXISTING" ]; then
+        EXISTING=${EXISTING//\"/}   # steam-cef.py prints JSON: the "r<appid>" string comes quoted
         case $EXISTING in r*) EXISTING=${EXISTING#r}; echo "renamed the '$OLD_NAME' shortcut to '$NAME' (appid $EXISTING)" ;; esac
         APPID=$EXISTING
         echo "Steam already has a '$NAME' shortcut (appid $APPID): updating it"
