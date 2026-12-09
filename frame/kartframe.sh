@@ -71,6 +71,31 @@ exec > "$SESSION/launch.log" 2>&1
 log() { echo "$(date +%T) $*"; }
 log "KartFrame wrapper, session $STAMP, steam appid '${SteamAppId:-unset}'"
 
+# An app update (System tab, Update: kartframe-mods runs the new release's install.sh while the game runs).
+# install.sh holds .install.lock while it replaces the program's files: wait for it. An update that was cut off
+# before its install.sh finished (update/installing names a process that is gone) is undone: the program folder
+# goes back to the snapshot the update took first (update/app-before), and that version starts.
+if command -v flock > /dev/null && [ -f "$HERE/.install.lock" ]; then
+    exec {IL}< "$HERE/.install.lock"
+    flock -s -w 600 "$IL" || log "an install still holds $HERE/.install.lock after 10 minutes; starting anyway"
+    exec {IL}<&-
+fi
+if [ -f "$KFHOME/update/installing" ]; then
+    read -r UPID < "$KFHOME/update/installing"
+    if ! [[ "$UPID" =~ ^[0-9]+$ ]] || [ "$(cat "/proc/$UPID/comm" 2> /dev/null)" != kartframe-mods ]; then
+        if [ -d "$KFHOME/update/app-before" ] && [ -f "$KFHOME/update/app-before/kartframe.sh" ] &&
+            rm -rf "$KFHOME/update/app-failed" && mv -T "$HERE" "$KFHOME/update/app-failed" && mv -T "$KFHOME/update/app-before" "$HERE"; then
+            rm -rf "$KFHOME/update/app-failed" "$KFHOME/update/installing"
+            printf '%s\n' "The update stopped before it finished; KartFrame is back to the version it had." > "$KFHOME/update/error"
+            log "app update: cut off before install.sh finished; the program folder is back to $(cat "$HERE/VERSION" 2> /dev/null)"
+            export KARTFRAME_RESTARTS=$(( ${KARTFRAME_RESTARTS:-0} + 1 ))   # a session of its own
+            exec bash "$HERE/kartframe.sh" "${ORIG_ARGS[@]}"
+        fi
+        rm -f "$KFHOME/update/installing"
+        log "app update: cut off before install.sh finished, and there is no snapshot to go back to"
+    fi
+fi
+
 # One launch's test environment: VAR=value lines (KARTFRAME_*, DISABLE_VULKAN_FDM_INJECTION_LAYER, ...).
 # A queue of one-launch test settings (KFHOME/session.queue/*.env, taken in name order): when no
 # session.env is waiting, the next queued file becomes this launch's session.env.
@@ -249,6 +274,15 @@ for t in "$HERE/kit/bin/kartframe-mods" "$KFHOME/bin/kartframe-mods"; do
     [ -x "$t" ] || continue
     export KARTFRAME_MODS_TOOL=$t
     (env -u LD_LIBRARY_PATH -u LD_PRELOAD "$t" status --write > /dev/null 2>&1 &)
+    # The app update check: at most once a day, a release install only (it has a VERSION), and not with System >
+    # Check for updates off ([updates] check = false in Config.toml). It asks GitHub for the latest release only.
+    UPDATES=$(awk -F= '/^[ \t]*\[/ { u = ($0 ~ /^[ \t]*\[updates\][ \t]*$/) } u && $1 ~ /^[ \t]*check[ \t]*$/ {
+        v = $2; sub(/#.*/, "", v); gsub(/[ \t"]/, "", v); print v; exit }' "$KFHOME/UserData/Config.toml" 2> /dev/null)
+    if [ -f "$HERE/VERSION" ] && [ "$UPDATES" != false ]; then
+        (env -u LD_LIBRARY_PATH -u LD_PRELOAD "$t" app-update check --if-due > /dev/null 2>&1 &)
+    else
+        (env -u LD_LIBRARY_PATH -u LD_PRELOAD "$t" app-update status --write > /dev/null 2>&1 &)
+    fi
     # The chosen pack that needs a full build for this kit: its rebuild, as a detached job with the game's build
     # policy (idle priority, off the game's core), since the game starts now.
     if [ -n "$REBUILD" ]; then

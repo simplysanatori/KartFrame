@@ -1,5 +1,7 @@
 #include "mods_tool.h"
 
+#include "app_update.h"
+
 #include "mods_zip.h"
 
 #include <cryptopp/sha.h>
@@ -132,7 +134,8 @@ uint32_t Be32(const unsigned char* p) {
     return (static_cast<uint32_t>(p[0]) << 24) | (static_cast<uint32_t>(p[1]) << 16) | (static_cast<uint32_t>(p[2]) << 8) | p[3];
 }
 
-// The process's start time (clock ticks since boot), 0 when it is gone or a zombie.
+} // namespace
+
 uint64_t ProcStart(long pid) {
     std::ifstream in("/proc/" + std::to_string(pid) + "/stat");
     std::string text;
@@ -150,11 +153,8 @@ uint64_t ProcStart(long pid) {
     return start;
 }
 
-// fork + exec, the child's output in log (appended when append). The exit status, -1 on a signal.
-// before: run in the child once its output is the log, just before the exec.
 int RunProcess(const std::vector<std::string>& argv, const fs::path& log, bool append,
-               const std::vector<std::pair<std::string, std::string>>& env = {},
-               const std::function<void()>& before = {}) {
+               const std::vector<std::pair<std::string, std::string>>& env, const std::function<void()>& before) {
     std::fflush(nullptr);
     const pid_t pid = fork();
     if (pid < 0) throw ModError("Could not start a helper program.");
@@ -181,6 +181,8 @@ int RunProcess(const std::vector<std::string>& argv, const fs::path& log, bool a
     }
     return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
 }
+
+namespace {
 
 fs::path ModDir(const std::string& id) { return CurrentPaths().mods / id; }
 
@@ -968,6 +970,8 @@ CodeInfo Verify(const std::string& id, const Edition& edition, const fs::path& s
     return code;
 }
 
+} // namespace
+
 std::vector<int> AllowedCpus() {
     std::vector<int> cpus;
     cpu_set_t set;
@@ -977,6 +981,8 @@ std::vector<int> AllowedCpus() {
         if (CPU_ISSET(c, &set)) cpus.push_back(c);
     return cpus;
 }
+
+namespace {
 
 std::string CpuList(const std::vector<int>& cpus) {
     std::string out;
@@ -1042,8 +1048,10 @@ std::string ErrorText(const std::exception& e) {
 
 // ---- jobs ----------------------------------------------------------------------------------------------
 
-Json RunningJob(const std::string& id) {
-    const Json job = ReadJson(ModDir(id) / "job.json");
+Json RunningJob(const std::string& id) { return RunningJobIn(ModDir(id)); }
+
+Json RunningJobIn(const fs::path& dir) {
+    const Json job = ReadJson(dir / "job.json");
     if (!job["pid"].IsNumber()) return {};
     const long pid = static_cast<long>(job["pid"].AsInt());
     if (pid <= 0) return {};
@@ -1256,6 +1264,12 @@ int StartJob(const std::string& action, const std::string& id, const std::string
     } catch (const fs::filesystem_error& e) {
         throw ModError("Could not start: " + e.code().message() + ".");
     }
+    // The status before the job may write its own, so the job's last word is the one that stays.
+    return StartDetached(mdir, action, [&] { return RunJob(action, id, edition, file); }, [] { WriteStatus(); });
+}
+
+int StartDetached(const fs::path& mdir, const std::string& action, const std::function<int()>& run,
+                  const std::function<void()>& started) {
     int go[2];
     if (pipe2(go, O_CLOEXEC) != 0) throw ModError("Could not start the job.");
     std::fflush(nullptr);
@@ -1285,7 +1299,7 @@ int StartJob(const std::string& action, const std::string& id, const std::string
         closefrom(3);
         int rc = 1;
         try {
-            rc = RunJob(action, id, edition, file);
+            rc = run();
         } catch (...) {
         }
         std::fflush(nullptr);
@@ -1299,8 +1313,7 @@ int StartJob(const std::string& action, const std::string& id, const std::string
         job.Set("started", static_cast<int64_t>(std::time(nullptr)));
         job.Set("start", static_cast<int64_t>(ProcStart(pid)));
         WriteAtomic(mdir / "job.json", job.Dump());
-        // The status before the job may write its own, so the job's last word is the one that stays.
-        WriteStatus();
+        if (started) started();
     } catch (const std::exception&) {
         close(go[1]);
         kill(pid, SIGKILL);
@@ -1519,10 +1532,11 @@ int Main(int argc, char** argv) {
     const auto usage = [] {
         std::cerr << "usage: kartframe-mods catalog | status [--write] | install <id> [--edition E] | update <id> [--edition E]\n"
                      "       | add <id> <file> [--edition E] | rebuild <id> | remove <id> | select <id|base> | cancel <id>\n"
-                     "       | job <action> <id> [--edition E] [--file F]\n";
+                     "       | job <action> <id> [--edition E] [--file F] | app-update ... (app_update.h)\n";
         return 2;
     };
     if (args.empty()) return usage();
+    if (args[0] == "app-update") return update::Main(std::vector<std::string>(args.begin() + 1, args.end()));
     const std::string cmd = args[0];
     std::vector<std::string> pos;
     std::string edition, file;

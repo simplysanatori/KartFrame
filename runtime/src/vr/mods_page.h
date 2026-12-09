@@ -33,10 +33,30 @@ struct Pack {
     std::string stage, text; ///< the progress line
 };
 
+/// KartFrame's own update (the System tab): $KARTFRAME_HOME/update/status.toml, written by kartframe-mods
+/// app-update (tools/mods/app_update.h), and while its job runs update/progress.
+struct AppUpdate {
+    bool available = false;   ///< a release install the updater can write to (status.toml says so)
+    std::string running;      ///< the version this game started as ($KARTFRAME_APP/VERSION then)
+    std::string installed;    ///< $KARTFRAME_APP/VERSION now
+    std::string latest;       ///< a newer release on GitHub, empty when none
+    uint64_t size = 0;        ///< its download
+    int64_t checked = 0;      ///< when GitHub last answered (Unix time), 0 never
+    std::string checkError;   ///< the last check's failure (the rate limit, no connection)
+    std::string error;        ///< the last install's failure
+    bool working = false;     ///< the install job runs (update/job.json names a live process)
+    bool cancellable = false; ///< it downloads, checks or unpacks (not yet installing)
+    int percent = 0;
+    std::string stage, text;  ///< the progress line
+    /// Installed while this game ran: Restart now starts it.
+    bool Ready() const { return !running.empty() && !installed.empty() && installed != running; }
+};
+
 struct Status {
     bool available = false;      ///< $KARTFRAME_HOME/mods/status.toml is there (kartframe.sh writes it)
     std::string selected = "base"; ///< what starts next (mods/selected)
     std::vector<Pack> packs;
+    AppUpdate update;
     uint64_t generation = 0; ///< changes whenever anything shown changed
 };
 
@@ -49,8 +69,8 @@ void Invalidate();
 std::string RunningId();
 
 /// Starts the helper with these arguments (install <id> --edition E, add <id> <file>, update, remove,
-/// cancel), detached. False when there is no helper or it could not start; either way the reason is on the
-/// pack's row (Current()).
+/// cancel; app-update install, app-update cancel), detached. False when there is no helper or it could not
+/// start; either way the reason is on the pack's row (Current()), or for app-update on the update's.
 bool RunHelper(const std::vector<std::string>& args);
 
 /// Files the player may add: their Downloads folder and $KARTFRAME_HOME/mods/incoming (zips, disc

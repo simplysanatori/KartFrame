@@ -19,6 +19,7 @@
 //   kartframe-mods cancel <id>                 stops a running job
 //   kartframe-mods job <action> <id> [--edition E] [--file F]
 //                                              runs a job in the foreground (what the detached job runs)
+//   kartframe-mods app-update ...              KartFrame's own updates (app_update.h)
 //
 // Exit status: 0 done (or the job started), 1 failed with the reason on the pack's row (mods/<id>/error and
 // status.toml), 2 bad arguments, 3 refused without a row change (a job for the pack already runs).
@@ -147,6 +148,21 @@ int StartJob(const std::string& action, const std::string& id, const std::string
 
 /// The running job of a pack (job.json naming a live process), or null.
 Json RunningJob(const std::string& id);
+
+/// What StartJob does, for any job folder (the app updater's too): run() in a detached child, its output in
+/// dir/job.log, dir/job.json naming it; started() runs once job.json is written and before run() begins.
+int StartDetached(const fs::path& dir, const std::string& action, const std::function<int()>& run,
+                  const std::function<void()>& started = {});
+/// The job dir/job.json names, when that process still runs (and is the same process); else null.
+Json RunningJobIn(const fs::path& dir);
+/// The process's start time (clock ticks since boot), 0 when it is gone or a zombie.
+uint64_t ProcStart(long pid);
+/// fork + exec, the child's output in log (appended when append). The exit status, -1 on a signal.
+/// before: run in the child once its output is the log, just before the exec.
+int RunProcess(const std::vector<std::string>& argv, const fs::path& log, bool append,
+               const std::vector<std::pair<std::string, std::string>>& env = {}, const std::function<void()>& before = {});
+/// The CPUs this process may run on.
+std::vector<int> AllowedCpus();
 
 std::string Selected();
 void Select(const std::string& id);

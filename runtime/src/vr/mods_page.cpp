@@ -99,6 +99,8 @@ struct Cache {
     std::map<std::string, std::string> startErrors; ///< a helper that did not start or stopped, per pack
     Status status;
     fs::file_time_type statusTime{};
+    fs::file_time_type updateTime{};
+    std::string updateError; ///< update/status.toml's error
     std::chrono::steady_clock::time_point checkedAt{};
     bool force = true;
     std::string signature;
@@ -151,6 +153,63 @@ void Load(Status& out, const fs::path& file) {
     }
 }
 
+std::string AppVersion() {
+    const char* app = std::getenv("KARTFRAME_APP");
+    if (!app || !*app) return {};
+    std::string line = ReadLine(fs::path(app) / "VERSION");
+    line.erase(std::remove_if(line.begin(), line.end(), [](unsigned char ch) { return std::isspace(ch); }), line.end());
+    return line;
+}
+
+// The update's part of the view: status.toml when it changed, the program folder's VERSION, the job and its
+// progress, and a helper that did not start. Returns its part of the signature.
+std::string LoadUpdate(Cache& c, const fs::path& home) {
+    AppUpdate& u = c.status.update;
+    static const std::string running = AppVersion(); // the version this game started as
+    u.running = running;
+    u.installed = AppVersion();
+    const fs::path dir = home / "update", file = dir / "status.toml";
+    std::error_code ec;
+    const auto time = fs::last_write_time(file, ec);
+    if (ec) {
+        u.available = false;
+    } else if (time != c.updateTime) {
+        c.updateTime = time;
+        try {
+            const toml::value doc = toml::parse(file.string());
+            u.available = toml::find_or<bool>(doc, "available", false);
+            u.latest = toml::find_or<std::string>(doc, "latest", "");
+            u.size = static_cast<uint64_t>(std::max<int64_t>(toml::find_or<int64_t>(doc, "size", 0), 0));
+            u.checkError = toml::find_or<std::string>(doc, "check_error", "");
+            u.checked = toml::find_or<int64_t>(doc, "checked", 0);
+            c.updateError = toml::find_or<std::string>(doc, "error", "");
+        } catch (const std::exception& e) {
+            RT_LOG(RT_TAG_RUNTIME) << "update: could not read " << file.string() << ": " << e.what() << std::endl;
+        }
+    }
+    u.working = JobAlive(dir / "job.json");
+    u.error = c.updateError;
+    // A job.json whose process is gone without a word (the job removes it when it ends).
+    if (!u.working && u.error.empty() && fs::exists(dir / "job.json", ec)) u.error = "The update stopped before it finished.";
+    if (const auto err = c.startErrors.find("app-update"); err != c.startErrors.end()) {
+        u.error = err->second;
+        u.working = false;
+    }
+    u.percent = 0;
+    u.stage.clear();
+    u.text.clear();
+    if (u.working) {
+        std::istringstream in(ReadLine(dir / "progress"));
+        in >> u.percent >> u.stage;
+        std::getline(in, u.text);
+        if (!u.text.empty() && u.text.front() == ' ') u.text.erase(0, 1);
+        u.percent = std::clamp(u.percent, 0, 100);
+    }
+    u.cancellable = u.working && (u.stage == "start" || u.stage == "download" || u.stage == "verify" || u.stage == "unpack");
+    return "|update" + std::string(u.available ? "a" : "") + u.installed + u.latest + (u.working ? "w" : "") + std::to_string(u.percent) +
+           u.text + u.error + u.checkError;
+}
+
 } // namespace
 
 const Status& Current() {
@@ -163,8 +222,15 @@ const Status& Current() {
     const fs::path home = Home();
     const fs::path file = home.empty() ? fs::path() : home / "mods" / "status.toml";
     std::error_code ec;
+    const std::string updateSignature = home.empty() ? std::string() : LoadUpdate(c, home);
     c.status.available = !home.empty() && fs::exists(file, ec);
-    if (!c.status.available) return c.status;
+    if (!c.status.available) {
+        if (updateSignature != c.signature) {
+            c.signature = updateSignature;
+            c.status.generation++;
+        }
+        return c.status;
+    }
     const auto time = fs::last_write_time(file, ec);
     if (!ec && time != c.statusTime) {
         c.statusTime = time;
@@ -173,7 +239,7 @@ const Status& Current() {
     std::string selected = ReadLine(home / "mods" / "selected");
     selected.erase(std::remove_if(selected.begin(), selected.end(), [](unsigned char ch) { return std::isspace(ch); }), selected.end());
     if (!selected.empty() && (selected == "base" || ValidId(selected))) c.status.selected = selected;
-    std::string signature = c.status.selected;
+    std::string signature = c.status.selected + updateSignature;
     for (Pack& pack : c.status.packs) {
         const fs::path dir = home / "mods" / pack.id;
         pack.working = JobAlive(dir / "job.json");
@@ -220,6 +286,7 @@ void Invalidate() {
 namespace {
 // The pack a helper command is about ("install deluxe-x ..."), empty for none.
 std::string PackOf(const std::vector<std::string>& args) {
+    if (!args.empty() && args[0] == "app-update") return "app-update"; // the System tab's update row
     return args.size() >= 2 && ValidId(args[1]) ? args[1] : std::string();
 }
 

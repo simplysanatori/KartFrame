@@ -11,6 +11,7 @@
 #include <map>
 #include <memory>
 #include <set>
+#include <vector>
 
 namespace kf::modstool {
 namespace {
@@ -20,7 +21,7 @@ namespace fs = std::filesystem;
 constexpr const char* kUserAgent = "KartFrame-Mods/1";
 const std::set<std::string> kAllowedHosts = {
     "update.rwfc.net", "cdn.update.rwfc.net", "raw.githubusercontent.com", "github.com",
-    "objects.githubusercontent.com", "release-assets.githubusercontent.com", "codeload.github.com",
+    "objects.githubusercontent.com", "release-assets.githubusercontent.com", "codeload.github.com", "api.github.com",
     "drive.google.com", "drive.usercontent.google.com"};
 
 void GlobalInit() {
@@ -84,7 +85,23 @@ struct Transfer {
     const std::function<void(uint64_t, uint64_t)>* progress = nullptr;
     std::chrono::steady_clock::time_point last{};
     CURL* curl = nullptr;
+    std::vector<std::string> sendHeaders;     // extra request headers ("Accept: ...")
+    long rateRemaining = -1;                  // x-ratelimit-remaining of the last answer, -1 when it had none
+    int64_t rateReset = 0;                    // x-ratelimit-reset (Unix time), 0 when none
 };
+
+size_t OnHeader(char* data, size_t size, size_t n, void* user) {
+    auto* t = static_cast<Transfer*>(user);
+    const size_t bytes = size * n;
+    const std::string line = Lower(std::string(data, bytes));
+    const auto value = [&line](const char* name) -> const char* {
+        const size_t len = std::strlen(name);
+        return line.compare(0, len, name) == 0 ? line.c_str() + len : nullptr;
+    };
+    if (const char* v = value("x-ratelimit-remaining:")) t->rateRemaining = std::strtol(v, nullptr, 10);
+    if (const char* v = value("x-ratelimit-reset:")) t->rateReset = std::strtoll(v, nullptr, 10);
+    return bytes;
+}
 
 size_t OnData(char* data, size_t size, size_t n, void* user) {
     auto* t = static_cast<Transfer*>(user);
@@ -153,7 +170,18 @@ long Request(Transfer& t, long totalTimeout, std::string& location) {
     curl_easy_setopt(c, CURLOPT_URL, t.url.c_str());
     curl_easy_setopt(c, CURLOPT_USERAGENT, kUserAgent);
     curl_easy_setopt(c, CURLOPT_FOLLOWLOCATION, 0L);
-    curl_easy_setopt(c, CURLOPT_FAILONERROR, 1L);
+    // A text answer's error code is checked here, after its headers are in (GitHub's rate limit is in them).
+    curl_easy_setopt(c, CURLOPT_FAILONERROR, t.part.empty() ? 0L : 1L);
+    struct SlistDeleter {
+        void operator()(curl_slist* l) const { curl_slist_free_all(l); }
+    };
+    std::unique_ptr<curl_slist, SlistDeleter> headers;
+    for (const auto& h : t.sendHeaders) headers.reset(curl_slist_append(headers.release(), h.c_str()));
+    if (headers) curl_easy_setopt(c, CURLOPT_HTTPHEADER, headers.get());
+    t.rateRemaining = -1;
+    t.rateReset = 0;
+    curl_easy_setopt(c, CURLOPT_HEADERFUNCTION, OnHeader);
+    curl_easy_setopt(c, CURLOPT_HEADERDATA, &t);
     curl_easy_setopt(c, CURLOPT_PROTOCOLS_STR, loopbackTest ? "http,https" : "https");
     curl_easy_setopt(c, CURLOPT_NOSIGNAL, 1L);
     curl_easy_setopt(c, CURLOPT_CONNECTTIMEOUT, 30L);
@@ -172,8 +200,16 @@ long Request(Transfer& t, long totalTimeout, std::string& location) {
         t.file = nullptr;
     }
     if (t.writeFailed) throw ModError("Could not save the download (is the disk full?).");
-    if (rc == CURLE_HTTP_RETURNED_ERROR) {
-        throw ModError("The download failed: the server answered " + std::to_string(code) + ".");
+    if (rc == CURLE_HTTP_RETURNED_ERROR || (rc == CURLE_OK && code >= 400)) {
+        HttpError e("The download failed: the server answered " + std::to_string(code) + ".");
+        e.code = code;
+        e.rateLimited = code == 429 || (code == 403 && t.rateRemaining == 0);
+        e.resetAt = t.rateReset;
+        throw e;
+    }
+    if (rc == CURLE_COULDNT_RESOLVE_HOST || rc == CURLE_COULDNT_RESOLVE_PROXY || rc == CURLE_COULDNT_CONNECT ||
+        rc == CURLE_OPERATION_TIMEDOUT) {
+        throw NoConnection(std::string("The download failed: ") + curl_easy_strerror(rc) + ".");
     }
     if (rc != CURLE_OK) throw ModError(std::string("The download failed: ") + curl_easy_strerror(rc) + ".");
     location.clear();
@@ -281,11 +317,12 @@ std::string DriveConfirm(const std::string& html) {
     throw ModError("Google Drive did not offer the file.");
 }
 
-std::string FetchText(const std::string& url, long timeoutSeconds) {
+std::string FetchText(const std::string& url, long timeoutSeconds, const std::vector<std::string>& headers) {
     GlobalInit();
     Transfer t;
     t.url = url;
     t.memoryCap = 4 << 20;
+    t.sendHeaders = headers;
     for (int hop = 0; hop < 10; ++hop) {
         CheckUrl(t.url);
         std::string next;

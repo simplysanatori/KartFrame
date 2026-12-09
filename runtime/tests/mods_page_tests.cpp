@@ -69,6 +69,10 @@ int main() {
     setenv("KARTFRAME_MODS_CATALOG", KF_MODS_CATALOG, 1);
     setenv("KARTFRAME_KIT", (tmp / "kit").c_str(), 1);
     setenv("KARTFRAME_MODS_TOOL", KF_MODS_TOOL, 1);
+    // The program folder: its VERSION is the version this game started as (read at the first Current()).
+    const fs::path app = tmp / "app";
+    Put(app / "VERSION", "1.1.0\n");
+    setenv("KARTFRAME_APP", app.c_str(), 1);
     // What kartframe.sh does at each start.
     const int rc = std::system((std::string("'") + KF_MODS_TOOL + "' status --write").c_str());
     Check("kartframe-mods status --write", rc == 0 && fs::exists(home / "mods" / "status.toml"));
@@ -154,6 +158,46 @@ int main() {
         Check("stale: Playing while it runs", p && kf::mods::InstalledText(*p, true) == "Playing: 6.13.5");
         fs::remove_all(rr);
         fs::remove(tmp / "kit" / "kit.json");
+    }
+
+    // The app update (the System tab): update/status.toml, the job's progress, Ready once it installed.
+    {
+        const fs::path u = home / "update";
+        Put(u / "status.toml", "installed = \"1.1.0\"\nlatest = \"1.2.0\"\npage = \"\"\ncheck_error = \"\"\nerror = \"\"\n"
+                               "available = true\nsize = 1200000000\nchecked = 5\n");
+        kf::mods::Invalidate();
+        {
+            const auto& up = kf::mods::Current().update;
+            Check("update: status.toml read", up.available && up.latest == "1.2.0" && up.size == 1200000000 && up.checked == 5 &&
+                                                  up.running == "1.1.0" && !up.Ready() && !up.working && up.error.empty());
+        }
+        Put(u / "job.json", "{\"pid\": " + std::to_string(getpid()) + "}");
+        Put(u / "progress", "23 download Downloading \xC2\xB7 1 of 2 MB\n");
+        kf::mods::Invalidate();
+        {
+            const auto& up = kf::mods::Current().update;
+            Check("update: a running job, its percentage and text; Cancel while it downloads",
+                  up.working && up.percent == 23 && up.text == "Downloading \xC2\xB7 1 of 2 MB" && up.cancellable);
+        }
+        Put(u / "progress", "70 compile Updating the game for this version \xC2\xB7 3 of 9\n");
+        kf::mods::Invalidate();
+        Check("update: no Cancel once install.sh runs", kf::mods::Current().update.working && !kf::mods::Current().update.cancellable &&
+                                                            kf::mods::Current().update.percent == 70);
+        Put(u / "job.json", "{\"pid\": 999999999}");
+        kf::mods::Invalidate();
+        Check("update: a job that stopped without a word says so", !kf::mods::Current().update.working &&
+                                                                     !kf::mods::Current().update.error.empty());
+        fs::remove(u / "job.json");
+        Put(app / "VERSION", "1.2.0\n");
+        kf::mods::Invalidate();
+        Check("update: installed while the game ran: Ready (Restart now)",
+              kf::mods::Current().update.Ready() && kf::mods::Current().update.installed == "1.2.0" &&
+                  kf::mods::Current().update.running == "1.1.0");
+        setenv("KARTFRAME_MODS_TOOL", (tmp / "no-such-helper").c_str(), 1);
+        Check("update: a helper that cannot start: RunHelper says false", !kf::mods::RunHelper({"app-update", "install"}));
+        kf::mods::Invalidate();
+        Check("update: and the update row says why", !kf::mods::Current().update.error.empty());
+        setenv("KARTFRAME_MODS_TOOL", KF_MODS_TOOL, 1);
     }
 
     fs::remove_all(tmp);
