@@ -116,7 +116,9 @@ def compile_kinds(build, repo):
         "translated": lambda f: "/build_shards/base_common/" in f or "/build_shards/base_sensitive/" in f,
         "product": lambda f: "/build_shards/base_registration/" in f or "/build_shards/base_dispatch/" in f,
         "runtime": lambda f: f.endswith("/data_sections_init.cpp") or f.endswith("/guest_symbol_table.cpp"),
-        "asm": lambda f: f.endswith("data_sections_init_blobs_elf.S"),
+        # A translation made on Windows has PE/COFF blob assembly, which CMake rewrites to *_elf.S; one made on
+        # Linux is ELF already and is compiled as it is. Only the flags are read from it.
+        "asm": lambda f: f.endswith(("data_sections_init_blobs_elf.S", "/data_sections_init_blobs.S")),
     }
     kit_include_src = os.path.normpath(str(repo / "runtime/include"))
     out = {}
