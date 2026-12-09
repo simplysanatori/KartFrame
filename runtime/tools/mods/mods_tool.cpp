@@ -37,6 +37,9 @@ constexpr const char* kRrOldHost = "http://update.rwfc.net:8000/";
 constexpr const char* kRrNewHost = "https://update.rwfc.net/";
 constexpr uint32_t kModuleWindow = 0x200000; // the Kamek module window above MEM1 (runtime/src/memory.cpp)
 
+// The progress text of a rebuild for this version of the app (shown with its percentage on the pack's row).
+constexpr const char* kRebuildText = "Updating for this version";
+
 // A job for the pack runs already: refused, nothing on the row changes (exit 3).
 struct AlreadyRunning : std::runtime_error {
     using std::runtime_error::runtime_error;
@@ -936,6 +939,20 @@ std::string KitFingerprint() {
     return kit.Str("fingerprint");
 }
 
+// The pack has a build for this kit: in bin/, or complete in bin.next/ (setup.sh made it while the pack's game
+// ran; kartframe.sh swaps it in at the next start). kartframe.build.txt is the last file setup.sh writes there.
+bool BuiltFor(const fs::path& mdir, const std::string& kit) {
+    for (const char* dir : {"bin", "bin.next"}) {
+        const fs::path bin = mdir / dir;
+        if (!IsFile(bin / "kartframe") || !IsFile(bin / "kartframe.fingerprint")) continue;
+        if (std::string(dir) == "bin.next" && !IsFile(bin / "kartframe.build.txt")) continue;
+        std::string fp = ReadFile(bin / "kartframe.fingerprint");
+        fp = Strip(fp.substr(0, fp.find('\n')));
+        if (fp == kit) return true;
+    }
+    return false;
+}
+
 CodeInfo Verify(const std::string& id, const Edition& edition, const fs::path& sd) {
     Progress(id, 36, "check", "Checking the pack");
     std::string codePul = edition.layout.Str("code_pul");
@@ -973,13 +990,19 @@ std::string CpuList(const std::vector<int>& cpus) {
     return out;
 }
 
-// frame/setup.sh --profile: translate and compile; it keeps the progress file current.
-void Build(const std::string& id) {
-    Progress(id, 38, "translate", "Translating");
+// frame/setup.sh --profile: translate and compile; it keeps the progress file current. With a text (a rebuild
+// for this version), every progress line of the build says it instead of each step's own.
+void Build(const std::string& id, const std::string& text = {}) {
+    if (text.empty()) {
+        Progress(id, 38, "translate", "Translating");
+    } else {
+        Progress(id, 0, "translate", text);
+    }
     const Paths paths = CurrentPaths();
     const BuildPolicy policy = ChooseBuildPolicy(GameRunning(), AllowedCpus());
     std::vector<std::pair<std::string, std::string>> env{{"KARTFRAME_HOME", paths.home.string()},
                                                          {"KARTFRAME_PROGRESS", (paths.mods / id / "progress").string()}};
+    if (!text.empty()) env.emplace_back("KARTFRAME_PROGRESS_TEXT", text);
     if (policy.threads > 0) env.emplace_back("KARTFRAME_THREADS", std::to_string(policy.threads));
     if (policy.jobs > 0) env.emplace_back("KARTFRAME_JOBS", std::to_string(policy.jobs));
     const int rc = RunProcess({"nice", "-n", "5", "bash", paths.setup.string(), "--profile", id}, paths.mods / id / "build.log", false,
@@ -1095,6 +1118,17 @@ int RunJob(const std::string& action, const std::string& id, const std::string& 
     try {
         if (action == "remove") {
             Remove(id);
+        } else if (action == "rebuild") {
+            // The installed pack, as it is, built for the installed kit (after an app update): no catalogue, no
+            // download. setup.sh keeps the translated code when it can, so this is usually only the link.
+            if (!IsFile(mdir / "profile.yml") || !IsDir(mdir / "sd") || !state.IsObject() || !state.Truthy()) {
+                throw ModError("That pack is not installed.");
+            }
+            Build(id, kRebuildText);
+            const fs::path built = IsFile(mdir / "bin.next" / "kartframe.build.txt") ? mdir / "bin.next" : mdir / "bin";
+            state.Set("build", IsFile(built / "kartframe.build.txt") ? ReadFile(built / "kartframe.build.txt") : std::string());
+            WriteAtomic(mdir / "state.json", state.Dump(1));
+            Progress(id, 100, "done", "Ready");
         } else {
             const Catalog packs = LoadCatalog();
             const Pack* pack = FindPack(packs, id);
@@ -1161,10 +1195,8 @@ int RunJob(const std::string& action, const std::string& id, const std::string& 
                 const fs::path binary = mdir / "bin" / "kartframe";
                 // A build is needed for new code, a changed descriptor or another kit (an app update); Purple
                 // and Purple Lite share their Code.pul, so a switch between them is files only.
-                const fs::path builtFor = mdir / "bin" / "kartframe.fingerprint";
                 const std::string kit = KitFingerprint();
-                const std::string built = IsFile(builtFor) ? Strip(ReadFile(builtFor)) : std::string();
-                const bool staleKit = !kit.empty() && kit != built;
+                const bool staleKit = !kit.empty() && !BuiltFor(mdir, kit);
                 if (newPul != oldPul || !IsFile(binary) || staleKit || Sha256Of(mdir / "profile.yml") != state.Str("descriptor_sha256")) {
                     Build(id);
                 } else {
@@ -1346,6 +1378,12 @@ void Select(const std::string& id) {
     WriteAtomic(paths.mods / "selected", id + "\n");
 }
 
+bool StaleBuild(const std::string& id) {
+    if (!ValidId(id)) return false;
+    const std::string kit = KitFingerprint();
+    return !kit.empty() && IsFile(ModDir(id) / "bin" / "kartframe") && !BuiltFor(ModDir(id), kit);
+}
+
 Json Status(bool live) {
     const Paths paths = CurrentPaths();
     const Catalog packs = LoadCatalog(live);
@@ -1393,6 +1431,7 @@ Json Status(bool live) {
         p.Set("edition", state["edition"]);
         p.Set("version", state["version"]);
         p.Set("update", update);
+        p.Set("stale", installed && StaleBuild(id));
         Json prog = Json::Object();
         const bool digits = !percentText.empty() && std::all_of(percentText.begin(), percentText.end(), [](unsigned char c) { return std::isdigit(c); });
         prog.Set("percent", digits ? static_cast<int64_t>(std::strtol(percentText.c_str(), nullptr, 10)) : 0);
@@ -1439,7 +1478,8 @@ void WriteStatusOf(const Json& data) {
         for (const char* k : {"id", "name", "state", "edition", "version", "error", "link", "link_label"}) {
             text += std::string(k) + " = " + TomlStr(p[k]) + "\n";
         }
-        text += std::string("update = ") + (p["update"].Truthy() ? "true" : "false") + "\n\n";
+        text += std::string("update = ") + (p["update"].Truthy() ? "true" : "false") + "\n";
+        text += std::string("stale = ") + (p["stale"].Truthy() ? "true" : "false") + "\n\n";
         for (const Json& e : p["editions"].Items()) {
             text += "[[pack.editions]]\n";
             for (const char* k : {"id", "name", "tooltip", "format", "version"}) text += std::string(k) + " = " + TomlStr(e[k]) + "\n";
@@ -1478,7 +1518,7 @@ int Main(int argc, char** argv) {
     std::vector<std::string> args(argv + 1, argv + argc);
     const auto usage = [] {
         std::cerr << "usage: kartframe-mods catalog | status [--write] | install <id> [--edition E] | update <id> [--edition E]\n"
-                     "       | add <id> <file> [--edition E] | remove <id> | select <id|base> | cancel <id>\n"
+                     "       | add <id> <file> [--edition E] | rebuild <id> | remove <id> | select <id|base> | cancel <id>\n"
                      "       | job <action> <id> [--edition E] [--file F]\n";
         return 2;
     };
@@ -1520,7 +1560,7 @@ int Main(int argc, char** argv) {
             } else {
                 std::cout << Status(false).Dump(1) << std::endl;
             }
-        } else if ((cmd == "install" || cmd == "update") && need(1)) {
+        } else if ((cmd == "install" || cmd == "update" || cmd == "rebuild") && need(1)) {
             try {
                 StartJob(cmd, id, edition, {});
             } catch (const ModError& e) {

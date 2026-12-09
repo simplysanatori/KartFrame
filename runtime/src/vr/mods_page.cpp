@@ -128,6 +128,7 @@ void Load(Status& out, const fs::path& file) {
                 pack.link = toml::find_or<std::string>(p, "link", "");
                 pack.linkLabel = toml::find_or<std::string>(p, "link_label", "");
                 pack.update = toml::find_or<bool>(p, "update", false);
+                pack.stale = toml::find_or<bool>(p, "stale", false);
                 if (p.contains("editions") && p.at("editions").is_array()) {
                     for (const auto& e : p.at("editions").as_array()) {
                         Edition ed;
@@ -199,7 +200,8 @@ const Status& Current() {
             pack.stage = stage;
             pack.text = text;
         }
-        signature += "|" + pack.id + pack.state + (pack.working ? "w" : "") + std::to_string(pack.percent) + pack.text + pack.error;
+        signature += "|" + pack.id + pack.state + (pack.working ? "w" : "") + (pack.stale ? "s" : "") + std::to_string(pack.percent) +
+                     pack.text + pack.error;
     }
     if (signature != c.signature) {
         c.signature = signature;
@@ -380,6 +382,17 @@ bool OpenLink(const std::string& url) {
     RT_LOG(RT_TAG_RUNTIME) << "mods: opening " << url << (steam ? " in Steam" : "") << std::endl;
     return true;
 #endif
+}
+
+std::string InstalledText(const Pack& pack, bool playing) {
+    std::string status = std::string(playing ? "Playing" : "Installed") + (pack.version.empty() ? "" : ": " + pack.version);
+    if (pack.editions.size() > 1) {
+        for (const auto& e : pack.editions) {
+            if (e.id == pack.edition) status += " · " + e.name;
+        }
+    }
+    if (pack.stale) status += " · Needs a rebuild";
+    return status;
 }
 
 std::string SizeText(uint64_t bytes) {

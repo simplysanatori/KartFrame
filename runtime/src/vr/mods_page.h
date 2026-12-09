@@ -26,6 +26,7 @@ struct Pack {
     std::string error, link;
     std::string linkLabel; ///< the link's button ("Get from the Deluxe Discord")
     bool update = false;   ///< the catalogue has a newer release of the installed edition
+    bool stale = false;    ///< installed, but built for an older version of KartFrame (another kit): needs a rebuild
     std::vector<Edition> editions;
     bool working = false; ///< a job runs now (mods/<id>/job.json names a live process)
     int percent = 0;
@@ -70,5 +71,9 @@ bool OpenLink(const std::string& url);
 
 /// "5.6 GB", "940 MB".
 std::string SizeText(uint64_t bytes);
+
+/// An installed pack's state on its row: "Installed: 6.13.5 · Purple" ("Playing" while it runs), and
+/// " · Needs a rebuild" when it was built for an older version of KartFrame (stale).
+std::string InstalledText(const Pack& pack, bool playing);
 
 } // namespace kf::mods

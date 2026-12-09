@@ -260,6 +260,10 @@ int main() {
                "echo \"60 compile Compiling\" > \"$KARTFRAME_PROGRESS\"\n"
                "[ -n \"$KF_TEST_SETUP_SLEEP\" ] && sleep \"$KF_TEST_SETUP_SLEEP\"\n"
                "mkdir -p \"$d/bin\" && : > \"$d/bin/kartframe\"\n"
+               // the kit it was built for (setup.sh's kartframe.fingerprint) and the progress text it was given
+               "fp=$(sed -n 's/.*\"fingerprint\": *\"\\([0-9a-zA-Z]*\\)\".*/\\1/p' \"$KARTFRAME_KIT/kit.json\" 2>/dev/null)\n"
+               "[ -n \"$fp\" ] && echo \"$fp\" > \"$d/bin/kartframe.fingerprint\" && echo \"kit_fingerprint=$fp\" > \"$d/bin/kartframe.build.txt\"\n"
+               "echo \"${KARTFRAME_PROGRESS_TEXT:--}\" > \"$d/progress-text\"\n"
                // How it was started: threads, jobs, scheduling policy (5 is SCHED_IDLE), nice, CPUs.
                "echo \"${KARTFRAME_THREADS:--} ${KARTFRAME_JOBS:--} $(cut -d')' -f2 /proc/$$/stat | awk '{print $39, $17}')"
                " $(awk '/Cpus_allowed_list/{print $2}' /proc/$$/status)\" > \"$d/policy\"\n");
@@ -609,6 +613,59 @@ int main() {
                   ReadFile(mods / "deluxe-x" / "progress").rfind("0 cancelled", 0) == 0);
         unsetenv("KF_TEST_SETUP_SLEEP");
         fs::remove_all(mods / "deluxe-x");
+    }
+    {
+        // After an app update (another kit): a pack built for the old kit is stale on its row until it is built
+        // again; a build for this kit waiting in bin.next counts; rebuild needs no catalogue and no download.
+        const fs::path dx = mods / "deluxe-x";
+        const auto kitJson = [&](const std::string& fp) {
+            Put(tmp / "kit" / "kit.json", "{\n  \"schema\": 1,\n  \"fingerprint\": \"" + fp + "\"\n}\n");
+        };
+        Put(dx / "bin" / "kartframe", "");
+        Put(dx / "bin" / "kartframe.fingerprint", "kitA\n");
+        Put(dx / "profile.yml", "id: deluxe-x\n");
+        Put(dx / "sd" / "mkwdx" / "Binaries" / "Code.pul", Pul());
+        Json st = Json::Object();
+        st.Set("id", "deluxe-x");
+        st.Set("edition", "purple");
+        st.Set("version", "10.0");
+        WriteAtomic(dx / "state.json", st.Dump());
+        Check("stale: never without a kit (a development install)",
+              !StaleBuild("deluxe-x") && !PackStatus(Json(Status()), "deluxe-x")->Find("stale")->AsBool());
+        kitJson("kitA");
+        Check("stale: not when built for the installed kit", !StaleBuild("deluxe-x"));
+        kitJson("kitB");
+        const Json status = Status();
+        const Json* p = PackStatus(status, "deluxe-x");
+        Check("stale: after an app update, still installed", p && p->Find("stale")->AsBool() && p->Str("state") == "installed");
+        WriteStatus();
+        Check("stale: status.toml says so", ReadFile(mods / "status.toml").find("stale = true") != std::string::npos);
+        Put(dx / "bin.next" / "kartframe", "");
+        Put(dx / "bin.next" / "kartframe.fingerprint", "kitB\n");
+        Check("stale: a build for this kit still being written in bin.next does not count", StaleBuild("deluxe-x"));
+        Put(dx / "bin.next" / "kartframe.build.txt", "kit_fingerprint=kitB\n");
+        Check("stale: not with a finished build for this kit waiting in bin.next", !StaleBuild("deluxe-x"));
+        fs::remove_all(dx / "bin.next");
+        Check("stale: a pack that is not built is not stale", !StaleBuild("retro-rewind"));
+
+        rc = RunJob("rebuild", "deluxe-x", "", "");
+        const Json after = ReadJsonFile(dx / "state.json");
+        Check("rebuild: built for the installed kit, no longer stale",
+              rc == 0 && !StaleBuild("deluxe-x") && ReadFile(dx / "bin" / "kartframe.fingerprint") == "kitB\n");
+        Check("rebuild: the build's progress says Updating for this version", ReadFile(dx / "progress-text") == "Updating for this version\n");
+        Check("rebuild: Ready; the edition, version and pack files stay; the new build recorded",
+              ReadFile(dx / "progress").rfind("100 done Ready", 0) == 0 && after.Str("edition") == "purple" && after.Str("version") == "10.0" &&
+                  fs::exists(dx / "sd" / "mkwdx" / "Binaries" / "Code.pul") && after.Str("build").find("kitB") != std::string::npos);
+        kitJson("kitC");
+        rc = RunMain({"rebuild", "deluxe-x"});
+        Check("rebuild from the command line: a detached job that ends built for the kit",
+              rc == 0 && WaitJob("deluxe-x") && ReadFile(dx / "bin" / "kartframe.fingerprint") == "kitC\n" && !StaleBuild("deluxe-x"));
+        fs::remove_all(dx / "sd");
+        rc = RunJob("rebuild", "deluxe-x", "", "");
+        Check("rebuild without the pack's files: refused, the reason on the row",
+              rc == 1 && ReadFile(dx / "error").find("not installed") != std::string::npos);
+        fs::remove_all(dx);
+        fs::remove_all(tmp / "kit");
     }
     Check("bad ids are refused", RunMain({"install", "../x"}) == 2 && RunMain({"install", "deluxe-x", "--edition", "A B"}) == 2);
 

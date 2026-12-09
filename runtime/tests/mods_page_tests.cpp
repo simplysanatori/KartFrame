@@ -129,6 +129,33 @@ int main() {
               return p && !p->working && p->state == "failed" && p->error.find("no direct download") != std::string::npos;
           }));
 
+    // After an app update: a pack built for the old kit shows that it needs a rebuild (the page used to say only
+    // Installed while the wrapper started the base game instead), and stops saying so once it is built again.
+    {
+        fs::remove_all(home / "mods" / "deluxe-x");
+        const fs::path rr = home / "mods" / "retro-rewind";
+        Put(rr / "bin" / "kartframe", "");
+        Put(rr / "bin" / "kartframe.fingerprint", "kitA\n");
+        Put(rr / "state.json", "{\"id\": \"retro-rewind\", \"edition\": \"default\", \"version\": \"6.13.5\"}");
+        Put(tmp / "kit" / "kit.json", "{\n  \"schema\": 1,\n  \"fingerprint\": \"kitB\"\n}\n");
+        const std::string status = std::string("'") + KF_MODS_TOOL + "' status --write";
+        std::this_thread::sleep_for(std::chrono::milliseconds(20)); // a new mtime for status.toml
+        Check("stale: status --write", std::system(status.c_str()) == 0);
+        kf::mods::Invalidate();
+        const auto* p = Find("retro-rewind");
+        Check("stale: the page reads it, the pack still installed", p && p->stale && p->state == "installed");
+        Check("stale: its row says it needs a rebuild", p && kf::mods::InstalledText(*p, false) == "Installed: 6.13.5 · Needs a rebuild");
+        Put(rr / "bin" / "kartframe.fingerprint", "kitB\n");
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        Check("stale: status --write after the rebuild", std::system(status.c_str()) == 0);
+        kf::mods::Invalidate();
+        p = Find("retro-rewind");
+        Check("stale: built for this kit, the row says Installed only", p && !p->stale && kf::mods::InstalledText(*p, false) == "Installed: 6.13.5");
+        Check("stale: Playing while it runs", p && kf::mods::InstalledText(*p, true) == "Playing: 6.13.5");
+        fs::remove_all(rr);
+        fs::remove(tmp / "kit" / "kit.json");
+    }
+
     fs::remove_all(tmp);
     std::cout << std::endl << (g_fails == 0 ? "all passed" : std::to_string(g_fails) + " failed") << std::endl;
     return g_fails ? 1 : 0;
