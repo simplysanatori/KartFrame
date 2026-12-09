@@ -73,7 +73,7 @@ log "KartFrame wrapper, session $STAMP, steam appid '${SteamAppId:-unset}'"
 
 # An app update (System tab, Update: kartframe-mods runs the new release's install.sh while the game runs).
 # install.sh holds .install.lock while it replaces the program's files: wait for it. An update that was cut off
-# before its install.sh finished (update/installing names a process that is gone) is undone: the program folder
+# before its install.sh had the new files in (update/installing names a process that is gone) is undone: the program folder
 # goes back to the snapshot the update took first (update/app-before), and that version starts.
 if command -v flock > /dev/null && [ -f "$HERE/.install.lock" ]; then
     exec {IL}< "$HERE/.install.lock"
@@ -87,12 +87,12 @@ if [ -f "$KFHOME/update/installing" ]; then
             rm -rf "$KFHOME/update/app-failed" && mv -T "$HERE" "$KFHOME/update/app-failed" && mv -T "$KFHOME/update/app-before" "$HERE"; then
             rm -rf "$KFHOME/update/app-failed" "$KFHOME/update/installing"
             printf '%s\n' "The update stopped before it finished; KartFrame is back to the version it had." > "$KFHOME/update/error"
-            log "app update: cut off before install.sh finished; the program folder is back to $(cat "$HERE/VERSION" 2> /dev/null)"
+            log "app update: cut off before install.sh had the new files in; the program folder is back to $(cat "$HERE/VERSION" 2> /dev/null)"
             export KARTFRAME_RESTARTS=$(( ${KARTFRAME_RESTARTS:-0} + 1 ))   # a session of its own
             exec bash "$HERE/kartframe.sh" "${ORIG_ARGS[@]}"
         fi
         rm -f "$KFHOME/update/installing"
-        log "app update: cut off before install.sh finished, and there is no snapshot to go back to"
+        log "app update: cut off before install.sh had the new files in, and there is no snapshot to go back to"
     fi
 fi
 

@@ -183,6 +183,11 @@ int main() {
         kf::mods::Invalidate();
         Check("update: no Cancel once install.sh runs", kf::mods::Current().update.working && !kf::mods::Current().update.cancellable &&
                                                             kf::mods::Current().update.percent == 70);
+        Put(app / "VERSION", "1.2.0\n"); // install.sh put the new files in; its refresh still runs
+        kf::mods::Invalidate();
+        Check("update: the new VERSION while the job still runs: the bar, no Restart now yet",
+              kf::mods::Current().update.working && !kf::mods::Current().update.Ready());
+        Put(app / "VERSION", "1.1.0\n");
         Put(u / "job.json", "{\"pid\": 999999999}");
         kf::mods::Invalidate();
         Check("update: a job that stopped without a word says so", !kf::mods::Current().update.working &&

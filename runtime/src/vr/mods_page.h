@@ -48,8 +48,8 @@ struct AppUpdate {
     bool cancellable = false; ///< it downloads, checks or unpacks (not yet installing)
     int percent = 0;
     std::string stage, text;  ///< the progress line
-    /// Installed while this game ran: Restart now starts it.
-    bool Ready() const { return !running.empty() && !installed.empty() && installed != running; }
+    /// Installed while this game ran, and the job (install.sh's refresh too) is done: Restart now starts it.
+    bool Ready() const { return !working && !running.empty() && !installed.empty() && installed != running; }
 };
 
 struct Status {

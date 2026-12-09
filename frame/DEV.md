@@ -514,7 +514,8 @@ adds the whole update through install.sh, the wrapper and the real helper), `fra
 - What: one unauthenticated GET of `https://api.github.com/repos/simplysanatori/KartFrame/releases/latest`
   (60 an hour per address). Drafts and pre-releases are never offered, and a reply without both flags isn't
   trusted. The tag must be X.Y.Z and newer than `<app>/VERSION`. The asset is picked by its exact name,
-  `kartframe-<version>-linux-arm64.tar.gz`. A 404 is "no release yet". GitHub's rate limit (403 with
+  `kartframe-<version>-linux-arm64.tar.gz`, and its address must be this repo's
+  `https://github.com/simplysanatori/KartFrame/releases/download/`. A 404 is "no release yet". GitHub's rate limit (403 with
   x-ratelimit-remaining 0, or 429) and no connection go in `check_error`, shown on the update row.
 - Verification: the release's `<asset>.sha256` (release.sh writes it) and GitHub's own `digest` for the asset. Both
   must agree when both are there, and one of them must be. Then the size against the API's. After unpacking,
@@ -533,23 +534,28 @@ adds the whole update through install.sh, the wrapper and the real helper), `fra
   wrapper waits for that lock. Its `setup.sh refresh` fills 65 to 99 % of the bar
   (`KARTFRAME_PROGRESS_RANGE`, split between the base game and each pack) at the game-running build policy.
 - Rollback (mine): `cp -al` of the program folder to `update/app-before` before install.sh runs, and
-  `update/installing` names the job meanwhile. A failed install.sh puts the snapshot back. One that was cut off
-  (the job is gone and the marker is still there) is put back by the wrapper at the next start.
+  `update/installing` names the job until install.sh has the new files in (it removes `KARTFRAME_INSTALL_MARK`
+  where it lets go of the lock). An install.sh that fails before that puts the snapshot back. One that was cut
+  off then (the job is gone and the marker is still there) is put back by the wrapper at the next start. A
+  refresh that doesn't finish is no reason to go back: the wrapper finishes it at the next start.
 - Restart: the update row's Restart now exits 75, like the Mods page, and the wrapper starts again from the new
   kartframe.sh. Boto doesn't restart, Azahar's helper relaunches by itself.
 - The job runs detached like a Mods job (`StartDetached`), in a systemd user scope when there is one (Boto's
-  reason: Steam ending the game must not end the install). Cancel works until install.sh starts.
+  reason: Steam ending the game must not end the install). The job in the scope rewrites job.json with its own
+  pid, and holds `update/job.lock`, so only one runs. Cancel works until install.sh starts.
 - Never older: the helper never offers an equal or older version, and install.sh refuses an older release over a
   newer one (`KARTFRAME_ALLOW_OLDER=1` overrides) and exits 0, so FrameDrop's run.sh records its zip and starts the
   newer app.
 
 Other installers: FrameDrop installs into the same `~/Games/KartFrame/app`, so the built-in update just works there.
 Its run.sh only reinstalls when its zip's VERSION differs from the one it installed last, which the built-in
-update doesn't change. Frametanium Plus treats KartFrame as an installer app with `~/Games/KartFrame/app/VERSION`
-as its version file, so it reads the new version back.
+update doesn't change. Frametanium Plus (catalog/apps.json) installs KartFrame as an installer app with
+`~/Games/KartFrame/app/VERSION` as its versionFile, and its engine reads the installed version from that file
+first (Engine::detectInstalled), so it reads the new version back.
 
 Files under `$KARTFRAME_HOME/update/`: state.json, status.toml (the game reads it), job.json, job.log, progress,
-error, install.log (install.sh's output), and while a job runs download/, stage/, app-before/, installing.
+error, install.log (install.sh's output), job.lock, and while a job runs download/, stage/, app-before/,
+installing.
 
 Test switches: `KARTFRAME_UPDATE_API` (the releases/latest address) with `KARTFRAME_MODS_TEST_ORIGIN` (a loopback
 origin mods_net allows), `KARTFRAME_UPDATE_NOW` (the clock for the once-a-day rule), `KARTFRAME_UPDATE_NO_SCOPE=1`

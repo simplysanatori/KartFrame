@@ -134,6 +134,25 @@ check "a wrong checksum: fails, nothing kept" fails_cleanly 'does not match its 
 echo "$good" > "$SRV/files/v1.2.0/kartframe-1.2.0-linux-arm64.tar.gz.sha256"
 check "the error shows in the status" bash -c "grep -q 'does not match' '$KFH/update/status.toml'"
 
+# ---- a slow download: job.json names the worker, a second Update and a lost starter change nothing, Cancel
+touch "$SRV/slow"
+upd install > /dev/null 2>&1
+for ((i = 0; i < 100; i++)); do grep -q '^[0-9]* download ' "$KFH/update/progress" 2> /dev/null && break; sleep 0.1; done
+sleep 0.5
+JPID=$(sed -n 's/.*"pid": *\([0-9]*\).*/\1/p' "$KFH/update/job.json")
+if [ -x /usr/bin/systemd-run ]; then
+    check "slow: job.json names the job in its systemd scope" bash -c "tr '\0' ' ' < /proc/$JPID/cmdline | grep -q -- '--scoped'"
+fi
+upd install > /dev/null 2>&1; rc=$?
+check "slow: a second Update is refused (exit 3) and leaves no error" bash -c "[ $rc = 3 ] && [ ! -e '$KFH/update/error' ] && [ -d '$KFH/update/download' ]"
+STARTER=$(awk '/^PPid:/ { print $2 }' "/proc/$JPID/status")
+[ "$(cat "/proc/$STARTER/comm" 2> /dev/null)" = kartframe-mods ] && kill -9 "$STARTER"
+sleep 0.3
+check "slow: the job still runs without the process that started it" kill -0 "$JPID"
+upd cancel > /dev/null 2>&1
+check "slow: Cancel stops it and cleans up" bash -c "{ [ ! -d /proc/$JPID ] || grep -q ') [ZX] ' /proc/$JPID/stat; } && [ ! -e '$KFH/update/job.json' ] && [ ! -e '$KFH/update/download' ] && grep -q '^0 cancelled' '$KFH/update/progress' && [ \"\$(cat '$APP/VERSION')\" = 1.1.0 ]"
+rm -f "$SRV/slow"
+
 # ---- the update while the pack runs, started from Steam's shortcut through the 1.1.0 wrapper
 rm -f "$SRV/requests.log"
 : > "$KFH/update/job.log"

@@ -32,7 +32,8 @@ void Md3UpdateRows(std::vector<Md3Row>& rows) {
             actions.push_back(Md3ModsAction("Cancel", ButtonStyle::Text, [] { kf::mods::RunHelper({"app-update", "cancel"}); }));
         }
         // The bar under it always has its percentage (0% until the first value).
-        rows.push_back(Md3ModsItem("Updating to KartFrame " + u.latest, u.text.empty() ? std::string("Starting") : u.text,
+        rows.push_back(Md3ModsItem(u.latest.empty() ? std::string("Updating KartFrame") : "Updating to KartFrame " + u.latest,
+                                   u.text.empty() ? std::string("Starting") : u.text,
                                    std::move(actions)));
         rows.push_back(kf::md3::ProgressRow(u.percent));
         return;

@@ -26,6 +26,7 @@
 #                            instead of the live one: DIR/userdata/*/config/shortcuts.vdf, grid art
 #                            beside it. Used for dry runs; nothing of the real Steam is touched.
 #   KARTFRAME_ALLOW_OLDER=1  install a release older than the one installed (otherwise nothing changes)
+#   KARTFRAME_INSTALL_MARK=FILE  removed once the program's files are in (the built-in updater's undo marker)
 #
 # Safe while the game runs (the built-in updater runs it then): every file and folder of the program is
 # replaced by a rename, never written over, so the running game, its wrapper and a Mods job keep the files they
@@ -177,6 +178,7 @@ put "$HERE/steam-cef.py" "$APP/tools/steam-cef.py"
 chmod +x "$APP/kartframe.sh" "$APP/tools/steam-cef.py"
 for f in collect-logs.sh uninstall.sh; do [ -f "$HERE/$f" ] && put "$HERE/$f" "$APP/tools/$f" && chmod +x "$APP/tools/$f"; done
 [ -z "${INSTALL_LOCK:-}" ] || exec {INSTALL_LOCK}>&-   # the program is in place; the refresh below may take a while
+[ -z "${KARTFRAME_INSTALL_MARK:-}" ] || rm -f "$KARTFRAME_INSTALL_MARK"   # the updater's: no undo past this point
 
 # An update: the game (and the packs) built for the old kit are brought to the new one now, the cheap way where
 # they can (setup.sh refresh; a pack that needs a full build is left for the Mods page). Nothing to do on a first

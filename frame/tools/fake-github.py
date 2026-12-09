@@ -9,11 +9,13 @@ Listens on 127.0.0.1 (a free port, written to PORTFILE) and answers:
 Like GitHub it refuses a request without a User-Agent (403). Switches, files in ROOT:
   ratelimit   the API answers 403 with x-ratelimit-remaining: 0, as GitHub does past 60 requests an hour
   cut         a download sends its full length but only half the bytes, then closes
+  slow        a download comes in 64 KiB pieces, one every 0.2 s
 Every request is appended to ROOT/requests.log ("<path> <user agent>").
 """
 import http.server
 import os
 import sys
+import time
 
 ROOT = os.path.abspath(sys.argv[1])
 API = "/repos/simplysanatori/KartFrame/releases/latest"
@@ -59,6 +61,19 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.end_headers()
                 self.wfile.write(data[: len(data) // 2])
                 self.wfile.flush()
+                self.close_connection = True
+                return
+            if os.path.exists(os.path.join(ROOT, "slow")):
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                try:
+                    for at in range(0, len(data), 65536):
+                        self.wfile.write(data[at:at + 65536])
+                        self.wfile.flush()
+                        time.sleep(0.2)
+                except (BrokenPipeError, ConnectionResetError):
+                    pass  # the client stopped (Cancel)
                 self.close_connection = True
                 return
             return self.send(200, data, [("Content-Type", "application/octet-stream")])

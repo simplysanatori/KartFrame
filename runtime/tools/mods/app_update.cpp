@@ -15,7 +15,9 @@
 #include <iostream>
 #include <sstream>
 
+#include <fcntl.h>
 #include <signal.h>
+#include <sys/file.h>
 #include <sys/statvfs.h>
 #include <unistd.h>
 
@@ -58,7 +60,12 @@ std::optional<Asset> AssetOf(const Json& a) {
     Asset out;
     out.name = a.Str("name");
     out.url = a.Str("browser_download_url");
-    if (!SafeAssetName(out.name) || !UrlAllowed(out.url)) return std::nullopt;
+    // Only this repository's release downloads on github.com (Boto VR builds the same address from the tag), or
+    // the tests' loopback server; the redirects after it are checked by mods_net.
+    const std::string own = std::string("https://github.com/") + kRepo + "/releases/download/";
+    const std::string test = Env("KARTFRAME_MODS_TEST_ORIGIN");
+    const bool ours = out.url.rfind(own, 0) == 0 || (!test.empty() && out.url.rfind(test + "/", 0) == 0);
+    if (!SafeAssetName(out.name) || !ours || !UrlAllowed(out.url)) return std::nullopt;
     if (a["size"].IsNumber() && a["size"].AsInt() > 0) out.size = static_cast<uint64_t>(a["size"].AsInt());
     const std::string digest = a.Str("digest");
     if (digest.rfind("sha256:", 0) == 0 && IsHex64(digest.substr(7))) out.digest = LowerHex(digest.substr(7));
@@ -547,9 +554,10 @@ void StartInstall() {
         // does not end the install; the scope's job writes update/scoped first. Without one, here.
         if (!self.empty() && Env("KARTFRAME_UPDATE_NO_SCOPE").empty() && access("/usr/bin/systemd-run", X_OK) == 0) {
             RemoveFile(p.dir / "scoped");
-            const int rc = RunProcess({"/usr/bin/systemd-run", "--user", "--scope", "--quiet", "--collect",
-                                       "--unit=kartframe-update-" + std::to_string(getpid()), self, "app-update", "job", "--scoped"},
-                                      {}, false);
+            const std::string unit = "kartframe-update-" + std::to_string(getpid());
+            const int rc = RunProcess({"/usr/bin/systemd-run", "--user", "--scope", "--quiet", "--collect", "--unit=" + unit, self,
+                                       "app-update", "job", "--scoped"},
+                                      {}, false, {{"KARTFRAME_UPDATE_UNIT", unit}});
             if (Exists(p.dir / "scoped")) {
                 RemoveFile(p.dir / "scoped");
                 return rc;
@@ -564,6 +572,15 @@ int RunInstall() {
     const Paths p = CurrentPaths();
     const std::string installed = InstalledVersion(p.app);
     const fs::path download = p.dir / "download", stage = p.dir / "stage", before = p.dir / "app-before";
+    // One install job at a time, whatever job.json says (a job whose starter was killed still runs).
+    std::error_code dirError;
+    fs::create_directories(p.dir, dirError);
+    const int lock = open((p.dir / "job.lock").c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0644);
+    if (lock < 0 || flock(lock, LOCK_EX | LOCK_NB) != 0) {
+        std::cerr << "app-update: another update job is running" << std::endl;
+        return 3;
+    }
+    bool installRan = false; // install.sh started: a failure from here on puts the snapshot back
     Machine m;
     m.BeginCheck();
     const auto release = ReleaseFromState(ReadState(p));
@@ -649,9 +666,11 @@ int RunInstall() {
             std::cerr << "app-update: no snapshot of " << p.app << " (another file system?); a failed install cannot be undone" << std::endl;
         }
         WriteAtomic(p.dir / "installing", std::to_string(getpid()) + "\n");
+        installRan = true;
         const BuildPolicy policy = ChooseBuildPolicy(GameRunning(), AllowedCpus());
         std::vector<std::pair<std::string, std::string>> env{
             {"KARTFRAME_SKIP_STEAM", "1"}, // the library entry and its art stay as they are
+            {"KARTFRAME_INSTALL_MARK", (p.dir / "installing").string()}, // install.sh removes it once the files are in
             {"KARTFRAME_APP", p.app.string()},
             {"KARTFRAME_HOME", p.home.string()},
             {"KARTFRAME_PROGRESS", (p.dir / "progress").string()},
@@ -663,16 +682,21 @@ int RunInstall() {
             std::printf("%s\n", ApplyBuildPolicy(policy).c_str());
             std::fflush(stdout);
         });
+        // The program is in once install.sh took the mark away (it does right after its copy); its refresh after
+        // that is not the install (a refresh that did not finish is finished by the next start).
         const std::string now = InstalledVersion(p.app);
-        if (rc != 0 || now != r.version) {
-            std::cerr << "app-update: install.sh exited " << rc << ", the program folder says " << (now.empty() ? "no version" : now) << std::endl;
+        const bool copied = !Exists(p.dir / "installing");
+        if (!copied || now != r.version) {
+            std::cerr << "app-update: install.sh exited " << rc << (copied ? "" : " before its files were in") << ", the program folder says "
+                      << (now.empty() ? "no version" : now) << std::endl;
             throw Failed(Failure::NotInstalled, "The update did not install.");
         }
-        RemoveFile(p.dir / "installing");
+        if (rc != 0) std::cerr << "app-update: install.sh exited " << rc << " after the program was in (install.log)" << std::endl;
         RemoveAll(before);
         RemoveAll(stage);
         m.Installed();
         m.Refreshed();
+        RemoveFile(p.dir / "error");
         Progress(p, PercentFor(Phase::Ready, 1), "ready", "Installed");
         WriteStatus();
         RemoveFile(p.dir / "job.json");
@@ -685,11 +709,12 @@ int RunInstall() {
                          : std::string("The update did not finish: ") + e.what() + ".";
         m.Fail(f ? f->why : Failure::NotInstalled);
         std::cerr << "app-update: " << text << std::endl;
-        // install.sh ran (or was about to): the program folder goes back to the snapshot.
-        if (Exists(p.dir / "installing")) {
+        // install.sh ran: the program folder goes back to the snapshot.
+        if (installRan) {
             text += RollBack(p) ? " KartFrame is still " + installed + "." : " Install KartFrame again.";
             RemoveFile(p.dir / "installing");
         }
+        RemoveAll(before);
         RemoveAll(download);
         RemoveAll(stage);
         try {
@@ -710,12 +735,16 @@ void Cancel() {
     if (Exists(p.dir / "installing")) throw ModError("The update is installing; it cannot be stopped now.");
     const pid_t pid = static_cast<pid_t>(job["pid"].AsInt());
     const uint64_t start = ProcStart(pid);
+    // Its whole process group (the detached job's session: the job, systemd-run, curl's resolver, tar...).
+    const pid_t group = getpgid(pid);
+    const pid_t target = group > 0 ? -group : pid;
     RemoveFile(p.dir / "job.json");
-    kill(-pid, SIGTERM);
+    kill(target, SIGTERM);
     for (int i = 0; i < 50 && ProcStart(pid) == start; ++i) usleep(100 * 1000);
-    if (ProcStart(pid) == start) kill(-pid, SIGKILL);
+    if (ProcStart(pid) == start) kill(target, SIGKILL);
     // The job's systemd scope (StartInstall) holds what is left of it, if anything: stopped too.
-    RunProcess({"systemctl", "--user", "stop", "kartframe-update-" + std::to_string(pid) + ".scope"}, {}, false);
+    const std::string unit = job.Str("unit");
+    if (unit.rfind("kartframe-update-", 0) == 0) RunProcess({"systemctl", "--user", "stop", unit + ".scope"}, {}, false);
     RemoveAll(p.dir / "download");
     RemoveAll(p.dir / "stage");
     Progress(p, 0, "cancelled", "Cancelled");
@@ -749,17 +778,31 @@ int Main(const std::vector<std::string>& args) {
             return 0;
         }
         if (cmd == "job") {
-            if (flag("--scoped")) WriteAtomic(CurrentPaths().dir / "scoped", "1\n");
+            if (flag("--scoped")) {
+                // The job in its systemd scope: job.json names it from now on (the process that started it
+                // only waits), so the page and Cancel see the one that does the work.
+                const Paths p = CurrentPaths();
+                Json job = Json::Object();
+                job.Set("pid", static_cast<int64_t>(getpid()));
+                job.Set("action", "app-update");
+                job.Set("started", static_cast<int64_t>(std::time(nullptr)));
+                job.Set("start", static_cast<int64_t>(ProcStart(getpid())));
+                job.Set("unit", Env("KARTFRAME_UPDATE_UNIT"));
+                WriteAtomic(p.dir / "job.json", job.Dump());
+                WriteAtomic(p.dir / "scoped", "1\n");
+            }
             return RunInstall();
         }
     } catch (const std::exception& e) {
         const Paths p = CurrentPaths();
+        std::cerr << e.what() << std::endl;
+        // A refusal while a job runs (a second Update, a Cancel once it installs) changes nothing on the row.
+        if (!RunningJobIn(p.dir).IsNull()) return 3;
         try {
             WriteAtomic(p.dir / "error", std::string(e.what()) + "\n");
             WriteStatus();
         } catch (const std::exception&) {
         }
-        std::cerr << e.what() << std::endl;
         return 1;
     }
     return usage();
