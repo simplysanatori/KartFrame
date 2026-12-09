@@ -20,6 +20,7 @@
 ### Library art
 
 - New library art: a KartFrame Wii logo on the Mario Kart Wii key art, a new icon and a new backup backdrop.
+- The Steam library entry is now called KartFrame Wii; an existing KartFrame entry is renamed, not added again.
 
 ### Crash reports
 
