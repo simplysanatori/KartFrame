@@ -17,6 +17,10 @@
 
 - Menu sounds (Audio tab).
 
+### Library art
+
+- New library art: a KartFrame Wii logo on the Mario Kart Wii key art, a new icon and a new backup backdrop.
+
 ### Crash reports
 
 - Send report now works: a crash report goes to me through Sentry, only when you choose it.
