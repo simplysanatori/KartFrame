@@ -148,19 +148,19 @@
       {
        "id": "purple",
        "name": "Purple",
-       "tooltip": "Custom music on all tracks (unverified)",
+       "tooltip": "Custom music on all tracks",
        "entry": "mkw-deluxe-x"
       },
       {
        "id": "purple-lite",
        "name": "Purple Lite",
-       "tooltip": "Purple without the custom music (unverified)",
+       "tooltip": "Purple without the custom music",
        "entry": "mkw-deluxe-x-lite"
       },
       {
        "id": "blue",
        "name": "Blue",
-       "tooltip": "Mario Kart World menus, music and vehicles; Pauline (unverified)",
+       "tooltip": "Mario Kart World menus, music and vehicles; Pauline",
        "format": "disc",
        "size": 4150000000,
        "layout": {
@@ -173,7 +173,7 @@
       {
        "id": "red",
        "name": "Red",
-       "tooltip": "New skins and original music on Nintendo tracks (unverified)",
+       "tooltip": "New skins and original music on Nintendo tracks",
        "format": "disc",
        "size": 3960000000,
        "layout": {
@@ -186,7 +186,7 @@
       {
        "id": "green",
        "name": "Green",
-       "tooltip": "Kirby and Olimar; Smash-style music (unverified)",
+       "tooltip": "Kirby and Olimar; Smash-style music",
        "format": "disc",
        "size": 4020000000,
        "layout": {
