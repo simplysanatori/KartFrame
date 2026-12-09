@@ -772,7 +772,8 @@ if(MKW_PLATFORM_LINUX)
     find_package(CURL QUIET)
     if(CURL_FOUND)
         add_library(kf_mods_core STATIC
-            tools/mods/mods_json.cpp tools/mods/mods_zip.cpp tools/mods/mods_net.cpp tools/mods/mods_tool.cpp)
+            tools/mods/mods_json.cpp tools/mods/mods_zip.cpp tools/mods/mods_tar.cpp tools/mods/mods_net.cpp tools/mods/mods_tool.cpp
+            tools/mods/app_update.cpp)
         target_include_directories(kf_mods_core PUBLIC "${CMAKE_CURRENT_LIST_DIR}/tools/mods")
         target_compile_features(kf_mods_core PUBLIC cxx_std_17)
         target_link_libraries(kf_mods_core PUBLIC CURL::libcurl z mkw::cryptopp)
@@ -787,6 +788,11 @@ if(MKW_PLATFORM_LINUX)
                 KF_MODS_CATALOG="${CMAKE_CURRENT_LIST_DIR}/../frame/mods/catalog.json")
             set_target_properties(mkw_mods_tool_tests PROPERTIES UNITY_BUILD OFF)
             add_test(NAME mkw_mods_tool_tests COMMAND mkw_mods_tool_tests)
+            # The app updater: versions, the release answer, checksums, the state machine, the tar.gz reader.
+            add_executable(mkw_app_update_tests tests/app_update_tests.cpp)
+            target_link_libraries(mkw_app_update_tests PRIVATE kf_mods_core)
+            set_target_properties(mkw_app_update_tests PROPERTIES UNITY_BUILD OFF)
+            add_test(NAME mkw_app_update_tests COMMAND mkw_app_update_tests)
             # The game's side: status.toml, the progress line and a helper that does not start.
             add_executable(mkw_mods_page_tests tests/mods_page_tests.cpp src/vr/mods_page.cpp)
             target_include_directories(mkw_mods_page_tests PRIVATE "${CMAKE_CURRENT_LIST_DIR}/include" "${CMAKE_CURRENT_LIST_DIR}/src")

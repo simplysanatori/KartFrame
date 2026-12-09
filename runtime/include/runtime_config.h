@@ -147,6 +147,8 @@ struct RuntimeUserConfig {
     std::optional<bool> audioMixWorker;
     std::optional<bool> audioMenuSounds;
     std::optional<bool> attenuateMusicWhenMediaPlays;
+    // [updates] check: kartframe.sh asks GitHub for a newer KartFrame once a day (default on; System tab).
+    std::optional<bool> updatesCheck;
     // Real Wii Remotes (with or without Nunchuk / Classic Controller) and Wii U Pro
     // Controllers paired over Bluetooth, driven by SDL's HIDAPI Wii driver. The driver
     // is opt-in on SDL's side, so this decides whether the runtime turns it on.
@@ -1108,6 +1110,7 @@ inline RuntimeUserConfig ParseConfigDocument(const toml::value& document) {
     config.audioMuted = FindConfigValue<bool>(document, "audio", "muted");
     config.audioMixWorker = FindConfigValue<bool>(document, "audio", "mix_worker");
     config.audioMenuSounds = FindConfigValue<bool>(document, "audio", "menu_sounds");
+    config.updatesCheck = FindConfigValue<bool>(document, "updates", "check");
     config.attenuateMusicWhenMediaPlays =
         FindConfigValue<bool>(document, "audio", "attenuate_music_when_media_plays");
     config.wiiRemotes = FindConfigValue<bool>(document, "controller", "wii_remotes");
@@ -1701,6 +1704,15 @@ inline bool SetAudioMixWorker(bool value) {
 inline bool SetAudioMenuSounds(bool value) {
     Mutable().audioMenuSounds = value;
     return WriteSetting("audio", "menu_sounds", value ? "true" : "false");
+}
+
+inline bool SetUpdatesCheck(bool value) {
+    Mutable().updatesCheck = value;
+    return WriteSetting("updates", "check", value ? "true" : "false");
+}
+
+inline bool UpdatesCheckEnabled() {
+    return Get().updatesCheck.value_or(true);
 }
 
 inline bool SetAttenuateMusicWhenMediaPlays(bool value) {

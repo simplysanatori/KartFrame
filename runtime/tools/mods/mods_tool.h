@@ -12,17 +12,21 @@
 //                                              the same from my own file: a Riivolution zip or folder, or
 //                                              my own disc image (only the pack's files are kept)
 //   kartframe-mods update <id>                 newer pack files; a new Code.pul is built again
+//   kartframe-mods rebuild <id>                the installed pack built for the installed kit after an app update
+//                                              (a job; no download; usually only the link, setup.sh decides)
 //   kartframe-mods remove <id>                 deletes mods/<id> (saves stay in mod-saves/<id>)
 //   kartframe-mods select <id|base>            which game starts next (kartframe.sh reads it)
 //   kartframe-mods cancel <id>                 stops a running job
 //   kartframe-mods job <action> <id> [--edition E] [--file F]
 //                                              runs a job in the foreground (what the detached job runs)
+//   kartframe-mods app-update ...              KartFrame's own updates (app_update.h)
 //
 // Exit status: 0 done (or the job started), 1 failed with the reason on the pack's row (mods/<id>/error and
 // status.toml), 2 bad arguments, 3 refused without a row change (a job for the pack already runs).
 //
 // Layout under $KARTFRAME_HOME/mods/<id>/: profile.yml (the pack descriptor setup.sh --profile reads),
-// state.json (what is installed), sd/ (the pack, as on a Riivolution SD card), build/ and bin/ (setup.sh),
+// state.json (what is installed), sd/ (the pack, as on a Riivolution SD card), build/ and bin/ (setup.sh; a
+// build made while the pack's game ran waits in bin.next/ until kartframe.sh swaps it in at the next start),
 // progress ("<percent> <stage> <text>") and job.json while a job runs, error after a failed one. The pack's
 // Riivolution save folder is a link to $KARTFRAME_HOME/mod-saves/<id>, so removing a pack keeps its saves.
 //
@@ -128,7 +132,8 @@ struct BuildPolicy {
 };
 /// allowed: the CPUs the job may use now. CPU 7 is left out only when another CPU remains.
 BuildPolicy ChooseBuildPolicy(bool gameRunning, const std::vector<int>& allowed);
-/// A game (a process named kartframe) runs; KARTFRAME_MODS_GAME_RUNNING=0/1 says so instead (tests).
+/// A game (a process named kartframe) runs; KARTFRAME_MODS_GAME_RUNNING=0/1 says so instead (tests, and
+/// kartframe.sh for a rebuild it starts just before the game).
 bool GameRunning();
 /// In the build's own process before setup.sh starts: the priority and CPUs, and a line for build.log that says
 /// what was chosen (and whether SCHED_IDLE was refused, nice 19 then).
@@ -144,12 +149,32 @@ int StartJob(const std::string& action, const std::string& id, const std::string
 /// The running job of a pack (job.json naming a live process), or null.
 Json RunningJob(const std::string& id);
 
+/// What StartJob does, for any job folder (the app updater's too): run() in a detached child, its output in
+/// dir/job.log, dir/job.json naming it; started() runs once job.json is written and before run() begins.
+int StartDetached(const fs::path& dir, const std::string& action, const std::function<int()>& run,
+                  const std::function<void()>& started = {});
+/// The job dir/job.json names, when that process still runs (and is the same process); else null.
+Json RunningJobIn(const fs::path& dir);
+/// The process's start time (clock ticks since boot), 0 when it is gone or a zombie.
+uint64_t ProcStart(long pid);
+/// fork + exec, the child's output in log (appended when append). The exit status, -1 on a signal.
+/// before: run in the child once its output is the log, just before the exec.
+int RunProcess(const std::vector<std::string>& argv, const fs::path& log, bool append,
+               const std::vector<std::pair<std::string, std::string>>& env = {}, const std::function<void()>& before = {});
+/// The CPUs this process may run on.
+std::vector<int> AllowedCpus();
+
 std::string Selected();
 void Select(const std::string& id);
 int Remove(const std::string& id);
 void Cancel(const std::string& id);
 
-/// Every pack's state, as JSON (the status command) and as mods/status.toml (the game reads that).
+/// The pack is built (bin/kartframe) but for another kit than the installed one (an app update came since), and
+/// no build for this kit waits in bin.next. Never stale without a kit (a development install).
+bool StaleBuild(const std::string& id);
+
+/// Every pack's state, as JSON (the status command) and as mods/status.toml (the game reads that). An installed
+/// pack's "stale" is StaleBuild.
 Json Status(bool live = false);
 void WriteStatus();
 /// The error a failed start leaves on the pack's row: mods/<id>/error, the progress line, status.toml.

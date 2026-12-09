@@ -155,3 +155,32 @@ What is left:
   catalogue with the Frame's own libcurl, and a sparse 4.4 GB zip64 file. Not run yet: a real Google Drive download
   (the confirm page), Retro Rewind's feed and updates, a real `setup.sh --profile` build, a disc image through nodtool,
   and the helper under Steam (the Steam runtime's library paths are dropped for it; is libcurl the Frame's?).
+- Mods surviving an app update, desktop only (`frame/test-relink.sh`, `frame/test-installer.sh`): how long a
+  relink of the base game and of a pack takes on the Frame.
+- install.sh from 1.1.0 to the next release recording the old build trees (`setup.sh record` with 1.1.0's kit and
+  toolchain), so that first update is a relink. An install run from inside the app folder can't record them, so
+  its first update is a full build.
+- The wrapper's relink before the start: the view stays blank in VR while it runs.
+- `kartframe-mods rebuild` started by the wrapper, at idle priority beside the game.
+- "Needs a rebuild" and "Rebuild for this version" on the Mods page in the headset.
+- A build waiting in bin.next while its game runs, then taking over at the next start.
+- FrameDrop's run.sh reaching install.sh's refresh after an update.
+- A real pack's translation (translate-mod, emit-build-shards) writing the same files twice, so a VR update keeps
+  its compiled code; only the base translation was checked, and no pack was on the desktop.
+- How long install.sh's refresh takes with the packs on the Frame (FrameDrop's run.sh waits for it before the start).
+
+## Built-in updater
+
+Desktop only so far: `mkw_app_update_tests`, `mkw_mods_page_tests` and `frame/test-app-update.sh` (a local stand-in
+for GitHub, toy releases, the update while a toy pack runs, the restart through the wrapper). Not run:
+- Against the real GitHub: the API answer for a real KartFrame release, its `digest` field, the redirect to
+  release-assets.githubusercontent.com, and the first release that has the updater offering the one after it.
+- On the Frame: the System tab's Updates rows in the headset (only built, never seen), the download and unpack of
+  a real release beside a race, and how long the whole update takes.
+- The systemd user scope: whether Steam ending the game (quitting from the Steam menu while it installs) leaves
+  the job alone in its scope. If it does not, the next start puts the snapshot back.
+- The 3x estimate of the unpacked size before the download, on a real release tarball.
+- An install on a full disk part-way through (only the check before the download was tested).
+- Restart now from the menu in the headset: tested only as the toy game's exit 75 through the wrapper.
+- A FrameDrop install updating itself, and FrameDrop with an older zip on the Frame (desktop: run.sh dry run).
+- Frametanium Plus seeing the new VERSION after a built-in update, and what its own rollback does then.

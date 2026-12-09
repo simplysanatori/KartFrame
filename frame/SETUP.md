@@ -37,8 +37,9 @@ Environment: `KARTFRAME_HOME`, `KARTFRAME_KIT` (default `<app>/kit`), `KARTFRAME
 `KARTFRAME_THREADS`.
 
 The launch wrapper compares `<app>/kit/kit.json` `"fingerprint"` with `bin/kartframe.fingerprint`
-(plain fingerprint string) and refuses to start on a mismatch; rerunning setup rebuilds against the
-new kit (the translation is redone too, because it depends on the kit's runtime sources).
+(plain fingerprint string). On a mismatch it runs `setup.sh update` (or relinks the chosen pack) before
+the game starts, and only refuses to start when that fails. What an update rebuilds, and why the
+translated code usually stays: [DEV.md](DEV.md#app-updates-and-the-build-record).
 
 ## The kit (`frame/make-kit.sh <dir>` then `frame/export-kit.py`, maintainer only)
 

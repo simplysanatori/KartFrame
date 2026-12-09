@@ -56,7 +56,7 @@ Nothing derived from the disc is committed or released. A release carries:
 3. **Build.** The translated shards are compiled with the kit's flags and the bundled compiler, three at a time (about 2.5 GB of memory each), and linked against the kit with lld.
 4. **Install.** The binary and its resources go to `bin/`, with the kit fingerprint beside it, and `Config.toml` is seeded from `Config.frame.toml` if missing.
 
-The whole run took about 6 minutes on my Frame. The wrapper compares the installed kit's fingerprint with the one recorded beside the binary and refuses to start if they differ. `frame/boundary-check.sh` checks a directory or tarball for anything disc derived, and files over 1 MB that `frame/kit-allowlist.txt` does not allow. Details for maintainers are in [frame/SETUP.md](../frame/SETUP.md).
+The whole run took about 6 minutes on my Frame. The wrapper compares the installed kit's fingerprint with the one recorded beside the binary. If they differ it builds the game for the installed kit before it starts, usually keeping the compiled translated code, and refuses to start only if that fails. `frame/boundary-check.sh` checks a directory or tarball for anything disc derived, and files over 1 MB that `frame/kit-allowlist.txt` does not allow. Details for maintainers are in [frame/SETUP.md](../frame/SETUP.md).
 
 ### OpenXR session and renderer
 

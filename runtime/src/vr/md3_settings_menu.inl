@@ -910,6 +910,8 @@ std::function<void(float)> Md3StickCentre(const char* key, float mkw::vr::QuestS
     };
 }
 
+void Md3UpdateRows(std::vector<Md3Row>& rows); // vr/md3_update_rows.inl
+
 Md3Tab Md3SystemTab(bool desktop) {
     Md3Tab tab{"System", Md3Icon::kSettings, "System", {}};
     auto& rows = tab.rows;
@@ -931,6 +933,7 @@ Md3Tab Md3SystemTab(bool desktop) {
             mkw::vr::OpenXRSetSettingsPanelOpen(false);
         }
     }));
+    Md3UpdateRows(rows);
     rows.push_back(Md3Section("Troubleshooting"));
     rows.push_back(Md3Switch("VR timing log",
                              g_openxrDiagnosticsLogging && !mkw::vr::OpenXRIsRunning()
@@ -992,6 +995,7 @@ Md3Tab Md3SystemTab(bool desktop) {
 }
 
 #include "vr/md3_mods_tab.inl"
+#include "vr/md3_update_rows.inl"
 
 std::vector<Md3Tab> BuildMd3Tabs(Md3Surface& surface, bool desktop) {
     std::vector<Md3Tab> tabs;

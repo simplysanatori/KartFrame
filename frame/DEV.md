@@ -459,3 +459,116 @@ Report a problem (System > Troubleshooting) makes a masked report of the session
 `crash-report.py send` and writes `result`. Without kartframe.sh (mockrun.sh, a plain desktop run) there's no Send report.
 Tests: `mkw_problem_report_tests` and `frame/test-wrapper-problem-report.sh <build dir>` (scratch HOME, fake DSN on
 127.0.0.1). Details: docs/TECHNICAL_NOTES.md, Report a problem.
+
+## App updates and the build record
+Every release changes the kit fingerprint, since it hashes every kit file. Before this the wrapper refused a stale
+base game (exit 78) and dropped a stale pack to the base game, and `setup.sh` translated and compiled everything
+again, because the fingerprint was in the translate keys. A pack took 32 min at -j1.
+
+What really depends on what:
+- The translation reads the translator, the disc, `recomp.yml`, `MAP.txt` and `runtime/src` (.cpp/.h/.hpp,
+  NativeSourceParsing.cs). The translate keys hash exactly those now, not the fingerprint. The base translation
+  is deterministic on the desktop (two runs differ only in output paths), so a rerun writes the same files. A
+  pack's translate-mod and emit-build-shards I haven't checked: if they aren't, the shards that differ compile
+  again, never a wrong build.
+- Translated objects read the headers `mkw_pch.h` pulls in, plus the flags, the compiler and the sysroot. Most
+  updates leave those alone (1.0.1 to 1.1.0 changed one, `recomp_mod_loader.h`).
+- The link reads the kit's objects and libs, which change every time.
+
+Kit files all carry the tarball's pinned mtime, so ninja alone never saw a header change and kept stale objects.
+`kit-build/compiled.record` fixes that: after each build, the sha and mtime of every dependency ninja logged, as
+`t` (read by translated code), `r` (the rest) and `w` (translation output). `setup.sh build` checks it first:
+- every `t` file unchanged and the same compiler: a relink. Unchanged files get their recorded mtimes back, so
+  ninja rebuilds only what really changed. If an `r` file changed, the runtime and product objects and their PCHs
+  go too.
+- a changed `t` file, another compiler, a new header that could shadow one the translated code read, an unfinished
+  build for another kit, or no record: a full build, and the log says which.
+- a relink that fails falls back to one full build.
+
+The pieces:
+- `setup.sh plan [--profile <id>]` prints current, relink, relink translate (the translation runs first, since
+  runtime/src changed, which is most VR updates), full <why> or none, and builds nothing.
+- `setup.sh update` brings the base game over. `setup.sh refresh` runs update, then relinks every pack that only
+  needs a relink (with or without the translation); `--all` does the full ones too.
+- `setup.sh record` writes the missing record of a tree built for the installed kit (trees from 1.1.0 and older).
+  install.sh runs it with the old app's kit and toolchain before it copies the new app over, then runs refresh.
+  A tree with any object or PCH older than the kit's unpacking (kit.json's ctime) is skipped: an older setup.sh
+  could have kept a PCH from the kit before across an update, and ninja would not have seen it.
+- New builds install through `bin.next`. If that game is running the build waits there, and `setup.sh commit` (the
+  wrapper, at each start) swaps it in. One `setup.sh` per tree (`setup.lock`, flock); a second one exits 3.
+- At start the wrapper relinks the chosen pack only when plan says relink. For relink translate or full the base
+  game starts instead and `kartframe-mods rebuild <id>` runs as a Mods job at idle priority. A stale base game
+  gets `setup.sh update` before it starts (translation included), since nothing else can start.
+- `kartframe-mods status` has `stale` per pack: built, but not for this kit (a finished build in bin.next counts).
+  The Mods page shows "Needs a rebuild" and a "Rebuild for this version" button.
+
+Updater hook: run the new release's `install.sh`, or `<app>/setup.sh refresh` after anything else that replaces the
+app folder. Both are safe while the game runs.
+
+Tests: `frame/test-relink.sh` (host clang, small kits in the release's shape; `KF_MODS_TOOL=<build>/kartframe-mods`
+adds the whole update through install.sh, the wrapper and the real helper), `frame/test-installer.sh`,
+`mkw_mods_tool_tests`, `mkw_mods_page_tests`. The kit, release and launch helpers are in `frame/test-kit-lib.sh`.
+
+## The built-in updater
+`kartframe-mods app-update` (runtime/tools/mods/app_update.{h,cpp}), the game's System tab
+(vr/md3_update_rows.inl, the data in vr/mods_page.cpp), the wrapper and install.sh. I copied Boto VR's updater
+(BotoVR worktrees/updater, Source/Core/Core/SelfUpdate) where it fits and Azahar VR's where Boto has nothing:
+- When: kartframe.sh runs `app-update check --if-due` at each start, in the background, next to the Mods status.
+  At most once a day (`update/state.json` keeps when GitHub last answered; a failed check isn't recorded, so the
+  next start asks again). On by default, off with `[updates] check = false` (System > Check for updates). Only a
+  release install asks: a development install has no `VERSION`. All Boto's.
+- What: one unauthenticated GET of `https://api.github.com/repos/simplysanatori/KartFrame/releases/latest`
+  (60 an hour per address). Drafts and pre-releases are never offered, and a reply without both flags isn't
+  trusted. The tag must be X.Y.Z and newer than `<app>/VERSION`. The asset is picked by its exact name,
+  `kartframe-<version>-linux-arm64.tar.gz`, and its address must be this repo's
+  `https://github.com/simplysanatori/KartFrame/releases/download/`. A 404 is "no release yet". GitHub's rate limit (403 with
+  x-ratelimit-remaining 0, or 429) and no connection go in `check_error`, shown on the update row.
+- Verification: the release's `<asset>.sha256` (release.sh writes it) and GitHub's own `digest` for the asset. Both
+  must agree when both are there, and one of them must be. Then the size against the API's. After unpacking,
+  Boto's whole-release check: install.sh, setup.sh, kartframe.sh, the kit and its helper, and a `VERSION` that
+  equals the tag.
+- Space: `statvfs` before the download (the tarball, 3x it for the unpacked copy, 256 MB spare), then again once
+  the gzip trailer gives the real unpacked size.
+- Download: mods_net (https only, its allowlist, which now has api.github.com; every redirect checked). A cut-off
+  transfer stays in `.part` and is deleted; the next try starts over (neither sibling resumes either).
+- Unpack: mods_tar, my own reader, into `update/stage` (persistent storage, not /tmp, as Azahar). Modes and
+  times as GNU tar sets them: setup.sh's relink checks compare file times. `mkw_app_update_tests` checks it against
+  GNU tar on a tarball packed the way release.sh packs one.
+- Install: the new release's install.sh with `KARTFRAME_SKIP_STEAM=1` (both siblings do this), so the Steam entry
+  and its art are never touched. Unlike both siblings it runs while the game runs: install.sh now replaces every
+  file and folder by a rename (`put`), never in place, and holds `<app>/.install.lock` while it copies; the
+  wrapper waits for that lock. Its `setup.sh refresh` fills 65 to 99 % of the bar
+  (`KARTFRAME_PROGRESS_RANGE`, split between the base game and each pack) at the game-running build policy.
+- Rollback (mine): `cp -al` of the program folder to `update/app-before` before install.sh runs, and
+  `update/installing` names the job until install.sh has the new files in (it removes `KARTFRAME_INSTALL_MARK`
+  where it lets go of the lock). An install.sh that fails before that puts the snapshot back. One that was cut
+  off then (the job is gone and the marker is still there) is put back by the wrapper at the next start. A
+  refresh that doesn't finish is no reason to go back: the wrapper finishes it at the next start.
+- Restart: the update row's Restart now exits 75, like the Mods page, and the wrapper starts again from the new
+  kartframe.sh. Boto doesn't restart, Azahar's helper relaunches by itself.
+- The job runs detached like a Mods job (`StartDetached`), in a systemd user scope when there is one (Boto's
+  reason: Steam ending the game must not end the install). The job in the scope rewrites job.json with its own
+  pid, and holds `update/job.lock`, so only one runs. Cancel works until install.sh starts.
+- Never older: the helper never offers an equal or older version, and install.sh refuses an older release over a
+  newer one (`KARTFRAME_ALLOW_OLDER=1` overrides) and exits 0, so FrameDrop's run.sh records its zip and starts the
+  newer app.
+
+Other installers: FrameDrop installs into the same `~/Games/KartFrame/app`, so the built-in update just works there.
+Its run.sh only reinstalls when its zip's VERSION differs from the one it installed last, which the built-in
+update doesn't change. Frametanium Plus (catalog/apps.json) installs KartFrame as an installer app with
+`~/Games/KartFrame/app/VERSION` as its versionFile, and its engine reads the installed version from that file
+first (Engine::detectInstalled), so it reads the new version back.
+
+Files under `$KARTFRAME_HOME/update/`: state.json, status.toml (the game reads it), job.json, job.log, progress,
+error, install.log (install.sh's output), job.lock, and while a job runs download/, stage/, app-before/,
+installing.
+
+Test switches: `KARTFRAME_UPDATE_API` (the releases/latest address) with `KARTFRAME_MODS_TEST_ORIGIN` (a loopback
+origin mods_net allows), `KARTFRAME_UPDATE_NOW` (the clock for the once-a-day rule), `KARTFRAME_UPDATE_NO_SCOPE=1`
+(no systemd scope). The menu's Update and Cancel run `kartframe-mods app-update install` and `cancel`, the same
+commands the tests run.
+
+Tests: `mkw_app_update_tests` (versions, the release answer, checksums, space, the state machine, the tar reader),
+`mkw_mods_page_tests` (the update row's data), `frame/test-app-update.sh` (end to end: a local stand-in for GitHub,
+frame/tools/fake-github.py, toy releases in release.sh's shape, the update while a pack runs, the restart, the base
+game and the pack after it, the failures, the rollbacks, an older FrameDrop zip).

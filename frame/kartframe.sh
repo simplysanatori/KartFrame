@@ -60,6 +60,8 @@
 # Game choice (the Mods page): $KARTFRAME_HOME/mods/selected names an installed pack (mods/<id>/bin/kartframe)
 # that starts in place of the base game; "base" or no file starts Mario Kart Wii. A game that exits with
 # status 75 asked for a restart (the choice changed): the wrapper starts again, with the new choice.
+# After an app update the game, and the chosen pack, are brought to the new kit before they start (see "After an
+# app update" below); setup.sh's output for that goes to the session's setup.log.
 ORIG_ARGS=("$@")
 HERE=$(dirname "$(readlink -f "$0")")
 KFHOME=${KARTFRAME_HOME:-$HOME/.local/share/KartFrame}
@@ -70,6 +72,31 @@ ln -sfn "$STAMP" "$KFHOME/sessions/latest"
 exec > "$SESSION/launch.log" 2>&1
 log() { echo "$(date +%T) $*"; }
 log "KartFrame wrapper, session $STAMP, steam appid '${SteamAppId:-unset}'"
+
+# An app update (System tab, Update: kartframe-mods runs the new release's install.sh while the game runs).
+# install.sh holds .install.lock while it replaces the program's files: wait for it. An update that was cut off
+# before its install.sh had the new files in (update/installing names a process that is gone) is undone: the program folder
+# goes back to the snapshot the update took first (update/app-before), and that version starts.
+if command -v flock > /dev/null && [ -f "$HERE/.install.lock" ]; then
+    exec {IL}< "$HERE/.install.lock"
+    flock -s -w 600 "$IL" || log "an install still holds $HERE/.install.lock after 10 minutes; starting anyway"
+    exec {IL}<&-
+fi
+if [ -f "$KFHOME/update/installing" ]; then
+    read -r UPID < "$KFHOME/update/installing"
+    if ! [[ "$UPID" =~ ^[0-9]+$ ]] || [ "$(cat "/proc/$UPID/comm" 2> /dev/null)" != kartframe-mods ]; then
+        if [ -d "$KFHOME/update/app-before" ] && [ -f "$KFHOME/update/app-before/kartframe.sh" ] &&
+            rm -rf "$KFHOME/update/app-failed" && mv -T "$HERE" "$KFHOME/update/app-failed" && mv -T "$KFHOME/update/app-before" "$HERE"; then
+            rm -rf "$KFHOME/update/app-failed" "$KFHOME/update/installing"
+            printf '%s\n' "The update stopped before it finished; KartFrame is back to the version it had." > "$KFHOME/update/error"
+            log "app update: cut off before install.sh had the new files in; the program folder is back to $(cat "$HERE/VERSION" 2> /dev/null)"
+            export KARTFRAME_RESTARTS=$(( ${KARTFRAME_RESTARTS:-0} + 1 ))   # a session of its own
+            exec bash "$HERE/kartframe.sh" "${ORIG_ARGS[@]}"
+        fi
+        rm -f "$KFHOME/update/installing"
+        log "app update: cut off before install.sh had the new files in, and there is no snapshot to go back to"
+    fi
+fi
 
 # One launch's test environment: VAR=value lines (KARTFRAME_*, DISABLE_VULKAN_FDM_INJECTION_LAYER, ...).
 # A queue of one-launch test settings (KFHOME/session.queue/*.env, taken in name order): when no
@@ -157,12 +184,27 @@ else
     EXE=${KARTFRAME_EXE:-${1:-$KFHOME/bin/kartframe}}
     [ $# -gt 0 ] && shift
 fi
+# setup.sh of this install (a release's app folder has it; a development install has neither it nor a kit). It
+# runs without the Steam runtime's library paths, its output in the session's setup.log.
+SETUP=$HERE/setup.sh
+setup() { env -u LD_LIBRARY_PATH -u LD_PRELOAD KARTFRAME_HOME="$KFHOME" bash "$SETUP" "$@" >> "$SESSION/setup.log" 2>&1; }
+# A build that finished while its game ran waits in bin.next: it takes over now, before anything starts.
+if [ -f "$SETUP" ] && [ -f "$KFHOME/bin.next/kartframe.build.txt" ]; then
+    setup commit; log "a new build of the base game was waiting: $([ -e "$KFHOME/bin.next" ] && echo "still waiting (setup.log)" || echo "now in bin")"
+fi
 # The base binary (Steam's shortcut names it) gives way to the pack chosen on the Mods page.
-if [ -z "${KARTFRAME_EXE:-}" ] && [ "$(readlink -f "$EXE" 2> /dev/null)" = "$(readlink -f "$KFHOME/bin/kartframe" 2> /dev/null)" ]; then
+BASE_EXE=$KFHOME/bin/kartframe
+if [ -z "${KARTFRAME_EXE:-}" ] && [ "$(readlink -f "$EXE" 2> /dev/null)" = "$(readlink -f "$BASE_EXE" 2> /dev/null)" ]; then
     CHOICE=$(head -n1 "$KFHOME/mods/selected" 2> /dev/null | tr -cd 'a-z0-9-')
     if [ -n "$CHOICE" ] && [ "$CHOICE" != base ]; then
+        if [ -f "$SETUP" ] && [ -f "$KFHOME/mods/$CHOICE/bin.next/kartframe.build.txt" ]; then
+            setup commit --profile "$CHOICE"
+            log "a new build of $CHOICE was waiting: $([ -e "$KFHOME/mods/$CHOICE/bin.next" ] && echo "still waiting (setup.log)" || echo "now in bin")"
+        fi
         if [ -x "$KFHOME/mods/$CHOICE/bin/kartframe" ]; then EXE=$KFHOME/mods/$CHOICE/bin/kartframe; log "game choice: $CHOICE ($EXE)"
-        else log "game choice $CHOICE is not installed; starting the base game"; fi
+        else log "game choice $CHOICE is not installed; starting the base game"; CHOICE=; fi
+    else
+        CHOICE=
     fi
 fi
 [ -x "$EXE" ] || { log "REFUSING TO START: no game binary at $EXE (run frame/setup.sh)"; exit 1; }
@@ -190,10 +232,37 @@ kit_check() {  # prints the reason and returns 1 when the binary and the kit dis
     [ -n "$k" ] && [ "$k" = "$b" ] && { log "kit check: ok (${k:0:12})"; return 0; }
     echo "the game was built for another kit (${b:0:12} vs installed ${k:0:12}); run frame/setup.sh again"; return 1
 }
-# A pack built for an older kit gives way to the base game (the Mods page offers its rebuild).
+# After an app update (a new kit) the game is brought to it here, before it starts (install.sh's
+# setup.sh refresh has usually done it already). setup.sh plan says what that costs:
+#   relink: the translated code is kept and only the link and a few files run; done now for the chosen pack.
+#   relink translate, full: the translation runs again first, or everything is compiled again. The base game
+#           is brought over now anyway (nothing else can start). A pack gives way to the base game, and its
+#           rebuild runs as a Mods page job (progress on its row) while I play; the next start after it has
+#           finished starts the pack.
+# setup.sh exits 3 while another setup.sh (install.sh's refresh, a Mods job) works on the same tree.
+REBUILD=
 if [ -n "${CHOICE:-}" ] && [ "$EXE" = "$KFHOME/mods/$CHOICE/bin/kartframe" ] && ! why=$(kit_check); then
-    log "game choice $CHOICE: $why; starting the base game (rebuild it on the Mods page)"
-    EXE=$KFHOME/bin/kartframe
+    PLAN=; [ -f "$SETUP" ] && PLAN=$(env -u LD_LIBRARY_PATH -u LD_PRELOAD KARTFRAME_HOME="$KFHOME" bash "$SETUP" plan --profile "$CHOICE" 2>> "$SESSION/setup.log")
+    log "game choice $CHOICE: $why; setup.sh plan: ${PLAN:-none (no setup.sh)}"
+    if [ "$PLAN" = relink ]; then
+        log "relinking $CHOICE for this kit (setup.log)"
+        if setup --profile "$CHOICE" && why=$(kit_check); then log "relinked $CHOICE"
+        else log "the relink of $CHOICE did not finish (setup.log)"; fi
+    fi
+    if ! why=$(kit_check); then
+        log "game choice $CHOICE: $why; starting the base game, its rebuild runs on the Mods page"
+        [ -f "$KFHOME/mods/$CHOICE/error" ] && log "(not started again: its last job failed; Rebuild for this version on the Mods page retries)" || REBUILD=$CHOICE
+        EXE=$BASE_EXE
+    fi
+fi
+if ! why=$(kit_check) && [ -f "$SETUP" ] && [ -f "$HERE/kit/kit.json" ]; then
+    log "base game: $why; updating it for this kit (setup.sh update, setup.log)"
+    setup update; rc=$?
+    if [ "$rc" = 3 ] && command -v flock > /dev/null; then
+        log "another setup.sh is working on the base game; waiting for it"
+        flock "$KFHOME/build/setup.lock" true; setup update
+    fi
+    why=$(kit_check) && log "base game updated for this kit"
 fi
 if ! why=$(kit_check); then log "REFUSING TO START: $why"; exit 78; fi
 [ -n "$why" ] && echo "$why"
@@ -207,6 +276,21 @@ for t in "$HERE/kit/bin/kartframe-mods" "$KFHOME/bin/kartframe-mods"; do
     [ -x "$t" ] || continue
     export KARTFRAME_MODS_TOOL=$t
     (env -u LD_LIBRARY_PATH -u LD_PRELOAD "$t" status --write > /dev/null 2>&1 &)
+    # The app update check: at most once a day, a release install only (it has a VERSION), and not with System >
+    # Check for updates off ([updates] check = false in Config.toml). It asks GitHub for the latest release only.
+    UPDATES=$(awk -F= '/^[ \t]*\[/ { u = ($0 ~ /^[ \t]*\[updates\][ \t]*$/) } u && $1 ~ /^[ \t]*check[ \t]*$/ {
+        v = $2; sub(/#.*/, "", v); gsub(/[ \t"]/, "", v); print v; exit }' "$KFHOME/UserData/Config.toml" 2> /dev/null)
+    if [ -f "$HERE/VERSION" ] && [ "$UPDATES" != false ]; then
+        (env -u LD_LIBRARY_PATH -u LD_PRELOAD "$t" app-update check --if-due > /dev/null 2>&1 &)
+    else
+        (env -u LD_LIBRARY_PATH -u LD_PRELOAD "$t" app-update status --write > /dev/null 2>&1 &)
+    fi
+    # The chosen pack that needs a full build for this kit: its rebuild, as a detached job with the game's build
+    # policy (idle priority, off the game's core), since the game starts now.
+    if [ -n "$REBUILD" ]; then
+        env -u LD_LIBRARY_PATH -u LD_PRELOAD KARTFRAME_MODS_GAME_RUNNING=1 "$t" rebuild "$REBUILD" > /dev/null 2>&1
+        log "rebuild of $REBUILD for this kit started (Mods page; exit $?)"
+    fi
     break
 done
 

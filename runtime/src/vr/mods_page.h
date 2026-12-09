@@ -26,16 +26,37 @@ struct Pack {
     std::string error, link;
     std::string linkLabel; ///< the link's button ("Get from the Deluxe Discord")
     bool update = false;   ///< the catalogue has a newer release of the installed edition
+    bool stale = false;    ///< installed, but built for an older version of KartFrame (another kit): needs a rebuild
     std::vector<Edition> editions;
     bool working = false; ///< a job runs now (mods/<id>/job.json names a live process)
     int percent = 0;
     std::string stage, text; ///< the progress line
 };
 
+/// KartFrame's own update (the System tab): $KARTFRAME_HOME/update/status.toml, written by kartframe-mods
+/// app-update (tools/mods/app_update.h), and while its job runs update/progress.
+struct AppUpdate {
+    bool available = false;   ///< a release install the updater can write to (status.toml says so)
+    std::string running;      ///< the version this game started as ($KARTFRAME_APP/VERSION then)
+    std::string installed;    ///< $KARTFRAME_APP/VERSION now
+    std::string latest;       ///< a newer release on GitHub, empty when none
+    uint64_t size = 0;        ///< its download
+    int64_t checked = 0;      ///< when GitHub last answered (Unix time), 0 never
+    std::string checkError;   ///< the last check's failure (the rate limit, no connection)
+    std::string error;        ///< the last install's failure
+    bool working = false;     ///< the install job runs (update/job.json names a live process)
+    bool cancellable = false; ///< it downloads, checks or unpacks (not yet installing)
+    int percent = 0;
+    std::string stage, text;  ///< the progress line
+    /// Installed while this game ran, and the job (install.sh's refresh too) is done: Restart now starts it.
+    bool Ready() const { return !working && !running.empty() && !installed.empty() && installed != running; }
+};
+
 struct Status {
     bool available = false;      ///< $KARTFRAME_HOME/mods/status.toml is there (kartframe.sh writes it)
     std::string selected = "base"; ///< what starts next (mods/selected)
     std::vector<Pack> packs;
+    AppUpdate update;
     uint64_t generation = 0; ///< changes whenever anything shown changed
 };
 
@@ -48,8 +69,8 @@ void Invalidate();
 std::string RunningId();
 
 /// Starts the helper with these arguments (install <id> --edition E, add <id> <file>, update, remove,
-/// cancel), detached. False when there is no helper or it could not start; either way the reason is on the
-/// pack's row (Current()).
+/// cancel; app-update install, app-update cancel), detached. False when there is no helper or it could not
+/// start; either way the reason is on the pack's row (Current()), or for app-update on the update's.
 bool RunHelper(const std::vector<std::string>& args);
 
 /// Files the player may add: their Downloads folder and $KARTFRAME_HOME/mods/incoming (zips, disc
@@ -70,5 +91,9 @@ bool OpenLink(const std::string& url);
 
 /// "5.6 GB", "940 MB".
 std::string SizeText(uint64_t bytes);
+
+/// An installed pack's state on its row: "Installed: 6.13.5 · Purple" ("Playing" while it runs), and
+/// " · Needs a rebuild" when it was built for an older version of KartFrame (stale).
+std::string InstalledText(const Pack& pack, bool playing);
 
 } // namespace kf::mods

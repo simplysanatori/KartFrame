@@ -122,12 +122,7 @@ void Md3ModsPackRows(std::vector<Md3Row>& rows, const kf::mods::Pack& pack, cons
     const bool playing = installed && running == pack.id;
     std::string status;
     if (installed) {
-        status = std::string(playing ? "Playing" : "Installed") + (pack.version.empty() ? "" : ": " + pack.version);
-        if (pack.editions.size() > 1) {
-            for (const auto& e : pack.editions) {
-                if (e.id == pack.edition) status += " · " + e.name;
-            }
-        }
+        status = kf::mods::InstalledText(pack, playing);
     } else {
         status = std::string("Not installed") + (edition && edition->size ? " · " + kf::mods::SizeText(edition->size) : "");
     }
@@ -184,7 +179,12 @@ void Md3ModsPackRows(std::vector<Md3Row>& rows, const kf::mods::Pack& pack, cons
     } else if (!sameEdition) {
         getIt(true);
     } else {
-        if (!playing) {
+        // Built for an older version of KartFrame (an app update came since): the rebuild first (usually only the
+        // link). Play is offered again once it is done.
+        if (pack.stale) {
+            actions.push_back(Md3ModsAction("Rebuild for this version", ButtonStyle::Filled, [id] { kf::mods::RunHelper({"rebuild", id}); },
+                                            "Builds it for this version of KartFrame."));
+        } else if (!playing) {
             actions.push_back(Md3ModsAction("Play", ButtonStyle::Filled, [id] { Md3ModsPlay(id); }, "Restarts the game.", Md3Icon::kPlayArrow));
         }
         if (pack.update) {
