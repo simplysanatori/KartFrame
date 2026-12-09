@@ -55,8 +55,8 @@ const std::vector<Md3Tab>& BuildMd3ProblemReportPage() {
                           : "This build can't send reports. Run collect-logs.sh from the KartFrame tools folder and attach "
                             "the archive to a GitHub issue."));
         rows.push_back(Md3Text("It has this session's game and launch logs, the KartFrame version, your GPU and driver, "
-                               "and your settings. Your user name, computer name, network names and addresses, serial "
-                               "numbers and email addresses are removed."));
+                               "and your settings. User names in folder paths, your computer name, network names and "
+                               "addresses, serial numbers, Steam ids and email addresses are removed."));
         if (view.sendable) {
             rows.push_back(Md3Button("Send report", 0, [] {
                 if (g_problemReport.Send(std::chrono::steady_clock::now()))

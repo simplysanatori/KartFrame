@@ -70,6 +70,8 @@ void TestMask() {
     const std::string cut = M(long_line + " 198.51.100.1");
     Check(cut.size() < 4200 && Has(cut, "[line cut at 4096 characters]") && !Has(cut, "198.51.100.1"),
           "a line over 4096 characters is cut, the rest never goes");
+    Check(M("to: a@example.com\tb@example.org") == "to: <email>\t<email>", "email addresses either side of a tab");
+    Check(M(std::string(600, 'w') + "@example.com and") == "<email> and", "an address run over 512 characters goes whole");
     Check(problem_report::JsonString("a\"b\\c\nd\x01") == "\"a\\\"b\\\\c\\nd\\u0001\"", "JSON escaping");
 }
 
@@ -126,6 +128,7 @@ void TestPrepare(const fs::path& base) {
     Check(Has(event, "\"release\":\"kartframe@1.2.3\"") && Has(event, "\"environment\":\"production\""), "the event's release");
     Check(Has(event, "\"infer_ip\":\"never\"") && Has(event, "\"user\":{\"geo\":{}}"), "the event asks for no IP and no place");
     Check(Has(event, "\"kind\":\"problem\""), "the event is tagged a problem report");
+    Check(Has(event, "\"fingerprint\":[\"problem-report\",\""), "each report is an issue of its own in Sentry");
     const std::string sent = Read(dir / "whats-sent.txt");
     Check(sent == prepared.whats_sent, "See what's sent is whats-sent.txt");
     Check(Has(sent, "----- report.txt -----") && Has(sent, "----- game-log.txt -----") &&
@@ -209,6 +212,23 @@ void TestFlow(const fs::path& base) {
         Check(flow.Get().stage == Flow::Stage::Failed && !fs::exists(dir / "answer"), "an answer nobody takes: failed, taken back");
         Check(problem_report::ReadOutcome(dir) == problem_report::Outcome::Failed, "and kept for another try");
         flow.Cancel();
+    }
+    {
+        Flow flow; // the wrapper took the answer and never answers
+        setup.pickup_timeout = std::chrono::milliseconds(15000);
+        setup.send_timeout = std::chrono::milliseconds(50);
+        flow.Open(setup);
+        Check(WaitFor(flow, Flow::Stage::Ready), "another report");
+        const auto start = std::chrono::steady_clock::now();
+        flow.Send(start);
+        fs::rename(dir / "answer", dir / "sending");
+        flow.Update(start + std::chrono::milliseconds(10));
+        Check(flow.Get().stage == Flow::Stage::Sending, "the wrapper is sending");
+        flow.Update(start + std::chrono::milliseconds(100));
+        Check(flow.Get().stage == Flow::Stage::Failed, "no outcome in time: failed, never stuck on Sending");
+        fs::remove(dir / "sending");
+        flow.Cancel();
+        setup.send_timeout = std::chrono::milliseconds(90000);
     }
     {
         Flow flow; // Cancel while the report is made

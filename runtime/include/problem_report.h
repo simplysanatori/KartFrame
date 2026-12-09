@@ -85,6 +85,8 @@ public:
         Inputs inputs;
         // How long an answer may wait for the wrapper to take it before the send counts as failed.
         std::chrono::milliseconds pickup_timeout{15000};
+        // How long a send may take, all told, before it counts as failed (crash-report.py gives up after 30 s).
+        std::chrono::milliseconds send_timeout{90000};
     };
 
     struct View {

@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <ctime>
 #include <fstream>
+#include <random>
 #include <regex>
 #include <sstream>
 #include <system_error>
@@ -33,7 +34,15 @@ constexpr size_t kMaxLine = 4096;                // longer lines are cut before 
 struct Rule {
     std::regex re;
     const char* replacement;
+    // The rule can only match a line holding one of these (lower case; checked against the line in
+    // lower case). Skipping the others keeps long lines from the regex engine's slow paths.
+    std::vector<const char*> needs;
+    // Applied to each run of non-space characters on its own (the rule can't match across a space).
+    // Its pattern backtracks over a whole run, so a run over kMaxToken characters is replaced whole.
+    bool by_token = false;
 };
+
+constexpr size_t kMaxToken = 512;
 
 // frame/collect-logs.sh's rules after its certificate rule, in its order (ECMAScript spellings of
 // its Python patterns). Keep the two in step: frame/test-wrapper-problem-report.sh diffs them.
@@ -42,18 +51,18 @@ const std::vector<Rule>& Rules() {
         constexpr auto E = std::regex::ECMAScript | std::regex::optimize;
         constexpr auto I = E | std::regex::icase;
         std::vector<Rule> r;
-        r.push_back({std::regex(R"(\b(?:(?:ghp|gho|ghu|ghs|github_pat|xox[bp])_|sk-)[A-Za-z0-9_-]{16,})", E), "<token>"});
-        r.push_back({std::regex(R"([\w.+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.(?!(?:service|socket|mount|slice|target|scope|so|rc|xml|bin|conf|json|log)\b)[A-Za-z]{2,}\b)", E), "<email>"});
-        r.push_back({std::regex(R"(\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b)", I), "<uuid>"});
-        r.push_back({std::regex(R"(\b[0-9a-f]{2}([:-])[0-9a-f]{2}(\1[0-9a-f]{2}){4}\b)", I), "<mac>"});
-        r.push_back({std::regex(R"(\b(?:[0-9a-f]{1,4}:){4,7}[0-9a-f]{1,4}\b|\b(?:[0-9a-f]{1,4}:){1,6}:(?:[0-9a-f]{1,4}:){0,5}[0-9a-f]{1,4}\b)", I), "<ipv6>"});
-        r.push_back({std::regex(R"(\b(?!0\.0\.0\.0\b)(?!127\.)(?:\d{1,3}\.){3}\d{1,3}\b)", E), "<ip>"});
-        r.push_back({std::regex(R"(\b(\w*(?:_sn|serial_?no|serial_?number|android_?id|device_?id|imei)\b["']?\s*[:=]\s*)\S+)", I), "$1<serial>"});
-        r.push_back({std::regex(R"(\b(b?ssid\b["']?\s*[:=]?\s*)("[^"]*"|'[^']*'|\S+))", I), "$1<ssid>"});
-        r.push_back({std::regex(R"((Hostname set to\s*)<*[^\s<>]+>*)", I), "$1<host>"});
-        r.push_back({std::regex(R"(\b7656119\d{10}\b)", E), "<steamid>"});
-        r.push_back({std::regex(R"((userdata/)\d+)", E), "$1<id>"});
-        r.push_back({std::regex(R"(/home/[^/\s]+)", E), "/home/<user>"});
+        r.push_back({std::regex(R"(\b(?:(?:ghp|gho|ghu|ghs|github_pat|xox[bp])_|sk-)[A-Za-z0-9_-]{16,})", E), "<token>", {"_", "sk-"}});
+        r.push_back({std::regex(R"([\w.+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.(?!(?:service|socket|mount|slice|target|scope|so|rc|xml|bin|conf|json|log)\b)[A-Za-z]{2,}\b)", E), "<email>", {"@"}, true});
+        r.push_back({std::regex(R"(\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b)", I), "<uuid>", {"-"}});
+        r.push_back({std::regex(R"(\b[0-9a-f]{2}([:-])[0-9a-f]{2}(\1[0-9a-f]{2}){4}\b)", I), "<mac>", {":", "-"}});
+        r.push_back({std::regex(R"(\b(?:[0-9a-f]{1,4}:){4,7}[0-9a-f]{1,4}\b|\b(?:[0-9a-f]{1,4}:){1,6}:(?:[0-9a-f]{1,4}:){0,5}[0-9a-f]{1,4}\b)", I), "<ipv6>", {":"}});
+        r.push_back({std::regex(R"(\b(?!0\.0\.0\.0\b)(?!127\.)(?:\d{1,3}\.){3}\d{1,3}\b)", E), "<ip>", {"."}});
+        r.push_back({std::regex(R"(\b(\w*(?:_sn|serial_?no|serial_?number|android_?id|device_?id|imei)\b["']?\s*[:=]\s*)\S+)", I), "$1<serial>", {"_sn", "serial", "android", "device", "imei"}});
+        r.push_back({std::regex(R"(\b(b?ssid\b["']?\s*[:=]?\s*)("[^"]*"|'[^']*'|\S+))", I), "$1<ssid>", {"ssid"}});
+        r.push_back({std::regex(R"((Hostname set to\s*)<*[^\s<>]+>*)", I), "$1<host>", {"hostname set to"}});
+        r.push_back({std::regex(R"(\b7656119\d{10}\b)", E), "<steamid>", {"7656119"}});
+        r.push_back({std::regex(R"((userdata/)\d+)", E), "$1<id>", {"userdata/"}});
+        r.push_back({std::regex(R"(/home/[^/\s]+)", E), "/home/<user>", {"/home/"}});
         return r;
     }();
     return rules;
@@ -131,8 +140,33 @@ std::string MaskPem(std::string_view text) {
 }
 
 std::string MaskLine(std::string line) {
+    std::string lower = line;
+    std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) { return std::tolower(c); });
     for (const Rule& rule : Rules()) {
-        line = std::regex_replace(line, rule.re, rule.replacement);
+        const bool possible = std::any_of(rule.needs.begin(), rule.needs.end(),
+                                          [&](const char* part) { return lower.find(part) != std::string::npos; });
+        if (!possible) continue;
+        if (rule.by_token) {
+            std::string out;
+            size_t at = 0;
+            while (at < line.size()) {
+                const size_t start = line.find_first_not_of(" \t\v\f\r", at);
+                out.append(line, at, (start == std::string::npos ? line.size() : start) - at);
+                if (start == std::string::npos) break;
+                size_t end = line.find_first_of(" \t\v\f\r", start);
+                if (end == std::string::npos) end = line.size();
+                const std::string token = line.substr(start, end - start);
+                if (token.find('@') == std::string::npos) out += token;
+                else if (token.size() > kMaxToken) out += rule.replacement;
+                else out += std::regex_replace(token, rule.re, rule.replacement);
+                at = end;
+            }
+            line = std::move(out);
+        } else {
+            line = std::regex_replace(line, rule.re, rule.replacement);
+        }
+        lower = line;
+        std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) { return std::tolower(c); });
     }
     return line;
 }
@@ -267,6 +301,15 @@ bool WriteFile(const std::filesystem::path& path, std::string_view text) {
     std::ofstream file(path, std::ios::binary | std::ios::trunc);
     file.write(text.data(), static_cast<std::streamsize>(text.size()));
     return static_cast<bool>(file);
+}
+
+// A random id per report, so Sentry makes each report an issue of its own (they all have the same
+// message) and alerts for each.
+std::string ReportId() {
+    std::random_device random;
+    char id[40];
+    std::snprintf(id, sizeof(id), "%08x%08x%08x%08x", random(), random(), random(), random());
+    return id;
 }
 
 } // namespace
@@ -407,6 +450,7 @@ Prepared PrepareCancellable(const Inputs& in, const std::filesystem::path& dir, 
           << ",\"version\":" << JsonString(osVersion) << ",\"build\":" << JsonString(osBuild) << '}'
           << ",\"gpu\":{\"name\":" << JsonString(gpu.empty() ? "unknown" : gpu) << ",\"version\":" << JsonString(driver) << '}'
           << ",\"app\":{\"app_name\":\"KartFrame\",\"app_version\":" << JsonString(version) << "}}"
+          << ",\"fingerprint\":[\"problem-report\"," << JsonString(ReportId()) << ']'
           << ",\"user\":{\"geo\":{}}"
           << ",\"sdk\":{\"name\":\"kartframe.problem-report\",\"version\":\"1\",\"settings\":{\"infer_ip\":\"never\"}}}";
     const std::string eventText = event.str();
@@ -465,11 +509,18 @@ Flow::Setup Flow::FromEnvironment(const std::filesystem::path& app_data, const s
     const unsigned long pid = static_cast<unsigned long>(::getpid());
 #endif
     const std::string suffix = "_pid" + std::to_string(pid);
+    // The newest folder of this pid (an older run can have had the same pid).
     std::error_code ec;
+    std::filesystem::file_time_type newest{};
     for (const auto& entry : std::filesystem::directory_iterator(app_data / "Logs", ec)) {
         const std::string name = PathText(entry.path().filename());
         if (name.size() > suffix.size() && name.compare(name.size() - suffix.size(), suffix.size(), suffix) == 0) {
-            setup.inputs.console_log = entry.path() / "console.log";
+            std::error_code timeEc;
+            const auto written = std::filesystem::last_write_time(entry.path(), timeEc);
+            if (setup.inputs.console_log.empty() || written > newest) {
+                newest = written;
+                setup.inputs.console_log = entry.path() / "console.log";
+            }
         }
     }
     if (const std::string session = env("KARTFRAME_SESSION_DIR"); !session.empty()) {
@@ -630,12 +681,15 @@ void Flow::Update(std::chrono::steady_clock::time_point now) {
             break;
         case Outcome::None: {
             // The wrapper takes the answer within a second when it watches the folder; one that is
-            // still there long after means nobody does. The report is kept like a failed send.
+            // still there long after means nobody does. A send itself gives up after 30 s
+            // (crash-report.py), so no outcome by send_timeout means the wrapper is stuck. Either way
+            // the report is kept like a failed send, and the page is never stuck on Sending.
             std::error_code ec;
-            if (now - sent_at_ > setup_.pickup_timeout && std::filesystem::exists(setup_.dir / "answer", ec)) {
+            const bool waiting = std::filesystem::exists(setup_.dir / "answer", ec);
+            if ((waiting && now - sent_at_ > setup_.pickup_timeout) || now - sent_at_ > setup_.send_timeout) {
                 std::filesystem::remove(setup_.dir / "answer", ec);
-                WriteFile(setup_.dir / "result", "failed\n");
-                view_.error = "The launcher didn't take the report.";
+                if (waiting) WriteFile(setup_.dir / "result", "failed\n");
+                view_.error = waiting ? "The launcher didn't take the report." : "No answer from the launcher.";
                 SetStage(Stage::Failed);
             }
             break;
