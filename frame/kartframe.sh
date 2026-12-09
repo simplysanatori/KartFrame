@@ -55,6 +55,8 @@
 #   KARTFRAME_SENTRY_TEST_CRASH=1  (test) the game crashes 5 s after start, to try the crash report
 # Test hooks: KARTFRAME_VRCMD, KARTFRAME_STEAMVR_DIR, KARTFRAME_VRSETTINGS, KARTFRAME_VRTIMING_PY,
 # KARTFRAME_REPORT_PY, KARTFRAME_CRASH_PY, KARTFRAME_EXE.
+# The game is given KARTFRAME_CRASH_DIR (a crash report waiting), KARTFRAME_PROBLEM_DIR, KARTFRAME_SESSION_DIR,
+# KARTFRAME_APP_DIR and KARTFRAME_PROBLEM_SENDABLE=1 (Report a problem; never the DSN itself).
 # Game choice (the Mods page): $KARTFRAME_HOME/mods/selected names an installed pack (mods/<id>/bin/kartframe)
 # that starts in place of the base game; "base" or no file starts Mario Kart Wii. A game that exits with
 # status 75 asked for a restart (the choice changed): the wrapper starts again, with the new choice.
@@ -397,6 +399,41 @@ if [ -f "$CRASH_PY" ]; then
     [ -f "$CRASH_DIR/whats-sent.txt" ] && { export KARTFRAME_CRASH_DIR=$CRASH_DIR; log "crash report from an earlier run waiting: the game asks whether to send it"; }
 fi
 
+# Report a problem (runtime/include/problem_report.h). The game makes a report of this session in
+# $KFHOME/problem-report when the player asks for one, and writes "send" into its answer only on Send
+# report. The watcher below then sends that one report with crash-report.py send (the DSN stays here;
+# the game is only told whether there is one) and writes result: "sent <event id>", or "failed" with
+# the report kept for another try. An answer left by a run that ended mid-send is not sent now: it
+# becomes "failed", and the game offers the report again.
+PROBLEM_DIR=$KFHOME/problem-report
+problem_send() {
+    mv -f "$PROBLEM_DIR/answer" "$PROBLEM_DIR/sending" 2> /dev/null || return 0
+    local out id
+    if [ "$(head -n 1 "$PROBLEM_DIR/sending")" = send ] && out=$(python3 -I "$CRASH_PY" send "$PROBLEM_DIR" --app "$HERE" 2>&1); then
+        echo "$out"
+        id=$(printf '%s\n' "$out" | sed -n 's/^crash report sent: event \([0-9a-f]*\).*/\1/p' | head -n 1)
+        find "$PROBLEM_DIR" -mindepth 1 -delete
+        echo "sent $id" > "$PROBLEM_DIR/result.tmp"; log "problem report: sent"
+    else
+        echo "$out"
+        rm -f "$PROBLEM_DIR/sending"; echo failed > "$PROBLEM_DIR/result.tmp"; log "problem report: not sent, kept for another try"
+    fi
+    rm -f "$PROBLEM_DIR/sending"; mv -f "$PROBLEM_DIR/result.tmp" "$PROBLEM_DIR/result"
+}
+PROBLEM_WATCH_PID=
+if [ -f "$CRASH_PY" ]; then
+    if [ -f "$PROBLEM_DIR/answer" ] || [ -f "$PROBLEM_DIR/sending" ]; then
+        rm -f "$PROBLEM_DIR/answer" "$PROBLEM_DIR/sending"; echo failed > "$PROBLEM_DIR/result"
+        log "problem report: an earlier send did not finish; kept, not sent now"
+    fi
+    export KARTFRAME_PROBLEM_DIR=$PROBLEM_DIR KARTFRAME_SESSION_DIR=$SESSION KARTFRAME_APP_DIR=$HERE
+    if python3 -I "$CRASH_PY" can-send --app "$HERE" > /dev/null 2>&1; then
+        export KARTFRAME_PROBLEM_SENDABLE=1; log "problem report: Send report offered"
+    else
+        unset KARTFRAME_PROBLEM_SENDABLE; log "problem report: no Sentry DSN, no Send report"
+    fi
+fi
+
 # Not exec: the wrapper stays to stop the logger and write the report. A signal for the wrapper
 # (Steam stopping the app) goes on to the game.
 # The headset is in use: development builds and headless GPU runs on this machine wait while this
@@ -411,6 +448,11 @@ echo "kartframe $GAME_PID" > "$HEADSET_MARK" 2> /dev/null
 if [ -n "$KARTFRAME_CRASH_DIR" ]; then
     ( while kill -0 "$GAME_PID" 2> /dev/null && [ ! -f "$CRASH_DIR/answer" ]; do sleep 1; done; crash_answer ) &
     CRASH_WATCH_PID=$!
+fi
+# Report a problem's Send report, for the whole run (and once more after it, for a press in its last second).
+if [ "$KARTFRAME_PROBLEM_SENDABLE" = 1 ]; then
+    ( while kill -0 "$GAME_PID" 2> /dev/null; do problem_send; sleep 1; done; problem_send ) &
+    PROBLEM_WATCH_PID=$!
 fi
 # KARTFRAME_RECORD=raw records both panels as scanned out (framecorder; about 1.6 ms of GPU a frame)
 # into the session folder, for questions the logs cannot settle (per-eye ghosting, flicker).
@@ -487,6 +529,7 @@ log "game exited with status $rc"
 GL=$(find "$STATE/Logs" -name console.log -newer "$SESSION/.start" 2> /dev/null | xargs -r ls -t 2> /dev/null | head -1)
 if [ -n "$GL" ]; then cp "$GL" "$SESSION/game.log"; else log "no console.log from this run; the report reads stdout.log"; cp "$SESSION/stdout.log" "$SESSION/game.log"; fi
 rm -f "$SESSION/.start"
+[ -n "$PROBLEM_WATCH_PID" ] && wait "$PROBLEM_WATCH_PID" 2> /dev/null
 # Crash report: the answer to an earlier one first (a send may still be under way), then this run's,
 # when it crashed (the exit status and the game's crash_*.txt decide; this replaces an unanswered one).
 if [ -f "$CRASH_PY" ]; then

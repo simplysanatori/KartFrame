@@ -661,6 +661,16 @@ target_compile_features(mkw_log_export_tests PRIVATE cxx_std_20)
 set_target_properties(mkw_log_export_tests PROPERTIES UNITY_BUILD OFF)
 add_test(NAME mkw_log_export_tests COMMAND mkw_log_export_tests)
 
+# Report a problem (System > Troubleshooting): the masking, the report and the flow, against
+# temporary folders. Also the stand-in game of frame/test-wrapper-problem-report.sh.
+find_package(Threads REQUIRED)
+add_executable(mkw_problem_report_tests tests/problem_report_tests.cpp src/problem_report.cpp)
+target_include_directories(mkw_problem_report_tests PRIVATE "${CMAKE_CURRENT_LIST_DIR}/include")
+target_link_libraries(mkw_problem_report_tests PRIVATE Threads::Threads)
+target_compile_features(mkw_problem_report_tests PRIVATE cxx_std_20)
+set_target_properties(mkw_problem_report_tests PROPERTIES UNITY_BUILD OFF)
+add_test(NAME mkw_problem_report_tests COMMAND mkw_problem_report_tests)
+
 if(MKW_ENABLE_OPENXR AND MKW_PLATFORM_WINDOWS)
     add_executable(mkw_openxr_replay_tests
         tests/openxr_d3d12_replay_tests.cpp src/vr/openxr_d3d12.cpp src/vr/openxr_diagnostics.cpp)

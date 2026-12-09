@@ -488,5 +488,6 @@ bool UpdateMd3Menu(Md3Surface& surface, const std::vector<Md3Row>& header, const
         surface.editing = false;
         surface.menu->SetActiveTab(surface.tab_before_edit);
     }
+    if (bool changed = false; UpdateMd3ProblemReport(surface, header, pointer, &changed)) return changed;
     return surface.menu->Update(BuildMd3Tabs(surface, desktop), header, pointer);
 }

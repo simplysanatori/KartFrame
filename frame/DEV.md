@@ -453,3 +453,9 @@ repo; `frame/release.sh` puts it in the tarball). Symbols: `frame/upload-symbols
 `python3 frame/tools/crash-report-test.py`, `frame/test-wrapper-crash-report.sh [dir] [crash file]` (the wrapper flow, to a
 stand-in on 127.0.0.1), and the runtime tests `mkw_host_stack_tests [dir]` (writes a real `crash_sigsegv.txt` for the
 wrapper test) and `mkw_crash_prompt_tests`. The host stack code is `runtime/include/host_stack_linux.h`. Details: docs/TECHNICAL_NOTES.md, Crash reports.
+
+Report a problem (System > Troubleshooting) makes a masked report of the session in `$KARTFRAME_HOME/problem-report/`
+(`runtime/src/problem_report.cpp`, the page `runtime/src/vr/md3_problem_report.inl`); on Send report the wrapper sends it with
+`crash-report.py send` and writes `result`. Without kartframe.sh (mockrun.sh, a plain desktop run) there's no Send report.
+Tests: `mkw_problem_report_tests` and `frame/test-wrapper-problem-report.sh <build dir>` (scratch HOME, fake DSN on
+127.0.0.1). Details: docs/TECHNICAL_NOTES.md, Report a problem.
