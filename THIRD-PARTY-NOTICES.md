@@ -284,7 +284,7 @@ on, used only to compile and link the user's game against, with their license te
 | Linux kernel API headers | GPL-2.0 WITH Linux-syscall-note | <https://www.kernel.org/> |
 
 The kit's `bin/kartframe-mods` (the Mods page's helper) links the Frame's own libcurl and zlib
-dynamically; neither is shipped. The built game links the user's own glibc, libstdc++ and libgcc_s dynamically. Complete corresponding
+dynamically; neither is shipped. It carries libpng (static, listed above) for the library art's logo. The built game links the user's own glibc, libstdc++ and libgcc_s dynamically. Complete corresponding
 source for the glibc and GCC parts is available from the upstream projects at the versions recorded
 in `sysroot/LICENSES`, and this project will supply it on request for the exact version shipped.
 

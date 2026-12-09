@@ -20,6 +20,7 @@
 //   kartframe-mods job <action> <id> [--edition E] [--file F]
 //                                              runs a job in the foreground (what the detached job runs)
 //   kartframe-mods app-update ...              KartFrame's own updates (app_update.h)
+//   kartframe-mods art-title ...               the library art's logo, which art.py puts on at install (art_title.h)
 //
 // Exit status: 0 done (or the job started), 1 failed with the reason on the pack's row (mods/<id>/error and
 // status.toml), 2 bad arguments, 3 refused without a row change (a job for the pack already runs).

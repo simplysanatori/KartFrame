@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Install KartFrame's Steam library art for one shortcut.
 
-  art.py --grid DIR --appid N [--home KARTFRAME_HOME] [--sgdb auto|yes|no]
+  art.py --grid DIR --appid N [--home KARTFRAME_HOME] [--sgdb auto|yes|no] [--helper KARTFRAME_MODS]
   art.py --vdf shortcuts.vdf --appid N --icon PNG        set the shortcut's dock icon (Steam must be stopped)
 
 Writes <appid>p.png (portrait), <appid>.png (wide), <appid>_hero.png, <appid>_logo.png and
@@ -9,10 +9,12 @@ Writes <appid>p.png (portrait), <appid>.png (wide), <appid>_hero.png, <appid>_lo
 Anything it replaces is first copied to ~/.local/share/icon-backups/kartframe-<date>/.
 
 The portrait, wide and hero are Mario Kart Wii artwork from SteamGridDB (asset ids and authors in
-CREDITS.md), downloaded here and used as they are; they are never shipped. The logo is the plain
-KartFrame wordmark and the icon is ours. Only a slot whose download fails gets the text-free backdrop
-in frame/art/set instead. The CDN links need no key; an API key ($SGDB_API_KEY, or the file api_key in
-~/.config/steamgriddb) is only used to look an asset up again if its link has changed.
+CREDITS.md), downloaded here; they are never shipped. On the portrait and the wide, kartframe-mods art-title
+(the kit's helper, or --helper) puts our logo where the game's title was; if it is missing or fails, that
+image is used as it is. The hero is used as it is. The logo slot is our logo.png and the icon is ours. Only a
+slot whose download fails gets the backdrop in frame/art/set instead. The CDN links need no key; an API key
+($SGDB_API_KEY, or the file api_key in ~/.config/steamgriddb) is only used to look an asset up again if its
+link has changed. KARTFRAME_ART_SRC=DIR (tests) takes DIR/p.png, wide.png and hero.png instead of downloading.
 """
 import argparse, importlib.util, json, os, shutil, struct, subprocess, sys, tempfile, time
 import urllib.parse, urllib.request
@@ -28,6 +30,7 @@ ASSETS = {
     'wide': ('grids',  263653, 'https://cdn2.steamgriddb.com/grid/651f5d50bc95e5ea8ea5b79673b533c9.png', (920, 430), None),
     'hero': ('heroes', 185189, 'https://cdn2.steamgriddb.com/hero/3ace1262532bf6b34aead15cf7e1142f.png', (1920, 620), (3840, 1240)),
 }
+TITLED = {'p': 'portrait', 'wide': 'wide'}   # slots whose art carries the game's title: art-title's layout
 
 
 def log(*a):
@@ -74,10 +77,13 @@ def get_asset(slot, tmp):
     """Download one SteamGridDB asset into tmp, check its size, return the path; raises on any problem."""
     endpoint, aid, url, want, alt = ASSETS[slot]
     dest = os.path.join(tmp, slot + '.png')
-    try:
-        fetch(url, dest)
-    except Exception:                                      # noqa: BLE001 - dead link: ask the API
-        fetch(lookup_url(endpoint, aid), dest)
+    if os.environ.get('KARTFRAME_ART_SRC'):
+        shutil.copyfile(os.path.join(os.environ['KARTFRAME_ART_SRC'], slot + '.png'), dest)
+    else:
+        try:
+            fetch(url, dest)
+        except Exception:                                  # noqa: BLE001 - dead link: ask the API
+            fetch(lookup_url(endpoint, aid), dest)
     size = png_size(dest)
     if size == want:
         return dest
@@ -91,7 +97,33 @@ def get_asset(slot, tmp):
     raise RuntimeError(f'asset {aid} is {size[0]}x{size[1]}, expected {want[0]}x{want[1]}')
 
 
-def install(grid, appid, kfhome, sgdb):
+def find_helper(given):
+    for h in (given, os.path.join(HERE, '..', 'kit', 'bin', 'kartframe-mods')):
+        if h and os.path.isfile(h) and os.access(h, os.X_OK):
+            return h
+    return None
+
+
+def with_logo(slot, path, tmp, helper):
+    """The downloaded art with our logo over the game's title; the art as it is if the helper is missing or fails."""
+    if not helper:
+        log(f"{slot}: no kartframe-mods to put our logo on, so the game's own title stays")
+        return path
+    out = os.path.join(tmp, slot + '-logo.png')
+    try:
+        r = subprocess.run([helper, 'art-title', '--in', path, '--logo', os.path.join(HERE, 'logo.png'), '--out', out,
+                            '--layout', TITLED[slot]], capture_output=True, text=True, timeout=120)
+        why = (r.stderr.strip().splitlines() or ['exit %d' % r.returncode])[-1]
+    except (OSError, subprocess.SubprocessError) as e:
+        r, why = None, str(e)
+    if r is not None and r.returncode == 0 and os.path.exists(out):
+        log(f"{slot}: our logo in place of the game's title")
+        return out
+    log(f"{slot}: could not put our logo on, so the game's own title stays ({why})")
+    return path
+
+
+def install(grid, appid, kfhome, sgdb, helper=None):
     tmp = tempfile.mkdtemp(prefix='kf-art-')
     try:
         files = {name: os.path.join(HERE, 'set', name + '.png') for name in ASSETS}
@@ -103,6 +135,8 @@ def install(grid, appid, kfhome, sgdb):
             try:
                 files[n] = get_asset(n, tmp)
                 log('%s: SteamGridDB %s asset %d' % (n, ASSETS[n][0][:-1], ASSETS[n][1]))
+                if n in TITLED:
+                    files[n] = with_logo(n, files[n], tmp, find_helper(helper))
             except Exception as e:                       # noqa: BLE001 - this slot gets the shipped backdrop
                 if sgdb == 'yes':
                     sys.exit(f'art: SteamGridDB art failed for {n}: {e}')
@@ -159,13 +193,14 @@ def main():
     ap.add_argument('--vdf')
     ap.add_argument('--icon')
     ap.add_argument('--copy', action='store_true', help='the vdf is a copied Steam folder, Steam may run')
+    ap.add_argument('--helper', help='kartframe-mods, for art-title (default: the kit beside this folder)')
     a = ap.parse_args()
     if a.vdf:
         set_icon_vdf(a.vdf, a.appid, a.icon or os.path.join(a.home, 'art', 'icon.png'), a.copy)
     else:
         if not a.grid:
             ap.error('--grid or --vdf required')
-        install(a.grid, a.appid, a.home, a.sgdb)
+        install(a.grid, a.appid, a.home, a.sgdb, a.helper)
 
 
 if __name__ == '__main__':
