@@ -217,7 +217,7 @@ In the menu: **System** > **Troubleshooting** > **Report a problem**. It makes a
 
 The report holds this session's game log (the last 2,000 lines), the launch log, `Config.toml`, KartFrame's version, SteamOS's version and your graphics chip and driver. It's masked the same way as `collect-logs.sh` below. If sending fails, the report is kept: **Send report** tries again, now or the next time you open **Report a problem**. A build without a crash reporting address has no **Send report**; use `collect-logs.sh`.
 
-There's no text box in the headset, so say what happened in an issue as well if you can.
+There's no text box in the headset, so open an issue as well if you can: say what happened and quote the report ID KartFrame shows after sending.
 
 Or open an [issue](https://github.com/simplysanatori/KartFrame/issues) with what you did, what you expected and what happened, and the output of:
 
