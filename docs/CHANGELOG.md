@@ -1,5 +1,28 @@
 # Changelog
 
+## 1.1.1 (December 2026)
+
+### Updates
+
+- Updates in the VR menu: System > Updates installs a new version while you play, then Restart now. It checks GitHub once a day; Check for updates turns that off.
+- Your built game and mod packs carry over to a new version. Most updates only relink them instead of building them again.
+- A pack that does need a new build shows Needs a rebuild on the Mods tab, with Rebuild for this version.
+
+### Controls
+
+- Share buttons: one Frame button can press several controls instead of swapping them. On the Controls tab, under Edit controls.
+- Fixed: a button set for two controls in Config.toml was taken off the second one.
+
+### Menu
+
+- Menu sounds (Audio tab).
+
+### Crash reports
+
+- Send report now works: a crash report goes to me through Sentry, only when you choose it.
+- Report a problem (System tab): sends this session's logs the same way.
+- A new privacy page lists everything KartFrame connects to.
+
 ## 1.1.0 (December 2026)
 
 ### Foveated rendering
