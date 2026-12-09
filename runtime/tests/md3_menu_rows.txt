@@ -1,4 +1,5 @@
 Audio / Master: audio.volume
+Audio / Menu sounds: audio.menu_sounds
 Audio / Mix audio on its own thread: audio.mix_worker
 Audio / Music: audio.music_volume
 Audio / Mute music during other media: audio.attenuate_music_when_media_plays
